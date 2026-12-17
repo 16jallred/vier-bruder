@@ -32,11 +32,18 @@ function tex(file, rep, dir) {
   if (rep) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep[0], rep[1]); }
   return (texCache[k] = t);
 }
+/* reflections: materials that ask for them get the current map's sky as an environment map */
+const envMats = [];
+API.env = null;
+API.setEnv = t => { API.env = t; envMats.forEach(m => { m.envMap = t; m.needsUpdate = true; }); };
 function material(m, gun) {
   const e = m.userData || {}, dir = gun ? GDIR : DIR;
   const nm = new T.MeshStandardMaterial({ name: m.name, skinning: !gun, roughness: e.rough != null ? e.rough : 0.85, metalness: e.metal || 0 });
-  if (e.map) nm.map = tex(e.map, e.repeat, dir);
-  if (e.normalMap) { nm.normalMap = tex(e.normalMap, null, dir); nm.normalScale.set(0.9, 0.9); }
+  const envI = e.env != null ? e.env : (gun ? 0.45 + 0.9 * (e.metal || 0) : null);
+  if (envI != null) { nm.envMapIntensity = envI; nm.envMap = API.env; envMats.push(nm); }
+  const rep = e.repeat || (gun ? [1, 1] : null);      // gun UVs tile (box-projected)
+  if (e.map) nm.map = tex(e.map, rep, dir);
+  if (e.normalMap) { const ns = e.nscale != null ? e.nscale : 0.9; nm.normalMap = tex(e.normalMap, gun ? [1, 1] : null, dir); nm.normalScale.set(ns, ns); }
   if (e.emissive) nm.emissive.set(e.emissive);
   if (e.color) nm.color.set(e.color);
   nm.color.multiplyScalar(API.tone);   // textures are true albedo; the maps' sun + sky are bright

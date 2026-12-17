@@ -140,13 +140,36 @@ function addBox(b, g, visible = true) {
   }
   world.boxes.push({ mn: [b.x - b.w / 2, b.y, b.z - b.d / 2], mx: [b.x + b.w / 2, b.y + b.h, b.z + b.d / 2] });
 }
+/* environment map for reflections (gun metal, lenses): the map's sky, ground and sun, pre-filtered */
+function makeEnv(m) {
+  const es = new THREE.Scene();
+  const sg = new THREE.SphereGeometry(50, 32, 16), pa = sg.attributes.position, cols = [];
+  const top = new THREE.Color(m.sky[0]), hor = new THREE.Color(m.sky[1]), low = new THREE.Color(m.sky[2]), gr = new THREE.Color(m.ground).multiplyScalar(0.55);
+  for (let i = 0; i < pa.count; i++) {
+    const y = pa.getY(i) / 50; let c;
+    if (y > 0.25) c = hor.clone().lerp(top, Math.min(1, (y - 0.25) / 0.75));
+    else if (y > 0) c = low.clone().lerp(hor, y / 0.25);
+    else c = low.clone().lerp(gr, Math.min(1, -y * 6));
+    cols.push(c.r, c.g, c.b);
+  }
+  sg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  es.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const sunC = new THREE.Color(m.sun[0]).multiplyScalar(4);
+  const sp = new THREE.Mesh(new THREE.SphereGeometry(3.2, 16, 8), new THREE.MeshBasicMaterial({ color: sunC }));
+  sp.position.copy(new V3(...m.sun[2]).normalize().multiplyScalar(45)); es.add(sp);
+  const pm = new THREE.PMREMGenerator(renderer);
+  const rt = pm.fromScene(es, 0.03); pm.dispose(); sg.dispose();
+  return rt;
+}
 function buildMap(id) {
   if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
   const m = MAPS[id] || C.maps[0];
   world.map = m; world.boxes = []; world.anim = [];
   const g = new THREE.Group(); world.group = g;
   scene.background = skyTexture(m.sky);
   scene.fog = new THREE.Fog(m.fog[0], m.fog[1], m.fog[2]);
+  try { world.envRT = makeEnv(m); if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(world.envRT.texture); } catch (e) { console.warn('env map', e); }
   g.add(new THREE.HemisphereLight(m.hemi[0], m.hemi[1], m.hemi[2] * 1.25)); g.add(new THREE.AmbientLight('#ffffff', 0.2));
   const sun = new THREE.DirectionalLight(m.sun[0], m.sun[1] * 1.35); sun.position.set(...m.sun[2]); g.add(sun); g.add(sun.target);
   world.sun = sun; world.sunDir = new V3(...m.sun[2]).normalize();
