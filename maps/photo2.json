@@ -1,0 +1,30 @@
+{
+ "tile": {
+  "plaster": 2.23,
+  "brokenwall": 3.0,
+  "cinder": 2.0,
+  "rustmetal": 1.0,
+  "corrugated2": 2.7,
+  "floor": 5.0,
+  "rock": 2.38,
+  "sandstone": 2.0
+ },
+ "sky": {
+  "ruins2": {
+   "src": "maps/sky/ruins2.jpg",
+   "fog": "#524f59",
+   "sun": 2.0
+  }
+ },
+ "credits": [
+  "plaster: Plastered Wall 02 - https://polyhaven.com/a/plastered_wall_02",
+  "brokenwall: Broken Wall - https://polyhaven.com/a/broken_wall",
+  "cinder: Concrete Block Wall - https://polyhaven.com/a/concrete_block_wall",
+  "rustmetal: Rusty Metal 02 - https://polyhaven.com/a/rusty_metal_02",
+  "corrugated2: Corrugated Iron 02 - https://polyhaven.com/a/corrugated_iron_02",
+  "floor: Concrete Floor Damaged 01 - https://polyhaven.com/a/concrete_floor_damaged_01",
+  "rock: Rock Face - https://polyhaven.com/a/rock_face",
+  "sandstone: Sandstone Cracks - https://polyhaven.com/a/sandstone_cracks",
+  "sky ruins2: Belfast Sunset (Pure Sky) - https://polyhaven.com/a/belfast_sunset_puresky"
+ ]
+}
