@@ -50,19 +50,19 @@ const deck = (x, z, w, d, y, c) => box(x, z, w, d, 0.3, c, y - 0.3);
    build = body type shown in the menu. id must stay the same (it names the model file). */
 const characters = [
   { id: 'blitz', name: 'Noello', role: 'Twin pistols', build: 'Marine', height: 1.778, heightLabel: '5\'10"',
-    primary: 'twin', secondary: 'smg',
+    primary: 'twin', secondary: 'smg', cls: 'gunslinger',
     look: { skin: '#d9a585', hair: '#d8b25e', cap: null, beard: '#b8894a', beardSize: 0.5,
             glasses: null, bandana: '#1d1d1f', camo: ['#5a584e', '#3a3830', '#7a7563'], vest: '#34332d' } },
   { id: 'boom', name: 'Hunty Bundy', role: 'Rocket launcher', build: 'Heavy gunner', height: 1.803, heightLabel: '5\'11"',
-    primary: 'launcher', secondary: 'smg',
+    primary: 'launcher', secondary: 'smg', cls: 'demo',
     look: { skin: '#c98f6c', hair: null, cap: '#6b5136', capBack: false, beard: '#5a3d26', beardSize: 1,
             glasses: 'sun', bandana: '#1d1d1f', rolled: true, camo: ['#5c5848', '#3b382c', '#7d7660'], vest: '#38362d' } },
   { id: 'hawk', name: 'Yosephine', role: 'Sniper', build: 'Special ops', height: 1.854, heightLabel: '6\'1"',
-    primary: 'sniper', secondary: 'pistol',
+    primary: 'sniper', secondary: 'pistol', cls: 'sniper',
     look: { skin: '#cf9a78', hair: '#2a211b', cap: null, beard: '#3a2a1e', beardSize: 0.9,
             glasses: 'clear', bandana: '#1d1d1f', camo: ['#55554a', '#36362c', '#727060'], vest: '#303029' } },
   { id: 'rust', name: 'Jakobugath', role: 'Assault rifle', build: 'Assaulter', height: 1.905, heightLabel: '6\'3"',
-    primary: 'rifle', secondary: 'pistol',
+    primary: 'rifle', secondary: 'pistol', cls: 'assault',
     look: { skin: '#e0ae8c', hair: null, cap: '#141414', capBack: true, beard: '#b5562a', beardSize: 1.1,
             glasses: null, bandana: '#1d1d1f', rolled: true, tattoo: true, camo: ['#5a574c', '#39372d', '#7a7666'], vest: '#33322b' } },
 ];
@@ -93,6 +93,28 @@ const weapons = [
   { id: 'pistol', name: 'Pistol', model: 'pistol', dmg: 28, rate: 0.22, mag: 12, reload: 1.4,
     spread: 0.025, adsSpread: 0.01, range: 60, head: 1.6, zoom: 1.3, recoil: 0.02,
     sound: { f: 1200, d: 0.1, v: 0.55 } },
+  { id: 'shotgun', name: 'Pump Shotgun', model: 'shotgun', dmg: 12, pellets: 9, rate: 0.85, mag: 6, reload: 2.8,
+    spread: 0.075, adsSpread: 0.055, range: 32, head: 1.25, zoom: 1.2, recoil: 0.07,
+    sound: { f: 480, d: 0.24, v: 0.95 } },
+  { id: 'lmg', name: 'Light Machine Gun', model: 'lmg', dmg: 20, rate: 0.085, mag: 100, reload: 4.6,
+    spread: 0.05, adsSpread: 0.014, range: 110, head: 1.4, zoom: 1.6, recoil: 0.011, slow: 0.88,
+    sound: { f: 820, d: 0.14, v: 0.7 } },
+  { id: 'dmr', name: 'Marksman Rifle', model: 'dmr', dmg: 46, rate: 0.3, mag: 15, reload: 2.3,
+    spread: 0.035, adsSpread: 0.002, range: 170, head: 1.9, zoom: 3.0, recoil: 0.035, scope: true,
+    sound: { f: 780, d: 0.18, v: 0.8 } },
+];
+
+/* ---------- WEAPON CLASSES ----------
+   picked in the menu after the soldier; each soldier starts on their own class (characters[].cls) */
+const classes = [
+  { id: 'assault', name: 'Assault', primary: 'rifle', secondary: 'pistol', blurb: 'Carbine with a holo sight' },
+  { id: 'breacher', name: 'Breacher', primary: 'shotgun', secondary: 'pistol', blurb: 'Pump shotgun for close quarters' },
+  { id: 'gunner', name: 'Heavy Gunner', primary: 'lmg', secondary: 'pistol', blurb: '100-round belt-fed machine gun' },
+  { id: 'marksman', name: 'Marksman', primary: 'dmr', secondary: 'pistol', blurb: 'Semi-auto rifle with a 3x scope' },
+  { id: 'sniper', name: 'Sniper', primary: 'sniper', secondary: 'pistol', blurb: 'Bolt-action, one shot to the head' },
+  { id: 'rusher', name: 'Rusher', primary: 'smg', secondary: 'twin', blurb: 'Fast SMG and twin pistols' },
+  { id: 'demo', name: 'Demolition', primary: 'launcher', secondary: 'smg', blurb: 'Rocket launcher and SMG' },
+  { id: 'gunslinger', name: 'Gunslinger', primary: 'twin', secondary: 'smg', blurb: 'Twin pistols and SMG' },
 ];
 
 /* ---------- MAPS ---------- */
@@ -214,5 +236,5 @@ const rules = {
   regenPerSecond: 30,
 };
 
-window.VB_CONTENT = { characters, weapons, maps: [ruins, dust, frost], rules };
+window.VB_CONTENT = { characters, weapons, classes, maps: [ruins, dust, frost], rules };
 })();
