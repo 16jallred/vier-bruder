@@ -163,6 +163,21 @@ function makeEnv(m) {
   const rt = pm.fromScene(es, 0.03); pm.dispose(); sg.dispose();
   return rt;
 }
+/* photo sky: shows the gradient until the image arrives, then uses it as background and for reflections */
+function loadPhotoSky(m, sk) {
+  new THREE.TextureLoader().load(sk.src, t => {
+    if (world.map !== m) { t.dispose(); return; }
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    scene.background = t;
+    try {
+      const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose();
+      if (world.envRT) world.envRT.dispose();
+      world.envRT = rt;
+      if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(rt.texture);
+      if (window.VB_WORLD) VB_WORLD.setEnv(rt.texture);
+    } catch (e) { console.warn('sky env', e); }
+  }, undefined, () => console.warn('sky image missing', sk.src));
+}
 function buildMap(id) {
   if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
@@ -170,8 +185,10 @@ function buildMap(id) {
   world.map = m; world.boxes = []; world.anim = [];
   const g = new THREE.Group(); world.group = g;
   if (window.VB_WORLD) VB_WORLD.begin(m, g);
+  const photoSky = window.VB_PHOTO && VB_PHOTO.sky && VB_PHOTO.sky[m.id];   // Poly Haven sky (maps/photo.js)
   scene.background = skyTexture(m.sky);
-  scene.fog = new THREE.Fog(m.fog[0], m.fog[1], m.fog[2]);
+  scene.fog = new THREE.Fog(photoSky ? photoSky.fog : m.fog[0], m.fog[1], m.fog[2]);
+  if (photoSky) loadPhotoSky(m, photoSky);
   try { world.envRT = makeEnv(m); if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(world.envRT.texture); if (window.VB_WORLD) VB_WORLD.setEnv(world.envRT.texture); } catch (e) { console.warn('env map', e); }
   g.add(new THREE.HemisphereLight(m.hemi[0], m.hemi[1], m.hemi[2] * 1.25)); g.add(new THREE.AmbientLight('#ffffff', 0.2));
   const sun = new THREE.DirectionalLight(m.sun[0], m.sun[1] * 1.35); sun.position.set(...m.sun[2]); g.add(sun); g.add(sun.target);
@@ -182,11 +199,11 @@ function buildMap(id) {
   // sun glow and clouds (not affected by fog)
   const glowC = document.createElement('canvas'); glowC.width = glowC.height = 128; const gg = glowC.getContext('2d'); const rg = gg.createRadialGradient(64, 64, 2, 64, 64, 64); rg.addColorStop(0, 'rgba(255,250,235,1)'); rg.addColorStop(0.15, 'rgba(255,230,180,.9)'); rg.addColorStop(1, 'rgba(255,200,140,0)'); gg.fillStyle = rg; gg.fillRect(0, 0, 128, 128);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(glowC), fog: false, depthWrite: false, blending: THREE.AdditiveBlending, color: m.sun[0] }));
-  glow.position.copy(world.sunDir).multiplyScalar(380); glow.scale.set(120, 120, 1); g.add(glow);
+  glow.position.copy(world.sunDir).multiplyScalar(380); glow.scale.set(120, 120, 1); if (!photoSky) g.add(glow);
   const cloudC = document.createElement('canvas'); cloudC.width = 256; cloudC.height = 128; const cg = cloudC.getContext('2d');
   for (let i = 0; i < 22; i++) { const x = 40 + Math.random() * 176, y = 50 + Math.random() * 40, r = 18 + Math.random() * 30; const gr = cg.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cg.fillStyle = gr; cg.fillRect(0, 0, 256, 128); }
   const cloudT = new THREE.CanvasTexture(cloudC);
-  for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, r = 220 + Math.random() * 120; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudT, fog: false, depthWrite: false, transparent: true, opacity: 0.55, color: m.cloud || m.sky[1] })); sp.position.set(Math.cos(a) * r, 60 + Math.random() * 60, Math.sin(a) * r); sp.scale.set(180, 90, 1); g.add(sp); }
+  for (let i = 0; i < (photoSky ? 0 : 10); i++) { const a = Math.random() * Math.PI * 2, r = 220 + Math.random() * 120; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudT, fog: false, depthWrite: false, transparent: true, opacity: 0.55, color: m.cloud || m.sky[1] })); sp.position.set(Math.cos(a) * r, 60 + Math.random() * 60, Math.sin(a) * r); sp.scale.set(180, 90, 1); g.add(sp); }
   const gt = noiseCanvas(128, '#ededed', 3000, 170, 255); gt.repeat.set(120, 120);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), window.VB_WORLD ? VB_WORLD.ground(m) : new THREE.MeshLambertMaterial({ color: m.ground, map: gt }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; g.add(ground);

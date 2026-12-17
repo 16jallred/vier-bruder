@@ -28,6 +28,8 @@ const KINDS = {
   dirt: { tile: 6.0, tint: 0.4, rough: 0.95, metal: 0 },
   bark: { tile: [0.8, 1.6], tint: 0.6, rough: 0.95, metal: 0 },
 };
+// Poly Haven photo textures (maps/photo.js, made by tools/polyhaven.py) give their real size in metres
+const PHOTO_TILE = (window.VB_PHOTO && window.VB_PHOTO.tile) || {};
 const texCache = {}, waiting = {};
 // one GPU texture per (image, tiling): a clone made before its image has loaded gets the image when it arrives
 function tex(name, nrm, rep) {
@@ -51,7 +53,7 @@ function mat(kind, color, opts = {}) {
   const K = KINDS[kind] || KINDS.concrete, key = kind + '|' + color + '|' + JSON.stringify(opts);
   if (matCache[key]) return matCache[key];
   const name = K.tex || (KINDS[kind] ? kind : 'concrete');
-  const tile = Array.isArray(K.tile) ? K.tile : [K.tile, K.tile];
+  const pt = PHOTO_TILE[name], tile = pt ? [pt, pt] : Array.isArray(K.tile) ? K.tile : [K.tile, K.tile];
   const rep = [1 / tile[0], 1 / tile[1]], map = tex(name, false, rep), nmap = tex(name, true, rep);
   const c = new T.Color('#ffffff').lerp(new T.Color(color || '#ffffff'), opts.tint != null ? opts.tint : K.tint);
   if (opts.mul || K.mul) c.multiplyScalar((opts.mul || 1) * (K.mul || 1));
@@ -625,7 +627,7 @@ W.decor = (d, g, anim) => {
 /* ground material for the map */
 W.ground = m => {
   const name = m.id === 'dust' ? 'sand' : m.id === 'frost' ? 'snowground' : 'dirt';
-  const rep = [500 / 9, 500 / 9], map = tex(name, false, rep), nmap = tex(name, true, rep);
+  const tl = PHOTO_TILE[name] || 9, rep = [500 / tl, 500 / tl], map = tex(name, false, rep), nmap = tex(name, true, rep);
   const tint = new T.Color('#ffffff').lerp(new T.Color(m.ground), m.id === 'ruins' ? 0.35 : 0.25);
   tint.multiplyScalar(m.id === 'dust' ? 0.6 : m.id === 'frost' ? 0.5 : 1);
   const gm = new T.MeshStandardMaterial({ color: tint, map, normalMap: nmap, roughness: 0.95, metalness: 0 });
