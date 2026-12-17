@@ -85,8 +85,9 @@ W.hooks.end.push((m, g) => {
 });
 
 /* ---------- materials ---------- */
+const PHOTO_T = (window.VB_PHOTO && window.VB_PHOTO.tile) || {};   // Poly Haven photo textures give their real size in metres
 function texMat(name, tile, color, o = {}) {
-  const t = Array.isArray(tile) ? tile : [tile, tile], rep = [1 / t[0], 1 / t[1]];
+  const pt = !o.keepTile && PHOTO_T[name], t = pt ? [pt, pt] : Array.isArray(tile) ? tile : [tile, tile], rep = [1 / t[0], 1 / t[1]];
   const m = new T.MeshStandardMaterial({ color: color || '#ffffff', map: W.tex(name, false, rep), normalMap: W.tex(name, true, rep), roughness: o.rough != null ? o.rough : 0.9, metalness: o.metal || 0, vertexColors: !!o.vc });
   if (o.ns) m.normalScale.set(o.ns, o.ns);
   if (o.layer) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2 * o.layer; }
@@ -202,30 +203,86 @@ function facade(f, kind, w, h, lx, y, lz, ry) {   // a flat facade piece (window
 }
 
 /* ---------- house / townhome / clubhouse ---------- */
-const TONES = ['#d6c8b0', '#d2c0a2', '#dccfba', '#cbb79a', '#d8c4ac', '#c9b49b', '#dad0bf', '#cfc2ae'];
-const ROOFS = { terra: '#f2e2d6', rose: '#d6bcbc', brown: '#aa968c', clay: '#f0cdb6' };
+const TONES = ['#ebe6dc', '#e6dfd2', '#eee9e1', '#e2dacc', '#f0ebe2', '#e8e1d5', '#ded5c6', '#eae4da'];
+// roof colours multiply the tile texture; the grey ones use a grey tile (rooftile_g)
+const ROOFS = { terra: '#f2e2d6', rose: '#d6bcbc', brown: '#aa968c', clay: '#f0cdb6', red: '#c88e7e', grey: '#d6d0ca', slate: '#a9a29b', dkbrown: '#bca494' };
+const GREY = { grey: 1, slate: 1, dkbrown: 1 };
 const stuccoMat = () => texMat('stucco', 2, '#ffffff', { vc: true, ns: 1.3 });
 const roofMat = () => texMat('rooftile', 2, '#ffffff', { vc: true, rough: 0.75, ns: 1.4 });
 const trimMat = () => pm(kc('#e7e0d0', 0.6), 0.8);
 const capMat = () => texMat('rooftile', [0.5, 2], '#ffffff', { vc: true, rough: 0.75 });
+const roofMatG = () => texMat('rooftile_g', 2, '#ffffff', { vc: true, rough: 0.8, ns: 1.4 });
+const capMatG = () => texMat('rooftile_g', [0.5, 2], '#ffffff', { vc: true, rough: 0.8 });
+const brickMat = () => texMat('brick', 0.9, kc('#ffffff', 0.7), { ns: 1.2 });
+const railTex = () => ctex('rail', 64, 64, (x, w, h) => { x.clearRect(0, 0, w, h); x.fillStyle = '#ffffff'; x.fillRect(26, 0, 12, h); x.fillRect(0, 0, w, 7); x.fillRect(0, h - 7, w, 7); });
+const railMat = () => { const t = railTex().clone(); t.needsUpdate = true; t.repeat.set(1 / 0.13, 1); const m = new T.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: T.DoubleSide, roughness: 0.6, color: kc('#ffffff', 0.72) }); return m; };
+// gable roof with the ridge along x over an L x S footprint (base y = 0); UVs in metres
+function gableRoof(L, S, pitch) {
+  const hr = S / 2 * Math.tan(pitch * D2R), sl = S / 2 / Math.cos(pitch * D2R), P = [], U = [];
+  const q = (a, b, c, d2) => { [a, b, c, a, c, d2].forEach(v => P.push(...v)); U.push(0, 0, L, 0, L, sl, 0, 0, L, sl, 0, sl); };
+  q([-L / 2, 0, S / 2], [L / 2, 0, S / 2], [L / 2, hr, 0], [-L / 2, hr, 0]);
+  q([L / 2, 0, -S / 2], [-L / 2, 0, -S / 2], [-L / 2, hr, 0], [L / 2, hr, 0]);
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
+  g.computeVertexNormals(); g.userData = { hr, L, S };
+  return g;
+}
+// the triangle of wall under a gable end: base S at y = 0, apex hr above, facing +x
+function gableTri(S, hr, e = 0) {
+  const g = new T.BufferGeometry(), v = [[S / 2, 0], [-S / 2, 0], [-S / 2, e], [0, hr], [S / 2, e]], P = [], U = [];
+  [[0, 1, 2], [0, 2, 3], [0, 3, 4]].forEach(t => t.forEach(i => { P.push(0, v[i][1], v[i][0]); U.push(v[i][0], v[i][1]); }));
+  g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
+  g.computeVertexNormals(); return g;
+}
 function houseGeo(d, colf) {
   const f = frame(d.x, d.z, d.a || 0), w = d.w, dp = d.d, h = d.h || 5.6, two = h > 4.6;
-  const tone = kc(d.tone || pick(TONES), 0.6), roofC = kc(ROOFS[d.roof] || d.roof || ROOFS.terra, 0.78);
-  put('stucco', stuccoMat, box(w, h, dp), f.m(0, h / 2, 0), tone);
-  put('stucco', stuccoMat, box(w + 0.08, 0.32, dp + 0.08), f.m(0, 0.16, 0), tone.clone().multiplyScalar(0.78));
-  if (two && !d.noBand) put('stucco', stuccoMat, box(w + 0.1, 0.22, dp + 0.1), f.m(0, 3.05, 0), tone.clone().multiplyScalar(0.92));
-  // roof with fascia and ridge/hip caps
+  const tone = kc(d.tone || pick(TONES), 0.6), grey = !!GREY[d.roof], roofC = kc(ROOFS[d.roof] || d.roof || ROOFS.terra, 0.78);
+  const rk = grey ? 'roofg' : 'roof', rm = grey ? roofMatG : roofMat, ck = grey ? 'capg' : 'cap', cm = grey ? capMatG : capMat;
+  if (d.brick) {      // brick walls with a white stucco band under the eaves
+    const bh = h - 0.55;
+    put('brick', brickMat, box(w, bh, dp), f.m(0, bh / 2, 0));
+    put('stucco', stuccoMat, box(w + 0.04, h - bh, dp + 0.04), f.m(0, bh + (h - bh) / 2, 0), tone);
+  } else {
+    put('stucco', stuccoMat, box(w, h, dp), f.m(0, h / 2, 0), tone);
+    put('stucco', stuccoMat, box(w + 0.08, 0.32, dp + 0.08), f.m(0, 0.16, 0), tone.clone().multiplyScalar(0.78));
+    if (two && !d.noBand) put('stucco', stuccoMat, box(w + 0.1, 0.22, dp + 0.1), f.m(0, 3.05, 0), tone.clone().multiplyScalar(0.92));
+  }
+  // roof with fascia and caps: hip by default, or a gable (ridge along the longer side unless d.ridge says)
   const oh = d.oh != null ? d.oh : 0.5, rw = w + 2 * oh, rd = dp + 2 * oh, pitch = d.pitch || 22;
-  const roof = hipRoof(rw, rd, pitch), ud = roof.userData;
-  put('roof', roofMat, roof, f.m(0, h + 0.05, 0), roofC);
-  put('trim', trimMat, box(rw, 0.2, rd), f.m(0, h - 0.02, 0));
-  const capC = roofC.clone().multiplyScalar(0.9), y0 = h + 0.1;
-  const P = (lx, y, lz) => { const p = ud.swap ? [lz, y, -lx] : [lx, y, lz]; const q = f.at(p[0], p[2]); return new V3(q[0], y, q[1]); };
-  const r1 = P(-ud.rl, y0 + ud.hr, 0), r2 = P(ud.rl, y0 + ud.hr, 0);
-  [[P(-ud.L / 2, y0, -ud.S / 2), r1], [P(-ud.L / 2, y0, ud.S / 2), r1], [P(ud.L / 2, y0, -ud.S / 2), r2], [P(ud.L / 2, y0, ud.S / 2), r2], [r1, r2]].forEach(([a, b]) => {
-    if (a.distanceTo(b) > 0.2) put('cap', capMat, cyl(5), between(a, b, 0.11), capC);
-  });
-  if (d.chimney) { const cx = rr(-w / 4, w / 4), cz = rr(-dp / 5, dp / 5); put('stucco', stuccoMat, box(0.9, 1.6, 0.9), f.m(cx, h + ud.hr * 0.75, cz), tone); }
+  let ud, topH;
+  if (d.gable) {
+    const alongX = d.ridge ? d.ridge === 'x' : w >= dp, L = alongX ? rw : rd, S = alongX ? rd : rw;
+    const roof = gableRoof(L, S, pitch); if (!alongX) roof.rotateY(Math.PI / 2);
+    put(rk, rm, roof, f.m(0, h + 0.05, 0), roofC);
+    const Sw = alongX ? dp : w, tp = Math.tan(pitch * D2R), hrw = Sw / 2 * tp + 0.05 + oh * tp;
+    [1, -1].forEach(sg => {
+      const tri = gableTri(Sw, hrw, 0.05 + oh * tp); if (sg < 0) tri.rotateY(Math.PI);
+      if (!alongX) tri.rotateY(-Math.PI / 2);
+      const lx = alongX ? sg * w / 2 : 0, lz = alongX ? 0 : sg * dp / 2;
+      put('stucco', stuccoMat, tri, f.m(lx, h, lz), tone);
+    });
+    put('trim', trimMat, box(alongX ? rw : rw, 0.2, alongX ? rd : rd), f.m(0, h - 0.02, 0));
+    const hr = roof.userData.hr, y = h + 0.1 + hr, a0 = alongX ? f.at(-L / 2, 0) : f.at(0, -L / 2), a1 = alongX ? f.at(L / 2, 0) : f.at(0, L / 2);
+    put(ck, cm, cyl(5), between(new V3(a0[0], y, a0[1]), new V3(a1[0], y, a1[1]), 0.11), roofC.clone().multiplyScalar(0.9));
+    ud = { hr, rl: L / 2, swap: !alongX, L, S }; topH = h + hr;
+  } else {
+    const roof = hipRoof(rw, rd, pitch); ud = roof.userData;
+    put(rk, rm, roof, f.m(0, h + 0.05, 0), roofC);
+    put('trim', trimMat, box(rw, 0.2, rd), f.m(0, h - 0.02, 0));
+    const capC = roofC.clone().multiplyScalar(0.9), y0 = h + 0.1;
+    const P = (lx, y, lz) => { const p = ud.swap ? [lz, y, -lx] : [lx, y, lz]; const q = f.at(p[0], p[2]); return new V3(q[0], y, q[1]); };
+    const r1 = P(-ud.rl, y0 + ud.hr, 0), r2 = P(ud.rl, y0 + ud.hr, 0);
+    [[P(-ud.L / 2, y0, -ud.S / 2), r1], [P(-ud.L / 2, y0, ud.S / 2), r1], [P(ud.L / 2, y0, -ud.S / 2), r2], [P(ud.L / 2, y0, ud.S / 2), r2], [r1, r2]].forEach(([a, b]) => {
+      if (a.distanceTo(b) > 0.2) put(ck, cm, cyl(5), between(a, b, 0.11), capC);
+    });
+    topH = h + ud.hr;
+  }
+  if (d.chimney) { const cx = rr(-w / 4, w / 4), cz = rr(-dp / 5, dp / 5); put('stucco', stuccoMat, box(0.9, 1.6 + ud.hr * 0.3, 0.9), f.m(cx, h + ud.hr * 0.8, cz), tone); put('trim', trimMat, box(1.05, 0.12, 1.05), f.m(cx, h + ud.hr * 0.8 + 0.85 + ud.hr * 0.15, cz)); }
+  // air conditioners on the roof slope
+  if (d.ac) for (let k = 0; k < d.ac; k++) {
+    const S2 = ud.S / 2, off = Math.min(1.4, S2 * 0.45), along = rr(-ud.rl * 0.8, ud.rl * 0.8), ys = h + 0.05 + (S2 - off) * Math.tan(pitch * D2R);
+    const lp = ud.swap ? [off, -along] : [along, off];
+    put('acunit', () => pm(kc('#bfc2c0', 0.7), 0.6, 0.3), box(0.95, 0.75, 0.95), f.m(lp[0], ys + 0.3, lp[1]));
+  }
   // windows and doors on each wall: [side, wall length, position(t), ry]
   const front = d.front || 'z+', gw = d.garage === false ? 0 : (d.gw || 5.0);
   const sides = [['z+', w, t => [t, dp / 2 + 0.025], 0], ['z-', w, t => [-t, -dp / 2 - 0.025], Math.PI], ['x+', dp, t => [w / 2 + 0.025, -t], Math.PI / 2], ['x-', dp, t => [-w / 2 - 0.025, t], -Math.PI / 2]];
@@ -239,7 +296,7 @@ function houseGeo(d, colf) {
       const p2 = pos(gx); put('trim', trimMat, box(gw + 0.3, 0.18, 0.12), f.m(p2[0], 2.32, p2[1], ry));
       const pd = pos(gx - gw / 2 - 1.1); facade(f, 'door', 0.95, 2.1, pd[0], 1.05, pd[1], ry);
     }
-    const floors = two ? [1.0, 3.75] : [1.0];
+    const floors = d.tall ? [0.6] : two ? [1.0, 3.75] : [1.0];
     floors.forEach((sill, fi) => {
       for (let i = 0; i < n; i++) {
         const t = -len / 2 + 0.6 + (i + 0.5) * ((len - 1.2) / n);
@@ -247,7 +304,7 @@ function houseGeo(d, colf) {
         if (rnd() < (d.skip != null ? d.skip : 0.22)) continue;
         const big = d.big || (fi === 0 && rnd() < 0.15 && !isFront);
         if (fi === 0 && !isFront && rnd() < 0.12 && !d.big) { const p = pos(t); facade(f, 'slider', 2.3, 2.1, p[0], 1.05, p[1], ry); continue; }
-        const ww = big ? 2.2 : 1.25, wh = big ? 1.6 : 1.3, p = pos(t);
+        const ww = big ? 2.2 : 1.25, wh = d.tall ? h - 1.6 : big ? 1.6 : 1.3, p = pos(t);
         facade(f, big ? 'winC' : wk, ww, wh, p[0], sill + wh / 2, p[1], ry);
         put('trim', trimMat, box(ww + 0.28, 0.08, 0.14), f.m(p[0], sill - 0.04, p[1], ry));
       }
@@ -259,7 +316,27 @@ function houseGeo(d, colf) {
     const q = f.at(p[0] + Math.sin(ry) * 0.6, p[1] + Math.cos(ry) * 0.6);
     shrub(q[0], q[1], rr(0.5, 0.9));
   }
-  if (colf && !d.noCol) colf({ x: d.x, z: d.z, w, d: dp, h: h + ud.hr + 0.3, a: d.a || 0 });
+  // upper-floor balconies with white railings and posts down to the patio
+  if (d.balc && two) d.balc.forEach(side => {
+    const sd = sides.find(q => q[0] === side); if (!sd) return;
+    const [, len, pos, ry] = sd, n = Math.max(1, Math.floor(len / 7.5)), bd = 1.35, nx = Math.sin(ry), nz = Math.cos(ry);
+    for (let i = 0; i < n; i++) {
+      const t = -len / 2 + (i + 0.5) * len / n, p = pos(t), bw = Math.min(3.6, len / n - 1.2), y = 2.85;
+      const c = [p[0] + nx * bd / 2, p[1] + nz * bd / 2], o = [p[0] + nx * bd, p[1] + nz * bd];
+      put('stucco', stuccoMat, box(bw, 0.18, bd), f.m(c[0], y, c[1], ry), tone);
+      put('rail', railMat, quad(bw, 1.0), f.m(o[0], y + 0.6, o[1], ry));
+      [-1, 1].forEach(sg => {
+        const e = [c[0] + Math.cos(ry) * sg * bw / 2, c[1] - Math.sin(ry) * sg * bw / 2];
+        put('rail', railMat, quad(bd, 1.0), f.m(e[0], y + 0.6, e[1], ry + Math.PI / 2));
+        const q = [o[0] + Math.cos(ry) * sg * (bw / 2 - 0.1), o[1] - Math.sin(ry) * sg * (bw / 2 - 0.1)];
+        put('trim', trimMat, box(0.14, y, 0.14), f.m(q[0], y / 2, q[1], ry));
+        if (colf) f.col(colf, q[0], q[1], 0.18, 0.18, y);
+      });
+      put('trim', trimMat, box(bw + 0.1, 0.07, 0.09), f.m(o[0], y + 1.1, o[1], ry));
+      if (colf) { const wc = f.at(c[0], c[1]); colf({ x: wc[0], z: wc[1], y: y - 0.09, w: bw, d: bd, h: 0.18, a: (d.a || 0) - ry / D2R }); }
+    }
+  });
+  if (colf && !d.noCol) colf({ x: d.x, z: d.z, w, d: dp, h: topH + 0.3, a: d.a || 0 });
   return f;
 }
 W.kinds.house = (d, g, anim, col) => { houseGeo(d, col); return true; };
@@ -379,9 +456,9 @@ W.kinds.curb = (d, g, anim, col) => {   // low concrete curb along pts
 function courtTex() {
   return ctex('court', 1024, 512, (x, w, h) => {
     const sx = w / 36.6, sz = h / 18.3;
-    x.fillStyle = '#6e2f33'; x.fillRect(0, 0, w, h);                         // maroon surround
+    x.fillStyle = '#7a3236'; x.fillRect(0, 0, w, h);                         // maroon surround
     const cw = 23.77 * sx, ch = 10.97 * sz, cx = (w - cw) / 2, cy = (h - ch) / 2;
-    x.fillStyle = '#2f6f6a'; x.fillRect(cx - 1.2 * sx, cy - 1.0 * sz, cw + 2.4 * sx, ch + 2 * sz);   // teal court
+    x.fillStyle = '#3f7d56'; x.fillRect(cx - 1.2 * sx, cy - 1.0 * sz, cw + 2.4 * sx, ch + 2 * sz);   // green court
     x.strokeStyle = '#f4f4ef'; x.lineWidth = 0.05 * sx * 1.2;
     x.strokeRect(cx, cy, cw, ch);                                             // doubles
     const si = (10.97 - 8.23) / 2 * sz; x.beginPath();
@@ -419,7 +496,7 @@ function chainRun(colf, x0, z0, x1, z1, h) {
 W.kinds.tennis = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0), L = 36.6, Wd = 18.3, hf = 3.66;
   // surface
-  const sm = () => { const m = new T.MeshStandardMaterial({ map: courtTex(), roughness: 0.85, color: kc('#ffffff', 1.0) }); m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -10; return m; };
+  const sm = () => { const m = new T.MeshStandardMaterial({ map: courtTex(), roughness: 0.85, color: kc('#ffffff', 0.72) }); m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -10; return m; };
   const sg = new T.PlaneGeometry(L, Wd); sg.rotateX(-Math.PI / 2);
   put('court', sm, sg, f.m(0, 0.035, 0));
   // net, posts, centre strap
@@ -437,8 +514,23 @@ W.kinds.tennis = (d, g, anim, col) => {
   run(corners[1], corners[2]);
   run(corners[2], [gB + gate / 2, Wd / 2]); run([gB - gate / 2, Wd / 2], corners[3]);
   run(corners[3], corners[0]);
+  // light poles just outside the long sides, lamp heads leaning over the court
+  [[-12, -1], [12, -1], [-12, 1], [12, 1]].forEach(([lx, sg]) => {
+    const z0 = sg * (Wd / 2 + 0.45), lh = 7.2;
+    put('post', postMat, cyl(8), f.m(lx, lh / 2, z0, 0, 0, 0, 0.085, lh, 0.085));
+    put('post', postMat, box(0.1, 0.1, 0.9), f.m(lx, lh - 0.2, z0 - sg * 0.4));
+    put('lampglass', () => pm(kc('#f3e6c4', 0.45), 0.6, 0), box(0.55, 0.14, 0.42), f.m(lx, lh - 0.33, z0 - sg * 0.8));
+    f.col(col, lx, z0, 0.22, 0.22, lh);
+  });
+  // green practice wall outside the far end
+  if (d.board) {
+    const [bx, bz] = d.board;
+    put('pboard', () => pm(kc('#2e5c3e', 0.85), 0.85), box(0.18, 2.4, 3.6), f.m(bx, 1.35, bz));
+    [-1.6, 1.6].forEach(o => put('post', postMat, box(0.12, 2.6, 0.12), f.m(bx + 0.15, 1.3, bz + o)));
+    f.col(col, bx, bz, 0.3, 3.6, 2.6);
+  }
   // benches by the net
-  bench(f.sub(0, -Wd / 2 + 1.2, 0), col); bench(f.sub(0, Wd / 2 - 1.2, 180), col);
+  bench(f.sub(0, -Wd / 2 + 1.2, 0), col, d.green); bench(f.sub(0, Wd / 2 - 1.2, 180), col, d.green);
   return true;
 };
 
@@ -457,12 +549,15 @@ function padTex() {
   }, { wrap: false });
 }
 W.kinds.hoop = (d, g, anim, col) => {
-  const f = frame(d.x, d.z, d.a || 0), S = d.s || 9;
-  const pmk = () => { const m = new T.MeshStandardMaterial({ map: padTex(), roughness: 0.9, color: kc('#ffffff', 0.95) }); m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -8; return m; };
-  const pg = new T.PlaneGeometry(S, S); pg.rotateX(-Math.PI / 2);
-  put('bball', pmk, pg, f.m(0, 0.03, 0));
+  const f = frame(d.x, d.z, d.a || 0), S = d.s || 9, Lx = d.plain ? d.l : S;
+  if (d.plain) put('padconcrete', padMat('concrete'), flatM(d.l, d.w), f.m(0, padY.concrete, 0));   // a plain concrete strip, no lines
+  else {
+    const pmk = () => { const m = new T.MeshStandardMaterial({ map: padTex(), roughness: 0.9, color: kc('#ffffff', 0.95) }); m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -8; return m; };
+    const pg = new T.PlaneGeometry(S, S); pg.rotateX(-Math.PI / 2);
+    put('bball', pmk, pg, f.m(0, 0.03, 0));
+  }
   // pole at the back edge (local -x), board facing +x
-  const px = -S / 2 + 0.35, steel = () => pm(kc('#30353a', 0.9), 0.45, 0.6);
+  const px = -Lx / 2 + 0.35, steel = () => pm(kc('#30353a', 0.9), 0.45, 0.6);
   put('steel', steel, box(0.14, 3.3, 0.14), f.m(px, 1.65, 0));
   put('steel', steel, box(1.1, 0.1, 0.1), f.m(px + 0.55, 3.15, 0));
   put('steel', steel, box(0.9, 0.08, 0.08), f.m(px + 0.45, 2.75, 0, 0, 0, 0.42));
@@ -480,124 +575,202 @@ W.kinds.hoop = (d, g, anim, col) => {
 /* ---------- playground ---------- */
 const plastic = c => () => pm(kc(c, 0.85), 0.45, 0.05);
 W.kinds.playground = (d, g, anim, col) => {
-  W.kinds.pad({ k: 'mulch', x: d.x, z: d.z, r: d.r });
-  const ring = new T.RingGeometry(d.r, d.r + 0.35, 48); ring.rotateX(-Math.PI / 2);
+  // sand bed with a concrete edge
+  const sg = new T.CircleGeometry(d.r, 44); sg.rotateX(-Math.PI / 2);
+  { const uv = sg.attributes.uv, p = sg.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), -p.getZ(i)); }
+  put('psand', () => texMat('sand', 2.2, kc('#e9e2d6', 0.8), { layer: 2, keepTile: true }), sg, M(d.x, 0.022, d.z));
+  const ring = new T.RingGeometry(d.r, d.r + 0.3, 48); ring.rotateX(-Math.PI / 2);
   put('padconcrete', padMat('concrete'), ring, M(d.x, padY.concrete + 0.004, d.z));
-  const f = frame(d.x + (d.tx || 0), d.z + (d.tz || 0), d.a || 0);
-  // play tower: platform at 1.5 m on four posts, canopy roof, steps up one side and a slide down the other
-  const P = 2.4, ph = 1.5, tan = () => pm(kc('#9a7b55', 0.85), 0.8);
-  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sz]) => put('ptan', tan, box(0.14, 3.3, 0.14), f.m(sx * (P / 2 - 0.07), 1.65, sz * (P / 2 - 0.07))));
-  put('pgreen', plastic('#3d7a4a'), box(P, 0.1, P), f.m(0, ph - 0.05, 0));
-  const canopy = new T.ConeGeometry(P * 0.82, 0.9, 4, 1, true); canopy.rotateY(Math.PI / 4);
-  put('pred', () => pm(kc('#a8432f', 0.85), 0.6, 0, { side: T.DoubleSide }), canopy, f.m(0, 3.75, 0));
-  // side panels under the platform (it is solid for walking)
-  put('pgreen', plastic('#3d7a4a'), box(P - 0.2, 1.3, 0.06), f.m(0, 0.75, -P / 2 + 0.07));
-  put('pyellow', plastic('#d8b23a'), box(0.06, 1.3, P - 0.2), f.m(-P / 2 + 0.07, 0.75, 0));
-  // climbing holds on the yellow panel
-  for (let i = 0; i < 9; i++) put('pred', () => pm(kc('#a8432f', 0.85), 0.6, 0, { side: T.DoubleSide }), new T.SphereGeometry(0.06, 5, 4), f.m(-P / 2 + 0.02, 0.25 + (i % 3) * 0.4, -0.7 + Math.floor(i / 3) * 0.7));
-  f.col(col, 0, 0, P, P, ph);
-  // rails on the -z and -x edges of the platform, open toward the steps (+z) and the slide (+x)
-  put('pgreen', plastic('#3d7a4a'), box(P, 0.08, 0.06), f.m(0, ph + 0.85, -P / 2 + 0.04));
-  put('pgreen', plastic('#3d7a4a'), box(0.06, 0.08, P), f.m(-P / 2 + 0.04, ph + 0.85, 0));
-  for (let i = 0; i < 6; i++) { put('ptan', tan, box(0.05, 0.85, 0.05), f.m(-P / 2 + 0.2 + i * 0.4, ph + 0.43, -P / 2 + 0.04)); put('ptan', tan, box(0.05, 0.85, 0.05), f.m(-P / 2 + 0.04, ph + 0.43, -P / 2 + 0.2 + i * 0.4)); }
-  f.col(col, 0, -P / 2 + 0.04, P, 0.12, ph + 0.9, 0); f.col(col, -P / 2 + 0.04, 0, 0.12, P, ph + 0.9, 0);
-  // steps (walkable: each 0.5 m)
-  [[0.5, 1.95], [1.0, 1.45]].forEach(([top, lz]) => {
-    put('ptan', tan, box(1.1, top, 0.5), f.m(0, top / 2, lz));
-    f.col(col, 0, lz, 1.1, 0.5, top);
+  const f = frame(d.x + (d.tx || 0), d.z + (d.tz || 0), d.a || 0), W3 = (lx, y, lz) => { const q = f.at(lx, lz); return new V3(q[0], y, q[1]); };
+  const blue = () => pm(kc('#2d5ea8', 0.85), 0.45, 0.35), red = plastic('#b8342c'), yellow = plastic('#e2b42a'), deckM = () => pm(kc('#3a3f46', 0.85), 0.75, 0.3);
+  const post = (lx, lz, h) => put('pblue', blue, cyl(10), f.m(lx, h / 2, lz, 0, 0, 0, 0.065, h, 0.065));
+  const tube = (key, mk, pts, r) => put(key, mk, new T.TubeGeometry(new T.CatmullRomCurve3(pts), Math.max(8, pts.length * 6), r, 8, false), null);
+  // two decks (main 1.2 m, lower 0.9 m) and a step (0.45 m): each rise is a normal step, so players can climb up
+  const D = 1.6;
+  [[0, 0, 1.2], [0, -D, 0.9]].forEach(([cx, cz, y]) => {
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => post(cx + a * (D / 2 - 0.07), cz + b * (D / 2 - 0.07), y + 1.3));
+    put('pdeck', deckM, box(D, 0.09, D), f.m(cx, y - 0.045, cz));
+    put('pblue', blue, box(D, 0.08, 0.08), f.m(cx, y + 1.3, cz - D / 2 + 0.07)); put('pblue', blue, box(D, 0.08, 0.08), f.m(cx, y + 1.3, cz + D / 2 - 0.07));
+    f.col(col, cx, cz, D, D, y);
   });
-  // slide toward +x
-  const sl = 3.4, ang = Math.atan2(ph, sl - 0.4), sx0 = P / 2;
-  put('pyellow', plastic('#d8b23a'), box(Math.hypot(sl, ph), 0.06, 0.7), f.m(sx0 + sl / 2 - 0.2, ph / 2 + 0.05, 0, 0, 0, -ang));
-  [-0.36, 0.36].forEach(lz => put('pyellow', plastic('#d8b23a'), box(Math.hypot(sl, ph), 0.22, 0.05), f.m(sx0 + sl / 2 - 0.2, ph / 2 + 0.15, lz, 0, 0, -ang)));
-  // swing set (A-frames + beam + two swings) beside the tower
-  const sf = f.sub(d.sx != null ? d.sx : -1.5, d.sz != null ? d.sz : 5.2), steel = () => pm(kc('#3b5a7a', 0.85), 0.45, 0.5);
-  [-1.9, 1.9].forEach(lx => [-0.9, 0.9].forEach(lz => put('swing', steel, cyl(8), between(new V3(sf.at(lx, 0)[0], 2.45, sf.at(lx, 0)[1]), new V3(sf.at(lx, lz)[0], 0, sf.at(lx, lz)[1]), 0.045))));
-  put('swing', steel, cyl(8), sf.m(0, 2.45, 0, 0, 0, Math.PI / 2, 0.05, 4.0, 0.05));
-  [-0.8, 0.8].forEach(lx => {
-    [-0.22, 0.22].forEach(lz => put('chainb', () => pm(kc('#9a9ea3', 0.8), 0.4, 0.7), cyl(4), sf.m(lx + lz, 1.5, 0, 0, 0, 0, 0.008, 1.9, 0.008)));
-    put('pblack', () => pm(kc('#222222', 0.8), 0.8), box(0.5, 0.04, 0.2), sf.m(lx, 0.55, 0));
+  put('pdeck', deckM, box(1.2, 0.08, 0.9), f.m(0, 0.41, -D - 1.25));
+  [[-0.55, -D - 0.85], [0.55, -D - 0.85], [-0.55, -D - 1.65], [0.55, -D - 1.65]].forEach(([a, b]) => post(a, b, 0.45));
+  f.col(col, 0, -D - 1.25, 1.2, 0.9, 0.45);
+  // yellow rails on the closed sides
+  [[D / 2 - 0.04, 0, 1.2], [-D / 2 + 0.04, -D, 0.9]].forEach(([lx, lz, y]) => {
+    put('pyellow', yellow, box(0.06, 0.06, D - 0.1), f.m(lx, y + 0.85, lz));
+    for (let i = 0; i < 4; i++) put('pyellow', yellow, cyl(6), f.m(lx, y + 0.43, lz - D / 2 + 0.25 + i * 0.37, 0, 0, 0, 0.025, 0.85, 0.025));
+    f.col(col, lx, lz, 0.1, D, y + 0.9);
   });
-  [[-1.9, -0.9], [-1.9, 0.9], [1.9, -0.9], [1.9, 0.9]].forEach(([lx, lz]) => sf.col(col, lx, lz, 0.15, 0.15, 2.3));
-  // two spring riders
-  [[d.r * 0.55, -d.r * 0.35, '#d8b23a'], [d.r * 0.25, d.r * 0.6, '#a8432f']].forEach(([lx, lz, c]) => {
-    const q = frame(d.x, d.z).at(lx, lz);
-    put('chainb', () => pm(kc('#9a9ea3', 0.8), 0.4, 0.7), cyl(6), M(q[0], 0.3, q[1], 0, 0, 0, 0.09, 0.6, 0.09));
-    put('p' + c, plastic(c), new T.SphereGeometry(0.32, 8, 6), M(q[0], 0.8, q[1], 0, 0, 0, 1.3, 0.8, 0.7));
-  });
+  // red wavy slide down the west side
+  const wv = []; for (let i = 0; i <= 12; i++) { const t = i / 12; wv.push([-D / 2 - 3.9 * t, 0.25 + 0.95 * (1 - t) + 0.1 * Math.sin(3 * Math.PI * t) * (1 - t * 0.6), 0]); }
+  for (let i = 0; i < 12; i++) {
+    const [x0, y0] = wv[i], [x1, y1] = wv[i + 1], a = W3(x0, y0, 0), b = W3(x1, y1, 0), dir = b.clone().sub(a), L = dir.length(); dir.normalize();
+    const side = new V3(-dir.z, 0, dir.x).normalize(), up = new V3().crossVectors(side, dir).normalize(), mid = a.clone().add(b).multiplyScalar(0.5);
+    put('pred', red, new T.BoxGeometry(1, 1, 1), new T.Matrix4().makeBasis(dir, up, side).scale(new V3(L + 0.02, 0.05, 0.6)).setPosition(mid));
+    [-1, 1].forEach(sg2 => put('pred', red, new T.BoxGeometry(1, 1, 1), new T.Matrix4().makeBasis(dir, up, side).scale(new V3(L + 0.02, 0.26, 0.045)).setPosition(mid.clone().addScaledVector(side, sg2 * 0.31).addScaledVector(up, 0.1))));
+  }
+  [-1, 1].forEach(sg2 => post(-D / 2 - 3.6, sg2 * 0.25, 0.32));
+  // red tube slide from the south edge, curling off to the south-east
+  tube('pred', red, [W3(0.4, 1.45, D / 2 - 0.1), W3(0.45, 1.15, 1.5), W3(0.9, 0.85, 2.5), W3(1.9, 0.6, 3.25), W3(3.0, 0.45, 3.5), W3(3.7, 0.4, 3.5)], 0.4);
+  post(1.9, 3.25, 0.4); post(3.2, 3.5, 0.3);
+  f.col(col, 0.6, 2.0, 0.9, 1.6, 1.2); f.col(col, 2.4, 3.35, 2.0, 0.9, 0.9, 0, false, 18);
+  // blue monkey bars heading south, with a ladder down at the far end
+  const mbz0 = D / 2, mbz1 = D / 2 + 3.4, mby = 2.15;
+  [-0.72, -0.12].forEach(lx => { put('pblue', blue, cyl(8), between(W3(lx, mby, mbz0), W3(lx, mby, mbz1), 0.04)); post(lx, mbz1, mby + 0.05); });
+  for (let z = mbz0 + 0.3; z < mbz1; z += 0.34) put('pblue', blue, cyl(6), between(W3(-0.72, mby, z), W3(-0.12, mby, z), 0.022));
+  for (let y = 0.35; y < mby; y += 0.32) put('pblue', blue, cyl(6), between(W3(-0.72, y, mbz1), W3(-0.12, y, mbz1), 0.022));
+  f.col(col, -0.42, mbz1, 0.75, 0.15, mby);
+  // yellow arch climber off the east side of the lower deck
+  const arch = new T.CatmullRomCurve3([new V3(D / 2, 0.92, 0), new V3(D / 2 + 0.7, 1.05, 0), new V3(D / 2 + 1.5, 0.7, 0), new V3(D / 2 + 2.0, 0.02, 0)]);
+  [-0.42, 0.42].forEach(o => tube('pyellow', yellow, arch.getPoints(12).map(q => W3(q.x, q.y, -D + o)), 0.04));
+  for (let i = 1; i < 6; i++) { const q = arch.getPoint(i / 6); put('pyellow', yellow, cyl(6), between(W3(q.x, q.y, -D - 0.42), W3(q.x, q.y, -D + 0.42), 0.025)); }
+  f.col(col, D / 2 + 1.0, -D, 1.9, 0.9, 1.0);
   return true;
 };
 
-/* ---------- pool: deck slab, water, coping, ladders, chairs, iron fence with gates ---------- */
-function waterTex() {
-  return ctex('water', 512, 128, (x, w, h) => {
-    const gr = x.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#5fd0e0'); gr.addColorStop(0.5, '#2fa6c8'); gr.addColorStop(1, '#1f7fb0');
+/* ---------- pool: deck, raised patio, two joined pools, coping, ladders, loungers, black iron fence with looped tops ---------- */
+function waterTex(key, L, Wd, lanes) {
+  const w = Math.min(1024, Math.round(L * 40)), h = Math.max(32, Math.round(w * Wd / L));
+  return ctex(key, w, h, (x, w, h) => {
+    const s = w / L, band = (lanes ? 1.3 : 0.9) * s;
+    const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, lanes ? '#5cc6d4' : '#6fcfda'); gr.addColorStop(1, lanes ? '#3aaec6' : '#52bfd1');
     x.fillStyle = gr; x.fillRect(0, 0, w, h);
-    x.strokeStyle = 'rgba(255,255,255,0.18)'; x.lineWidth = 1.5;
-    for (let i = 0; i < 260; i++) { const cx = Math.random() * w, cy = Math.random() * h, r = 4 + Math.random() * 10; x.beginPath(); x.ellipse(cx, cy, r * 1.6, r, Math.random() * 3, 0, Math.PI * 2); x.stroke(); }
-    x.fillStyle = 'rgba(20,40,90,0.55)'; for (let k = 1; k < 4; k++) x.fillRect(40, k * h / 4 - 3, w - 80, 6);
-  });
+    x.fillStyle = 'rgba(18,104,136,0.85)'; x.fillRect(0, h - band, w, band);      // the deep band along the south wall
+    if (lanes) x.fillRect(w - 0.9 * s, 0, 0.9 * s, h);                            // and across the east end
+    x.strokeStyle = 'rgba(255,255,255,0.15)'; x.lineWidth = 1.2;
+    for (let i = 0; i < w * h / 700; i++) { const cx = Math.random() * w, cy = Math.random() * h, r = 3 + Math.random() * 7; x.beginPath(); x.ellipse(cx, cy, r * 1.6, r, Math.random() * 3, 0, Math.PI * 2); x.stroke(); }
+    x.strokeStyle = 'rgba(40,120,150,0.5)'; x.lineWidth = 0.12 * s; x.strokeRect(0.06 * s, 0.06 * s, w - 0.12 * s, h - 0.12 * s);
+    if (lanes) {   // three rows of dark dot markers with a triangle at each end
+      x.fillStyle = 'rgba(14,50,92,0.85)';
+      [0.264, 0.52, 0.754].forEach(fr => {
+        const y = fr * h;
+        for (let u = 2.9; u < L - 2.6; u += 1.0) { x.beginPath(); x.arc(u * s, y, 0.075 * s, 0, Math.PI * 2); x.fill(); }
+        [[2.0, 1], [L - 2.0, -1]].forEach(([u, dir]) => { x.beginPath(); x.moveTo(u * s - dir * 0.15 * s, y - 0.16 * s); x.lineTo(u * s + dir * 0.15 * s, y); x.lineTo(u * s - dir * 0.15 * s, y + 0.16 * s); x.closePath(); x.fill(); });
+      });
+    }
+  }, { wrap: false });
 }
 function picketTex() {
   return ctex('picket', 64, 64, (x, w, h) => { x.clearRect(0, 0, w, h); x.fillStyle = '#1a1a1a'; x.fillRect(28, 0, 8, h); });
 }
 const picketMat = () => { const t = picketTex().clone(); t.needsUpdate = true; t.repeat.set(1 / 0.12, 1); const m = new T.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: T.DoubleSide, roughness: 0.5, metalness: 0.4, color: '#2a2a2a' }); return m; };
+function archTex() {   // a loop over every two pickets
+  return ctex('ironarch', 64, 32, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = '#1a1a1a'; x.lineWidth = 6; x.beginPath(); x.arc(w / 2, h, w / 2 - 5, Math.PI, 0); x.stroke(); });
+}
+const archMat = () => { const t = archTex().clone(); t.needsUpdate = true; t.repeat.set(1 / 0.24, 1); const m = new T.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: T.DoubleSide, roughness: 0.5, metalness: 0.4, color: '#2a2a2a' }); m.userData.noShadow = true; return m; };
 function ironRun(colf, x0, z0, x1, z1, h = 1.5) {
   const L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) return;
   const a = Math.atan2(z1 - z0, x1 - x0) / D2R, f = frame((x0 + x1) / 2, (z0 + z1) / 2, a);
   const q = quadM(L, h - 0.1), uv = q.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / (h - 0.1));
   put('picket', picketMat, q, f.m(0, h / 2, 0));
+  const aq = quadM(L, 0.22), auv = aq.attributes.uv; for (let i = 0; i < auv.count; i++) auv.setY(i, auv.getY(i) / 0.22);
+  put('ironarch', archMat, aq, f.m(0, h + 0.08, 0));
   const iron = () => pm(kc('#222222', 0.9), 0.5, 0.4);
   put('iron', iron, box(L, 0.05, 0.05), f.m(0, h - 0.03, 0)); put('iron', iron, box(L, 0.05, 0.05), f.m(0, 0.12, 0));
-  const n = Math.max(1, Math.round(L / 2.4)); for (let i = 0; i <= n; i++) put('iron', iron, box(0.08, h + 0.08, 0.08), f.m(-L / 2 + i * L / n, (h + 0.08) / 2, 0));
+  const n = Math.max(1, Math.round(L / 2.4)); for (let i = 0; i <= n; i++) put('iron', iron, box(0.08, h + 0.25, 0.08), f.m(-L / 2 + i * L / n, (h + 0.25) / 2, 0));
   if (colf) colf({ x: f.x, z: f.z, w: L, d: 0.12, h: h + 0.2, a, see: true });
 }
+const chromeMat = () => pm(kc('#d9dde2', 0.9), 0.2, 0.9);
+function lounger(f, lx, lz, deg, col, y0 = 0) {
+  const cf = f.sub(lx, lz, deg), wht = () => pm(kc('#eeeeea', 0.8), 0.6);
+  put('lounge', wht, box(0.7, 0.08, 1.9), cf.m(0, y0 + 0.36, 0.1)); put('lounge', wht, box(0.7, 0.07, 0.75), cf.m(0, y0 + 0.62, -1.02, 0, 0.9, 0));
+  [[-0.3, -0.75], [0.3, -0.75], [-0.3, 0.9], [0.3, 0.9]].forEach(([a, b]) => put('lounge', wht, box(0.05, 0.34, 0.05), cf.m(a, y0 + 0.17, b)));
+  cf.col(col, 0, 0, 0.7, 2.1, y0 + 0.5);
+}
 W.kinds.pool = (d, g, anim, col) => {
-  const f = frame(d.x, d.z, d.a || 0), DW = d.w, DD = d.d, [px, pz, PL, PW] = d.pool, dh = 0.12;
-  // deck slab (walkable) around the pool: four slabs
-  const deckM = PAD.deck;
-  const slabs = [[-DW / 2, px - PL / 2 - 0.35, -DD / 2, DD / 2], [px + PL / 2 + 0.35, DW / 2, -DD / 2, DD / 2], [px - PL / 2 - 0.35, px + PL / 2 + 0.35, -DD / 2, pz - PW / 2 - 0.35], [px - PL / 2 - 0.35, px + PL / 2 + 0.35, pz + PW / 2 + 0.35, DD / 2]];
-  slabs.forEach(([x0, x1, z0, z1]) => {
-    if (x1 - x0 < 0.05 || z1 - z0 < 0.05) return;
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    put('deck', deckM, box(x1 - x0, dh, z1 - z0), f.m(cx, dh / 2, cz));
-    f.col(col, cx, cz, x1 - x0, z1 - z0, dh);
+  const f = frame(d.x, d.z, d.a || 0), dh = 0.12, deckM = PAD.deck, pools = d.pools, W3 = (lx, y, lz) => { const q = f.at(lx, lz); return new V3(q[0], y, q[1]); };
+  const inPool = (x, z) => pools.some(([px, pz, L, Wd]) => Math.abs(x - px) < L / 2 - 1e-3 && Math.abs(z - pz) < Wd / 2 - 1e-3);
+  // deck slabs: each deck rectangle minus the pools, cut on a grid and merged along rows (walkable, 12 cm)
+  (d.decks || []).forEach(([x0, x1, z0, z1]) => {
+    const xs = [x0, x1], zs = [z0, z1];
+    pools.forEach(([px, pz, L, Wd]) => { [px - L / 2, px + L / 2].forEach(v => { if (v > x0 && v < x1) xs.push(v); }); [pz - Wd / 2, pz + Wd / 2].forEach(v => { if (v > z0 && v < z1) zs.push(v); }); });
+    xs.sort((a, b) => a - b); zs.sort((a, b) => a - b);
+    for (let j = 0; j < zs.length - 1; j++) {
+      const za = zs[j], zb = zs[j + 1]; if (zb - za < 1e-3) continue;
+      let run = null;
+      const flush = () => { if (!run) return; const [a, b] = run; put('deck', deckM, box(b - a, dh, zb - za), f.m((a + b) / 2, dh / 2, (za + zb) / 2)); f.col(col, (a + b) / 2, (za + zb) / 2, b - a, zb - za, dh); run = null; };
+      for (let i = 0; i < xs.length - 1; i++) {
+        if (xs[i + 1] - xs[i] < 1e-3) continue;
+        if (inPool((xs[i] + xs[i + 1]) / 2, (za + zb) / 2)) { flush(); continue; }
+        if (run) run[1] = xs[i + 1]; else run = [xs[i], xs[i + 1]];
+      }
+      flush();
+    }
   });
-  // coping
-  const cop = () => texMat('concrete', 2, kc('#efebe2', 0.66));
-  [[px, pz - PW / 2 - 0.18, PL + 0.7, 0.36], [px, pz + PW / 2 + 0.18, PL + 0.7, 0.36], [px - PL / 2 - 0.18, pz, 0.36, PW], [px + PL / 2 + 0.18, pz, 0.36, PW]].forEach(([cx, cz, w, dd]) => put('coping', cop, box(w, 0.16, dd), f.m(cx, 0.08, cz)));
-  // water (animated shimmer) and an inner wall band so the pool reads as sunk
-  const wt = waterTex(); const wm = () => { const m = new T.MeshStandardMaterial({ map: wt, roughness: 0.08, metalness: 0.2, color: kc('#ffffff', 0.95) }); m.userData.env = true; m.envMapIntensity = 1.2; m.userData.noShadow = true; return m; };
-  const wg = new T.PlaneGeometry(PL, PW); wg.rotateX(-Math.PI / 2);
-  put('water', wm, wg, f.m(px, 0.045, pz));
-  if (anim) anim.push(t => { wt.offset.x = Math.sin(t * 0.3) * 0.004; wt.offset.y = t * 0.004; });
-  f.col(col, px, pz, PL, PW, 1.6, 0, true);                  // can't walk on water; bullets fly over it
-  // ladders and a shallow-end step
-  const chrome = () => pm(kc('#d9dde2', 0.9), 0.2, 0.9);
-  [[px + PL / 2 - 1.2, pz - PW / 2], [px - PL / 2 + 1.5, pz - PW / 2]].forEach(([lx, lz]) => [-0.3, 0.3].forEach(o => {
-    const tub = new T.TorusGeometry(0.28, 0.025, 6, 10, Math.PI); tub.rotateY(Math.PI / 2);
-    put('chrome', chrome, tub, f.m(lx + o, 0.15, lz - 0.05));
-  }));
-  // lounge chairs along the far side, closed umbrellas
-  for (let i = 0; i < (d.chairs || 6); i++) {
-    const lx = -DW / 2 + 3 + i * ((DW - 6) / Math.max(1, (d.chairs || 6) - 1)), lz = pz + PW / 2 + 2.2;
-    if (lz > DD / 2 - 0.8) break;
-    const cf = f.sub(lx, lz, 180), wht = () => pm(kc('#eeeeea', 0.8), 0.6);
-    put('lounge', wht, box(0.7, 0.08, 1.9), cf.m(0, 0.42, 0)); put('lounge', wht, box(0.7, 0.07, 0.7), cf.m(0, 0.6, -0.95, 0, 0.9, 0));
-    [[-0.3, -0.85], [0.3, -0.85], [-0.3, 0.85], [0.3, 0.85]].forEach(([a, b]) => put('chrome', chrome, box(0.04, 0.4, 0.04), cf.m(a, 0.2 + dh, b)));
-    cf.col(col, 0, 0, 0.7, 1.9, 0.5);
-    if (i % 3 === 1) { put('chrome', chrome, cyl(6), cf.m(0.9, 1.3, 0, 0, 0, 0, 0.03, 2.6, 0.03)); put('umb', () => pm(kc('#2f5d7c', 0.85), 0.8), new T.ConeGeometry(0.16, 1.4, 8), cf.m(0.9, 2.0, 0, 0, Math.PI, 0)); cf.col(col, 0.9, 0, 0.2, 0.2, 2.6); }
+  // raised patio in front of the clubhouse: white riser along the front, steps with chrome handrails
+  if (d.patio) {
+    const rects = Array.isArray(d.patio[0]) ? d.patio : [d.patio], [, , , z1, ph] = rects[0];
+    rects.forEach(([x0, x1, z0, za, h]) => {
+      const cx = (x0 + x1) / 2, cz = (z0 + za) / 2;
+      put('deck', deckM, box(x1 - x0, h, za - z0), f.m(cx, h / 2, cz));
+      put('trim', trimMat, box(x1 - x0, h - 0.03, 0.05), f.m(cx, h / 2 + 0.01, za + 0.025));
+      f.col(col, cx, cz, x1 - x0, za - z0, h);
+    });
+    (d.steps || []).forEach(sx => {
+      put('deck', deckM, box(1.8, ph / 2, 0.42), f.m(sx, ph / 4, z1 + 0.21)); f.col(col, sx, z1 + 0.21, 1.8, 0.42, ph / 2);
+      const a = W3(sx, ph + 0.88, z1 - 0.5), b = W3(sx, dh + 0.88, z1 + 0.75);
+      put('chrome', chromeMat, cyl(6), between(a, b, 0.024));
+      put('chrome', chromeMat, cyl(6), between(W3(sx, ph, z1 - 0.5), a, 0.024)); put('chrome', chromeMat, cyl(6), between(W3(sx, dh, z1 + 0.75), b, 0.024));
+    });
   }
-  (d.runs || []).forEach(([a0, b0, a1, b1]) => { const p = f.at(a0, b0), q = f.at(a1, b1); ironRun(col, p[0], p[1], q[0], q[1]); });
-  // iron fence on the sides that are not the building, with gates
-  const sides = d.fence || ['x-', 'x+', 'z+', 'z-'], gates = d.gates || {};
-  const edge = { 'z-': [[-DW / 2, -DD / 2], [DW / 2, -DD / 2]], 'x+': [[DW / 2, -DD / 2], [DW / 2, DD / 2]], 'z+': [[DW / 2, DD / 2], [-DW / 2, DD / 2]], 'x-': [[-DW / 2, DD / 2], [-DW / 2, -DD / 2]] };
-  sides.forEach(s => {
-    const [p0, p1] = edge[s], gpos = gates[s];
-    const seg = (a2, b2) => { const p = f.at(...a2), q = f.at(...b2); ironRun(col, p[0], p[1], q[0], q[1]); };
-    if (gpos == null) { seg(p0, p1); return; }
-    const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), ux = (p1[0] - p0[0]) / L, uz = (p1[1] - p0[1]) / L, t0 = L / 2 + gpos - 0.7, t1 = L / 2 + gpos + 0.7;
-    seg(p0, [p0[0] + ux * t0, p0[1] + uz * t0]); seg([p0[0] + ux * t1, p0[1] + uz * t1], p1);
+  // the pools: water, a see-through block so nobody walks on it, coping on every edge the pools do not share
+  const cop = () => texMat('concrete', 2, kc('#efebe2', 0.66));
+  pools.forEach(([px, pz, L, Wd], k) => {
+    const wt = waterTex('water' + k, L, Wd, k === 0);
+    const wm = () => { const m = new T.MeshStandardMaterial({ map: wt, roughness: 0.14, metalness: 0, color: kc('#ffffff', 0.76) }); m.userData.env = true; m.envMapIntensity = 0.45; m.userData.noShadow = true; return m; };
+    const wg = new T.PlaneGeometry(L, Wd); wg.rotateX(-Math.PI / 2);
+    put('water' + k, wm, wg, f.m(px, 0.05, pz));
+    f.col(col, px, pz, L, Wd, 1.6, 0, true);
+    [['x', pz - Wd / 2, px - L / 2, px + L / 2, -1], ['x', pz + Wd / 2, px - L / 2, px + L / 2, 1], ['z', px - L / 2, pz - Wd / 2, pz + Wd / 2, -1], ['z', px + L / 2, pz - Wd / 2, pz + Wd / 2, 1]].forEach(([ax, c, a0, a1, sg]) => {
+      let segs = [[a0, a1]];
+      pools.forEach(([qx, qz, QL, QW], j) => {
+        if (j === k) return;
+        const across = ax === 'x' ? (sg > 0 ? qz - QW / 2 : qz + QW / 2) : (sg > 0 ? qx - QL / 2 : qx + QL / 2);
+        if (Math.abs(across - c) > 0.15) return;
+        const b0 = ax === 'x' ? qx - QL / 2 : qz - QW / 2, b1 = ax === 'x' ? qx + QL / 2 : qz + QW / 2;
+        segs = segs.flatMap(([s0, s1]) => { const out = []; if (b0 > s0) out.push([s0, Math.min(s1, b0)]); if (b1 < s1) out.push([Math.max(s0, b1), s1]); return out.filter(([u, v]) => v - u > 0.05); });
+      });
+      segs.forEach(([s0, s1]) => {
+        const e0 = Math.abs(s0 - a0) < 1e-3 ? 0.36 : 0, e1 = Math.abs(s1 - a1) < 1e-3 ? 0.36 : 0, len = s1 - s0 + e0 + e1, mid = (s0 - e0 + s1 + e1) / 2;
+        if (ax === 'x') put('coping', cop, box(len, 0.16, 0.36), f.m(mid, 0.08, c + sg * 0.18));
+        else put('coping', cop, box(0.36, 0.16, len), f.m(c + sg * 0.18, 0.08, mid));
+      });
+    });
+  });
+  // ladders and handrails into the water
+  (d.ladders || []).forEach(([lx, lz, deg]) => { const lf = f.sub(lx, lz, deg || 0); [-0.3, 0.3].forEach(o => { const tb = new T.TorusGeometry(0.28, 0.025, 6, 10, Math.PI); tb.rotateY(Math.PI / 2); put('chrome', chromeMat, tb, lf.m(o, 0.15, 0)); }); });
+  // dark rock beds in the corners
+  (d.rocks || []).forEach(tri => {
+    const gg = new T.ShapeGeometry(new T.Shape(tri.map(([a, b]) => new T.Vector2(a, -b)))); gg.rotateX(-Math.PI / 2);
+    put('rockbed', () => texMat('dirt', 1.2, kc('#5a524c', 0.7), { layer: 5, keepTile: true }), gg, f.m(0, dh + 0.012, 0));
+    for (let i = 0; i < 7; i++) {
+      let t1 = rnd(), t2 = rnd(); if (t1 + t2 > 1) { t1 = 1 - t1; t2 = 1 - t2; }
+      const lx = tri[0][0] + (tri[1][0] - tri[0][0]) * t1 + (tri[2][0] - tri[0][0]) * t2, lz = tri[0][1] + (tri[1][1] - tri[0][1]) * t1 + (tri[2][1] - tri[0][1]) * t2;
+      put('rocks', () => pm(kc('#3d3936', 0.9), 0.9), new T.DodecahedronGeometry(1, 0), f.m(lx, dh, lz, rr(0, 6), 0, 0, rr(0.14, 0.3), rr(0.1, 0.2), rr(0.14, 0.3)));
+    }
+  });
+  // raised planter on the patio
+  if (d.planter) {
+    const [x0, x1, z0, z1, y0] = d.planter, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ph = 0.5;
+    put('stucco', stuccoMat, box(x1 - x0, ph, z1 - z0), f.m(cx, y0 + ph / 2, cz), kc('#efe9df', 0.6));
+    put('soil', () => pm(kc('#3b2f27', 0.8), 1), flatM(x1 - x0 - 0.3, z1 - z0 - 0.3), f.m(cx, y0 + ph + 0.01, cz));
+    f.col(col, cx, cz, x1 - x0, z1 - z0, y0 + ph);
+    for (let i = 0; i < 6; i++) { const q = f.at(rr(x0 + 0.5, x1 - 0.5), rr(z0 + 0.5, z1 - 0.5)); shrub(q[0], q[1], rr(0.45, 0.7), y0 + ph); }
+  }
+  // pool equipment boxes
+  (d.equip || []).forEach(([lx, lz, w, dd, h, y0]) => { put('equip', () => pm(kc('#8d9195', 0.58), 0.6, 0.3), box(w, h, dd), f.m(lx, (y0 || 0) + h / 2, lz)); f.col(col, lx, lz, w, dd, (y0 || 0) + h); });
+  (d.loungers || []).forEach(([lx, lz, deg]) => lounger(f, lx, lz, deg, col, dh));
+  // black iron fence: polylines in the pool frame, with 1.4 m gates cut where d.gates says
+  const seg = (a, b) => { const p = f.at(a[0], a[1]), q = f.at(b[0], b[1]); ironRun(col, p[0], p[1], q[0], q[1]); };
+  (d.fence || []).forEach(pl => {
+    for (let i = 0; i < pl.length - 1; i++) {
+      const a = pl[i], b = pl[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+      const cuts = (d.gates || []).map(gp => { const t = (gp[0] - a[0]) * ux + (gp[1] - a[1]) * uz, off = Math.abs(-(gp[0] - a[0]) * uz + (gp[1] - a[1]) * ux); return off < 0.4 && t > 0.8 && t < L - 0.8 ? t : null; }).filter(t => t != null).sort((p, q) => p - q);
+      let t0 = 0;
+      cuts.forEach(t => { seg([a[0] + ux * t0, a[1] + uz * t0], [a[0] + ux * (t - 0.7), a[1] + uz * (t - 0.7)]); t0 = t + 0.7; });
+      seg([a[0] + ux * t0, a[1] + uz * t0], b);
+    }
   });
   return true;
 };
@@ -605,13 +778,15 @@ W.kinds.pool = (d, g, anim, col) => {
 /* ---------- furniture and small things ---------- */
 const woodMat = () => texMat('wood', 1.2, kc('#a7865f', 0.9));
 const blackMetal = () => pm(kc('#262626', 0.9), 0.5, 0.4);
-function bench(f, colf) {
-  for (let i = 0; i < 3; i++) put('wood', woodMat, box(1.8, 0.04, 0.11), f.m(0, 0.45, -0.15 + i * 0.14));
-  for (let i = 0; i < 2; i++) put('wood', woodMat, box(1.8, 0.11, 0.04), f.m(0, 0.62 + i * 0.16, -0.27, 0, -0.15, 0));
+const benchGreen = () => pm(kc('#2f5a3a', 0.85), 0.6, 0.3);
+function bench(f, colf, green) {
+  const sk = green ? 'benchg' : 'wood', sm = green ? benchGreen : woodMat;
+  for (let i = 0; i < 3; i++) put(sk, sm, box(1.8, 0.04, 0.11), f.m(0, 0.45, -0.15 + i * 0.14));
+  for (let i = 0; i < 2; i++) put(sk, sm, box(1.8, 0.11, 0.04), f.m(0, 0.62 + i * 0.16, -0.27, 0, -0.15, 0));
   [-0.75, 0.75].forEach(lx => { put('iron', blackMetal, box(0.06, 0.45, 0.45), f.m(lx, 0.22, 0)); put('iron', blackMetal, box(0.06, 0.45, 0.05), f.m(lx, 0.62, -0.27)); });
   if (colf) f.col(colf, 0, 0, 1.8, 0.5, 0.48);
 }
-W.kinds.bench = (d, g, anim, col) => { bench(frame(d.x, d.z, d.a || 0), col); return true; };
+W.kinds.bench = (d, g, anim, col) => { bench(frame(d.x, d.z, d.a || 0), col, d.green); return true; };
 W.kinds.picnic = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0);
   for (let i = 0; i < 4; i++) put('wood', woodMat, box(1.9, 0.05, 0.18), f.m(0, 0.76, -0.3 + i * 0.2));
@@ -694,13 +869,13 @@ function twigTex() {
     x.clearRect(0, 0, w, h);
     const br = (x0, y0, a, L, wd, depth) => {
       const x1 = x0 + Math.cos(a) * L, y1 = y0 + Math.sin(a) * L;
-      const v = 70 + depth * 4; x.strokeStyle = `rgba(${v},${v - 6},${v - 12},1)`; x.lineWidth = wd; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+      const v = 78 + depth * 5; x.strokeStyle = `rgba(${v},${v - 3},${v - 7},1)`; x.lineWidth = wd; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
       if (depth > 0) for (let k = 0; k < 2 + (Math.random() < 0.5); k++) br(x1, y1, a + (Math.random() - 0.5) * 1.1, L * (0.66 + Math.random() * 0.18), Math.max(0.5, wd * 0.6), depth - 1);
     };
     for (let k = 0; k < 3; k++) br(w / 2 + (Math.random() - 0.5) * 20, h, -Math.PI / 2 + (Math.random() - 0.5) * 0.6, 56, 2.6, 6);
   }, { wrap: false });
 }
-const barkMat = () => texMat('bark', [0.8, 1.6], kc('#a29a90', 0.7));
+const barkMat = () => texMat('bark', [0.8, 1.6], kc('#b7b1a8', 0.72));
 const twigMat = () => { const m = new T.MeshStandardMaterial({ map: twigTex(), alphaTest: 0.35, side: T.DoubleSide, roughness: 0.95, color: kc('#c2b8ab', 0.95) }); m.userData.noShadow = true; return m; };
 function limb(p0, dir, L, r0, r1) {   // a tapered limb from p0 along dir; returns its end
   const p1 = p0.clone().addScaledVector(dir, L);
@@ -757,31 +932,31 @@ function frondTex() {
 const frondMat = () => { const m = new T.MeshStandardMaterial({ map: frondTex(), alphaTest: 0.4, side: T.DoubleSide, roughness: 0.85, color: kc('#ffffff', 0.9) }); m.userData.noShadow = true; return m; };
 const palmTrunk = () => {
   const t = ctex('palmbark', 64, 128, (x, w, h) => {
-    x.fillStyle = '#5e4c3a'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#4b4035'; x.fillRect(0, 0, w, h);
     for (let y = -8; y < h + 8; y += 10) for (let k = 0; k < 4; k++) {
       const cx = k * 16 + (y / 10 % 2 ? 8 : 0);
-      x.fillStyle = `rgba(${120 + Math.random() * 40},${100 + Math.random() * 30},${72 + Math.random() * 20},0.9)`;
+      const v = 96 + Math.random() * 34; x.fillStyle = `rgba(${v},${v * 0.86},${v * 0.7},0.9)`;
       x.beginPath(); x.moveTo(cx - 9, y); x.quadraticCurveTo(cx, y + 16, cx + 9, y); x.closePath(); x.fill();
       x.strokeStyle = 'rgba(25,18,10,0.6)'; x.lineWidth = 1.5; x.stroke();
     }
   });
-  return new T.MeshStandardMaterial({ map: t, roughness: 0.95, color: kc('#ffffff', 0.85) });
+  return new T.MeshStandardMaterial({ map: t, roughness: 0.95, color: kc('#ffffff', 0.66) });
 };
 W.kinds.palm = (d, g, anim, col) => {
-  const H = d.h || rr(6, 9), base = new V3(d.x, 0, d.z), lean = new V3(rr(-0.08, 0.08), 1, rr(-0.08, 0.08)).normalize();
-  const tg = new T.CylinderGeometry(0.2, 0.28, 1, 8, 1, true), uv = tg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i), uv.getY(i) * H / 1.2);
+  const H = d.h || rr(6, 9), sc = Math.min(1, 0.35 + H / 9), base = new V3(d.x, 0, d.z), lean = new V3(rr(-0.08, 0.08), 1, rr(-0.08, 0.08)).normalize();
+  const tg = new T.CylinderGeometry(0.2 * sc, 0.28 * sc, 1, 8, 1, true), uv = tg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i), uv.getY(i) * H / 1.2);
   const top = base.clone().addScaledVector(lean, H);
   put('palmtrunk', palmTrunk, tg, between(base, top, 1));
-  put('palmtrunk', palmTrunk, new T.SphereGeometry(0.42, 8, 6), M(top.x, top.y, top.z, 0, 0, 0, 1, 1.3, 1));
+  put('palmtrunk', palmTrunk, new T.SphereGeometry(0.42 * sc, 8, 6), M(top.x, top.y, top.z, 0, 0, 0, 1, 1.3, 1));
   const n = 16;
   for (let i = 0; i < n; i++) {
-    const az = i / n * Math.PI * 2 + rr(-0.15, 0.15), dead = i % 5 === 0, el0 = dead ? -1.0 : rr(-0.1, 0.9), len = rr(2.6, 3.4), segs = 7;
+    const az = i / n * Math.PI * 2 + rr(-0.15, 0.15), dead = i % 5 === 0, el0 = dead ? -1.0 : rr(-0.1, 0.9), len = rr(2.6, 3.4) * sc, segs = 7;
     const P = [], U = []; let p = top.clone(), el = el0;
     const side = new V3(-Math.sin(az), 0, Math.cos(az));
     const pts = [p.clone()];
     for (let k = 0; k < segs; k++) { el -= 0.22 + (dead ? 0.1 : 0); p = p.clone().add(new V3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).multiplyScalar(len / segs)); pts.push(p); }
     for (let k = 0; k < segs; k++) {
-      const a = pts[k], b = pts[k + 1], wa = 0.55 * Math.sin(Math.PI * (k / segs) * 0.9 + 0.15), wb = 0.55 * Math.sin(Math.PI * ((k + 1) / segs) * 0.9 + 0.15), droopA = -0.18 * wa, droopB = -0.18 * wb;
+      const a = pts[k], b = pts[k + 1], wa = 0.55 * sc * Math.sin(Math.PI * (k / segs) * 0.9 + 0.15), wb = 0.55 * sc * Math.sin(Math.PI * ((k + 1) / segs) * 0.9 + 0.15), droopA = -0.18 * wa, droopB = -0.18 * wb;
       const al = a.clone().addScaledVector(side, wa).setY(a.y + droopA), ar = a.clone().addScaledVector(side, -wa).setY(a.y + droopA);
       const bl = b.clone().addScaledVector(side, wb).setY(b.y + droopB), br2 = b.clone().addScaledVector(side, -wb).setY(b.y + droopB);
       const u0 = k / segs, u1 = (k + 1) / segs;
@@ -795,18 +970,88 @@ W.kinds.palm = (d, g, anim, col) => {
 };
 let shrubGeo = null;
 const shrubMat = () => pm(kc('#3e5a30', 0.75), 0.95, 0, { vc: true });
-function shrub(x, z, s) {
+function shrub(x, z, s, y0 = 0) {
   if (!shrubGeo) {   // one lumpy bush shape, merged with itself turned and scaled
     shrubGeo = new T.IcosahedronGeometry(1, 1); const p = shrubGeo.attributes.position;
     for (let i = 0; i < p.count; i++) { const k = 0.82 + 0.3 * Math.abs(Math.sin(p.getX(i) * 4.1 + p.getY(i) * 3.3) * Math.cos(p.getZ(i) * 3.7)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); }
     shrubGeo = shrubGeo.toNonIndexed(); shrubGeo.computeVertexNormals();
   }
   const c = new T.Color(rr(0.75, 1.05), rr(0.85, 1.1), rr(0.7, 0.95));
-  put('shrub', shrubMat, shrubGeo, M(x, s * 0.5, z, rr(0, 6), 0, 0, s, s * 0.75, s), c);
-  put('shrub', shrubMat, shrubGeo, M(x + rr(-0.4, 0.4) * s, s * 0.4, z + rr(-0.4, 0.4) * s, rr(0, 6), 0, 0, s * 0.7, s * 0.6, s * 0.7), c.clone().multiplyScalar(0.9));
+  put('shrub', shrubMat, shrubGeo, M(x, y0 + s * 0.5, z, rr(0, 6), 0, 0, s, s * 0.75, s), c);
+  put('shrub', shrubMat, shrubGeo, M(x + rr(-0.4, 0.4) * s, y0 + s * 0.4, z + rr(-0.4, 0.4) * s, rr(0, 6), 0, 0, s * 0.7, s * 0.6, s * 0.7), c.clone().multiplyScalar(0.9));
 }
 W.kinds.shrub = d => { shrub(d.x, d.z, d.s || 0.8); return true; };
 W.kinds.pine = (d, g, anim, col) => { W.tree({ x: d.x, z: d.z, s: d.s || 1, snow: false }, g); col({ x: d.x, z: d.z, w: 0.6, d: 0.6, h: 5 }); return true; };
+
+
+/* ---------- glass sunroom on the pool side of the clubhouse: kick wall, glass, white mullions, low brown roof ---------- */
+W.kinds.sunroom = (d, g, anim, col) => {
+  const f = frame(d.x, d.z, d.a || 0), w = d.w, dp = d.d, h = d.h || 3, kick = 0.55, gh = h - kick - 0.2, wt = kc('#f0ebe2', 0.6);
+  const glass = () => pm(kc('#33444f', 0.75), 0.06, 0.75, { env: true });
+  put('stucco', stuccoMat, box(w, kick, 0.24), f.m(0, kick / 2, dp / 2 - 0.12), wt);
+  [-1, 1].forEach(sx => put('stucco', stuccoMat, box(0.24, kick, dp), f.m(sx * (w / 2 - 0.12), kick / 2, 0), wt));
+  put('sunglass', glass, box(w - 0.3, gh, 0.04), f.m(0, kick + gh / 2, dp / 2 - 0.12));
+  [-1, 1].forEach(sx => put('sunglass', glass, box(0.04, gh, dp - 0.3), f.m(sx * (w / 2 - 0.12), kick + gh / 2, 0)));
+  const nF = Math.round(w / 1.25); for (let i = 0; i <= nF; i++) put('trim', trimMat, box(0.09, h - kick, 0.12), f.m(-w / 2 + 0.1 + i * (w - 0.2) / nF, kick + (h - kick) / 2, dp / 2 - 0.1));
+  const nS = Math.round(dp / 1.25); [-1, 1].forEach(sx => { for (let i = 0; i <= nS; i++) put('trim', trimMat, box(0.12, h - kick, 0.09), f.m(sx * (w / 2 - 0.1), kick + (h - kick) / 2, -dp / 2 + 0.1 + i * (dp - 0.2) / nS)); });
+  [kick + 0.04, 2.25, h - 0.1].forEach(y => { put('trim', trimMat, box(w, 0.08, 0.13), f.m(0, y, dp / 2 - 0.1)); [-1, 1].forEach(sx => put('trim', trimMat, box(0.13, 0.08, dp), f.m(sx * (w / 2 - 0.1), y, 0))); });
+  put('sunin', () => pm(kc('#2b2723', 0.9), 0.95), box(w - 0.6, h - 0.2, dp - 0.6), f.m(0, (h - 0.2) / 2, -0.2));   // dim room behind the glass
+  const roof = hipRoof(w + 1.0, dp + 1.0, d.pitch || 14);
+  put('roofg', roofMatG, roof, f.m(0, h + 0.05, 0), kc(ROOFS[d.roof || 'dkbrown'], 0.78));
+  put('trim', trimMat, box(w + 1.0, 0.2, dp + 1.0), f.m(0, h - 0.02, 0));
+  f.col(col, 0, 0, w, dp, h + roof.userData.hr + 0.3);
+  return true;
+};
+
+/* ---------- covered BBQ: concrete pad, white posts, small tile gable roof, grill cabinet, trash can ---------- */
+W.kinds.bbq = (d, g, anim, col) => {
+  const f = frame(d.x, d.z, d.a || 0);
+  put('padconcrete', padMat('concrete'), flatM(d.w || 6.5, d.d || 5.2), f.m(0, padY.concrete, 0));
+  const sf = f.sub(d.rx || 0, d.rz || 0), RW = 3.9, RD = 3.0, H = 2.45, white = kc('#f0ebe2', 0.6);
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { put('trim', trimMat, box(0.15, H, 0.15), sf.m(a * (RW / 2 - 0.35), H / 2, b * (RD / 2 - 0.3))); sf.col(col, a * (RW / 2 - 0.35), b * (RD / 2 - 0.3), 0.18, 0.18, H); });
+  [-1, 1].forEach(b => put('trim', trimMat, box(RW - 0.3, 0.22, 0.15), sf.m(0, H - 0.05, b * (RD / 2 - 0.3))));
+  const roof = gableRoof(RW + 0.2, RD + 0.2, 24);
+  put('roof', roofMat, roof, sf.m(0, H + 0.08, 0), kc(ROOFS.terra, 0.78));
+  [1, -1].forEach(sg => { const tri = gableTri(RD + 0.2, roof.userData.hr, 0); if (sg < 0) tri.rotateY(Math.PI); put('stucco', stuccoMat, tri, sf.m(sg * (RW / 2 - 0.1), H + 0.08, 0), white); });
+  put('trim', trimMat, box(RW + 0.25, 0.14, RD + 0.25), sf.m(0, H + 0.06, 0));
+  // grill cabinet: blue-grey body, black grill top with a steel hood
+  put('grill', () => pm(kc('#4f6170', 0.72), 0.55, 0.35), box(1.6, 0.9, 0.75), sf.m(0, 0.45, 0));
+  put('iron', blackMetal, box(1.65, 0.07, 0.8), sf.m(0, 0.93, 0));
+  put('chrome', chromeMat, box(0.8, 0.28, 0.55), sf.m(-0.2, 1.1, 0));
+  sf.col(col, 0, 0, 1.65, 0.8, 1.25);
+  put('trashw', () => pm(kc('#e8e6e0', 0.7), 0.6), cyl(10), sf.m(1.25, 0.47, RD / 2 + 0.55, 0, 0, 0, 0.3, 0.94, 0.3));
+  sf.col(col, 1.25, RD / 2 + 0.55, 0.6, 0.6, 0.94);
+  return true;
+};
+
+/* ---------- putting green: peanut-shaped turf with a rock border, cups and a flag, planter island with a small palm ---------- */
+function turfTex() {
+  return ctex('turf', 256, 256, (x, w, h) => {
+    x.fillStyle = '#3f7a48'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) { const v = Math.random(); x.fillStyle = v < 0.5 ? 'rgba(20,60,30,0.10)' : 'rgba(160,210,150,0.08)'; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+    for (let k = 0; k < 8; k++) { x.fillStyle = `rgba(255,255,255,${k % 2 ? 0.025 : 0})`; x.fillRect(0, k * h / 8, w, h / 8); }
+  });
+}
+W.kinds.green = (d, g, anim, col) => {
+  const f = frame(d.x, d.z, d.a || 0), pts = d.shape.map(([a, b]) => new V3(a, 0, b));
+  const curve = new T.CatmullRomCurve3(pts, true), outline = curve.getPoints(72);
+  const mk = (k, sc) => { const sh = new T.Shape(outline.map(q => new T.Vector2(q.x * sc, -q.z * sc))); const gg = new T.ShapeGeometry(sh); gg.rotateX(-Math.PI / 2); const uv = gg.attributes.uv, p = gg.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), -p.getZ(i)); return gg; };
+  put('greenrim', () => texMat('concrete', 2, kc('#b9b1a3', 0.62), { layer: 4 }), mk('rim', 1.07), f.m(0, 0.03, 0));
+  const tm = () => { const t = turfTex().clone(); t.needsUpdate = true; t.repeat.set(1 / 3, 1 / 3); const m = new T.MeshStandardMaterial({ map: t, roughness: 0.95, color: kc('#ffffff', 0.68) }); m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -14; return m; };
+  put('turf', tm, mk('turf', 1), f.m(0, 0.045, 0));
+  (d.cups || []).forEach(([cx, cz], i) => {
+    const cg = new T.CircleGeometry(0.09, 12); cg.rotateX(-Math.PI / 2);
+    put('cup', () => pm(kc('#151515', 0.9), 0.9, 0, { layer: 7 }), cg, f.m(cx, 0.05, cz));
+    if (i === 0) { put('trim', trimMat, cyl(5), f.m(cx, 0.75, cz, 0, 0, 0, 0.012, 1.5, 0.012)); put('flag', () => pm(kc('#c8302a', 0.85), 0.8, 0, { side: T.DoubleSide }), quad(0.42, 0.28), f.m(cx + 0.21, 1.33, cz)); }
+  });
+  if (d.island) {
+    const [ix, iz, ir] = d.island, ig = new T.CircleGeometry(ir, 20); ig.rotateX(-Math.PI / 2);
+    put('soil', () => pm(kc('#3b2f27', 0.8), 1), ig, f.m(ix, 0.05, iz));
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, q = f.at(ix + Math.cos(a) * ir * 0.65, iz + Math.sin(a) * ir * 0.65); shrub(q[0], q[1], rr(0.35, 0.55)); }
+    const q = f.at(ix, iz); W.kinds.palm({ x: q[0], z: q[1], h: d.palmH || 2.6 }, g, anim, col);
+  }
+  return true;
+};
 
 /* ---------- distant neighbourhood (no colliders): simple houses on lots, streets ---------- */
 W.kinds.sprawl = d => {
@@ -834,25 +1079,48 @@ W.backdrops.willow = (m, g) => {
   const bands = [new T.Color('#a5462a'), new T.Color('#c0683c'), new T.Color('#9a3f27'), new T.Color('#b85a33')];
   const cream = new T.Color('#d8c3a0'), scrub = new T.Color('#7a6c52'), blue = new T.Color('#6f7f94'), far = new T.Color(m.fog[0]);
   const geo = W.ring(170, 440, 200, 16, (a, t) => {
-    const north = sm(0.05, 0.6, -Math.sin(a)), east = sm(0.3, 0.8, Math.cos(a)) * 0.6, west = sm(0.4, 0.9, -Math.cos(a));
+    const north = sm(0.05, 0.6, -Math.sin(a)), east = sm(0.3, 0.8, Math.cos(a)) * 0.6, west = sm(0.4, 0.9, Math.cos(a - 4.5));
     const hills = 5 * ns(a, 9, 1.3) * ns(a, 4, 4.1) * Math.min(1, t * 5);
     const step1 = sm(0.18, 0.26, t) * (26 + 14 * ns(a, 7, 2.2)), step2 = sm(0.55, 0.63, t) * (30 + 20 * ns(a, 5, 0.7));
     const mesa = (step1 + step2) * Math.max(north, east) * (0.75 + 0.25 * ns(a, 31, 5.0));
     const mtn = t > 0.5 ? (70 + 60 * ns(a, 3, 0.4)) * Math.pow(ns(a, 13, 1.1) * 0.6 + ns(a, 29, 2.6) * 0.4, 1.4) * sm(0.5, 0.85, t) * west : 0;
     return hills + Math.max(mesa, mtn) - 0.05;
   }, (y, t, a) => {
-    const west = Math.max(0, -Math.cos(a));
+    const west = Math.max(0, Math.cos(a - 4.5));
     let c;
-    if (west > 0.45 && t > 0.5 && y > 20) c = blue.clone().lerp(cream, Math.max(0, (y - 110) / 30));
+    if (west > 0.45 && t > 0.5 && y > 20) c = blue.clone().lerp(cream, Math.min(0.25, Math.max(0, (y - 110) / 60)));
     else if (y > 8) c = (y > 48 ? cream : bands[Math.floor(y / 6) % 4]).clone();
     else c = scrub.clone().lerp(bands[0], y / 10);
     return c.multiplyScalar(0.46).lerp(far.clone().multiplyScalar(0.7), Math.min(0.38, 0.06 + t * 0.34));
   });
   W.mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false }), g, false).receiveShadow = false;
+  // the big dark volcanic hill to the north-east: a long flat-topped ridge with a separate butte at its north end
+  {
+    const L = 280, Wd = 160, hg = new T.PlaneGeometry(2 * L, 2 * Wd, 96, 48); hg.rotateX(-Math.PI / 2);
+    const p = hg.attributes.position, cols = [], st = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    const mesas = [[40, 0, 215, 140, 52], [-178, -12, 80, 75, 44]];   // centre x, z, half-length, half-width, height (local to the ridge)
+    const dark = new T.Color('#3b3430'), rock = new T.Color('#4b4038'), scrub = new T.Color('#6a604a'), haze = new T.Color(m.fog[0]);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      let y = 0;
+      mesas.forEach(([cx, cz, a, b2, H]) => {
+        const ang = Math.atan2(z - cz, x - cx), e = Math.hypot((x - cx) / a, (z - cz) / b2) * (1 + 0.07 * Math.sin(ang * 5 + cx) + 0.04 * Math.sin(ang * 13 + 1.7));
+        y = Math.max(y, H * (1 - st(0.4, 1.0, e)) * (1 + 0.025 * Math.sin(x * 0.11) * Math.cos(z * 0.13)));
+      });
+      p.setY(i, y - 0.6);
+      const r = Math.sin(x * 0.37 + z * 0.11) * Math.cos(z * 0.41 - x * 0.07), f = y / 52;
+      const c = (f < 0.12 ? scrub.clone().lerp(dark, f / 0.12) : r > 0.4 ? rock : dark).clone().multiplyScalar(0.34).lerp(haze.clone().multiplyScalar(0.6), 0.14);
+      cols.push(c.r, c.g, c.b);
+    }
+    hg.setAttribute('color', new T.Float32BufferAttribute(cols, 3)); hg.computeVertexNormals();
+    const hm = W.mesh(hg, new T.MeshLambertMaterial({ vertexColors: true, fog: false }), g, false);
+    const hp = m.hill || [285, -245, 0.86];   // position and turn: the ridge runs across the view from the commons
+    hm.position.set(hp[0], 0, hp[1]); hm.rotation.y = hp[2]; hm.receiveShadow = false;
+  }
   // desert floor between the town and the cliffs
   const fg = new T.RingGeometry(150, 470, 64, 1); fg.rotateX(-Math.PI / 2);
   const uv = fg.attributes.uv, p = fg.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 9, p.getZ(i) / 9);
-  const fm = texMat('dirt', 9, kc('#b9a07e', 0.7), { layer: 1 }); fm.userData.noShadow = true;
+  const fm = texMat('dirt', 9, kc('#b9a07e', 0.7), { layer: 1, keepTile: true }); fm.userData.noShadow = true;
   const fl = new T.Mesh(fg, fm); fl.position.y = 0.006; fl.receiveShadow = false; g.add(fl);
 };
 })();
