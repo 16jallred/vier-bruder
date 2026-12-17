@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>VIER BRÜDER</title>
+<meta name="claude:search" content="A private four-player military shooter for phones and computers, played in first or third person. Players pick one of four bearded soldiers, then fight free-for-all or two-versus-two on three maps: burning city ruins, a desert depot and a snowy base. Works with touch controls, keyboard and mouse, or a Bluetooth game controller, with a practice mode against bots.">
+<meta name="theme-color" content="#120d0b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VIER BRÜDER">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--fire:#ff7a1a;--fire2:#ffb347;--ink:#f1ece4;--dim:#b9b0a4;--panel:rgba(18,14,12,.78);--line:rgba(255,190,130,.22);--red:#ff4a3d;--blue:#4aa8ff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#120d0b;color:var(--ink);font:600 17px/1.35 "Barlow Condensed",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+button{font:inherit;color:inherit;cursor:pointer}
+.hide{display:none!important}
+h1,h2,.stencil{font-family:"Black Ops One",Impact,sans-serif;font-weight:400;letter-spacing:.02em}
+
+/* ---------- loading ---------- */
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:#120d0b;z-index:50;text-align:center}
+#boot h1{font-size:clamp(40px,9vw,78px);margin:0;color:var(--ink);text-shadow:0 0 30px rgba(255,122,26,.5)}
+#boot p{color:var(--dim)}
+
+/* ---------- menu ---------- */
+#menu{position:fixed;inset:0;z-index:10;overflow-y:auto;touch-action:pan-y;
+  background:linear-gradient(90deg,rgba(12,8,6,.92) 0,rgba(12,8,6,.75) 42%,rgba(12,8,6,0) 75%)}
+#menu .wrap{max-width:560px;padding:max(18px,env(safe-area-inset-top)) 18px 28px max(18px,env(safe-area-inset-left))}
+.brand{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.brand h1{font-size:clamp(38px,7vw,60px);line-height:1.02;margin:0;background:linear-gradient(#f4efe8,#b8b0a6);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #000)}
+.tag{color:var(--fire2);margin:2px 0 14px;font-size:16px}
+.sec{margin:14px 0 6px;color:var(--dim);font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+input[type=text]{font:inherit;font-size:18px;background:rgba(0,0,0,.45);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;max-width:280px}
+input:focus-visible,button:focus-visible{outline:2px solid var(--fire);outline-offset:2px}
+.chars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.card{background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center;min-height:44px}
+.card b{display:block;font-family:"Black Ops One";font-weight:400;font-size:20px}
+.card span{display:block;color:var(--dim);font-size:14px}
+.card .sw{height:6px;border-radius:3px;margin:6px 8px 0}
+.card[aria-pressed=true],.pill[aria-pressed=true]{border-color:var(--fire);background:rgba(255,122,26,.18);box-shadow:inset 0 0 0 1px var(--fire)}
+.pill{background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:999px;padding:9px 16px;min-height:44px}
+.maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mapc{border-radius:12px;border:1px solid var(--line);padding:10px 8px;text-align:left;min-height:64px;background:#222}
+.mapc b{font-family:"Black Ops One";font-weight:400;font-size:18px;display:block;text-shadow:0 1px 2px #000}
+.mapc span{font-size:13px;color:#eee;text-shadow:0 1px 2px #000;display:block;line-height:1.2}
+.mapc[aria-pressed=true]{box-shadow:0 0 0 2px var(--fire)}
+.go{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.btn{border:0;border-radius:12px;padding:12px 20px;min-height:48px;font-size:20px;background:rgba(255,255,255,.1);border:1px solid var(--line)}
+.btn.main{background:linear-gradient(#ff8f2e,#e0600c);border:0;color:#1a0c03;font-family:"Black Ops One";font-weight:400;font-size:22px;box-shadow:0 6px 24px rgba(255,110,20,.35)}
+.btn:disabled{opacity:.45}
+#lobbyList{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:4px}
+#lobbyList li{display:flex;justify-content:space-between;gap:8px;background:rgba(0,0,0,.4);border-radius:8px;padding:6px 10px}
+#lobbyList .you{color:var(--fire2)}
+#net{font-size:15px;color:var(--dim);margin-top:6px}
+#net.on{color:#8fdc8f}
+#joinBar{margin-top:10px;padding:10px;border:1px solid var(--fire);border-radius:12px;background:rgba(255,122,26,.12);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+details{margin-top:14px;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+summary{cursor:pointer;min-height:32px;line-height:32px}
+details p,details li{font-weight:500;color:#ddd5ca;font-size:16px}
+label.set{display:flex;align-items:center;gap:10px;margin:8px 0;font-weight:500}
+label.set input[type=range]{flex:1;max-width:220px;accent-color:var(--fire)}
+label.set input[type=checkbox]{width:22px;height:22px;accent-color:var(--fire)}
+claude-share{margin-left:auto}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;z-index:5;pointer-events:none}
+#top{position:absolute;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--panel);border-radius:10px;padding:4px 14px;font-size:20px}
+#top .t{font-family:"Black Ops One";min-width:58px;text-align:center}
+#top .sA{color:var(--blue)}#top .sB{color:var(--red)}
+#hp{position:absolute;left:max(14px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));width:min(32vw,210px)}
+#hp .bar{height:12px;border-radius:6px;background:rgba(0,0,0,.55);overflow:hidden;border:1px solid rgba(255,255,255,.2)}
+#hp .fill{height:100%;width:100%;background:linear-gradient(90deg,#d8382b,#ff9a3c);transition:width .1s}
+#hp .who{font-size:15px;color:var(--ink);text-shadow:0 1px 2px #000}
+#ammo{position:absolute;left:max(14px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 36px);text-shadow:0 1px 3px #000;display:flex;align-items:baseline;gap:8px}
+#ammo b{font-family:"Black Ops One";font-weight:400;font-size:30px}
+#ammo span{font-size:15px;color:var(--dim)}
+#feed{position:absolute;right:max(70px,calc(env(safe-area-inset-right) + 70px));top:max(10px,env(safe-area-inset-top));display:grid;gap:3px;justify-items:end;font-size:15px}
+#feed div{background:var(--panel);border-radius:6px;padding:2px 8px}
+#feed .me{color:var(--fire2)}
+#xh{position:absolute;left:50%;top:50%;width:0;height:0}
+#xh i{position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#xh .a{width:2px;height:8px;left:-1px}#xh .b{width:2px;height:8px;left:-1px}#xh .c{height:2px;width:8px;top:-1px}#xh .d{height:2px;width:8px;top:-1px}
+#xh .dot{width:3px;height:3px;left:-1.5px;top:-1.5px;border-radius:50%}
+#hit{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;opacity:0;transition:opacity .15s}
+#hit.on{opacity:1;transition:none}
+#hit::before,#hit::after{content:"";position:absolute;left:12px;top:-2px;width:2px;height:30px;background:#fff;transform:rotate(45deg)}
+#hit::after{transform:rotate(-45deg)}
+#hit.kill::before,#hit.kill::after{background:var(--red)}
+#dmg{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,0,0,.65));transition:opacity .4s}
+#lowhp{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 35%,rgba(120,0,0,.55))}
+#scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at center,transparent 0,transparent 33vmin,#000 33.3vmin)}
+#scope::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#000}
+#scope::after{content:"";position:absolute;top:50%;left:0;right:0;height:1px;background:#000}
+#center{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);text-align:center;text-shadow:0 2px 6px #000}
+#center h2{margin:0;font-size:clamp(28px,6vw,52px)}
+#center p{margin:4px 0 0;font-size:20px}
+#toast{position:absolute;left:50%;top:62%;transform:translateX(-50%);font-family:"Black Ops One";font-size:22px;color:var(--fire2);text-shadow:0 2px 4px #000;opacity:0;transition:opacity .4s}
+#toast.on{opacity:1;transition:none}
+#pauseBtn{position:absolute;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));pointer-events:auto;width:48px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-size:20px}
+
+/* ---------- touch controls ---------- */
+#touch{position:absolute;inset:0;pointer-events:none}
+#touch.on .tb,#touch.on #stickZone{pointer-events:auto}
+#stickZone{position:absolute;left:0;bottom:0;width:42%;height:70%}
+#stick{position:absolute;width:130px;height:130px;margin:-65px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(0,0,0,.2);left:120px;bottom:auto;top:calc(100% - 130px);opacity:.55}
+#knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(255,255,255,.35)}
+.tb{position:absolute;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(10,8,6,.45);display:grid;place-items:center;font-size:14px;color:#fff;touch-action:none}
+.tb.down{background:rgba(255,122,26,.55);border-color:var(--fire)}
+#bFire{width:96px;height:96px;right:calc(env(safe-area-inset-right) + 36px);bottom:calc(env(safe-area-inset-bottom) + 70px);font-size:18px;background:rgba(160,30,20,.5)}
+#bFire2{width:64px;height:64px;left:calc(env(safe-area-inset-left) + 30px);top:38%;background:rgba(160,30,20,.45)}
+#bAim{width:64px;height:64px;right:calc(env(safe-area-inset-right) + 150px);bottom:calc(env(safe-area-inset-bottom) + 40px)}
+#bJump{width:60px;height:60px;right:calc(env(safe-area-inset-right) + 150px);bottom:calc(env(safe-area-inset-bottom) + 120px)}
+#bReload{width:54px;height:54px;right:calc(env(safe-area-inset-right) + 26px);bottom:calc(env(safe-area-inset-bottom) + 178px)}
+#bSwap{width:54px;height:54px;right:calc(env(safe-area-inset-right) + 92px);bottom:calc(env(safe-area-inset-bottom) + 200px)}
+#bCam{width:50px;height:50px;right:calc(env(safe-area-inset-right) + 222px);bottom:calc(env(safe-area-inset-bottom) + 18px);font-size:13px}
+
+/* ---------- overlays ---------- */
+.ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(8,5,4,.72);padding:16px;overflow:auto;touch-action:pan-y}
+.box{background:#1b1512;border:1px solid var(--line);border-radius:16px;padding:18px 20px;width:min(560px,100%)}
+.box h2{margin:0 0 10px;font-size:32px}
+table{width:100%;border-collapse:collapse;font-size:18px}
+td,th{padding:6px 8px;text-align:left;border-bottom:1px solid rgba(255,255,255,.08)}
+th{color:var(--dim);font-weight:600}
+td.n,th.n{text-align:right}
+tr.me td{color:var(--fire2)}
+.tA{color:var(--blue)}.tB{color:var(--red)}
+#rotate{z-index:40;text-align:center}
+#rotate h2{font-size:30px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (max-height:500px){#menu .wrap{padding-top:10px}.brand h1{font-size:36px}.tag{margin-bottom:6px}}
+</style>
+</head>
+<body>
+<div id="boot"><div><h1>VIER BRÜDER</h1><p id="bootMsg">Loading the 3D engine…</p></div></div>
+<canvas id="game"></canvas>
+
+<div id="menu">
+  <div class="wrap">
+    <div class="brand"><h1>VIER BRÜDER</h1><claude-share></claude-share></div>
+    <div class="tag">Four brothers. Three maps. No mercy.</div>
+
+    <div class="sec">Your call sign</div>
+    <input type="text" id="name" maxlength="14" placeholder="Type your name" autocomplete="off">
+
+    <div class="sec">Soldier</div>
+    <div class="chars" id="chars"></div>
+
+    <div class="sec">Mode</div>
+    <div class="row">
+      <button class="pill" id="mFfa" data-mode="ffa">Free for all</button>
+      <button class="pill" id="mTeam" data-mode="team">Team 2 v 2</button>
+      <span id="teamPick" class="row">
+        <button class="pill" id="tA" data-team="A">Team Alpha</button>
+        <button class="pill" id="tB" data-team="B">Team Bravo</button>
+      </span>
+    </div>
+
+    <div class="sec">Map</div>
+    <div class="maps" id="maps"></div>
+
+    <div class="sec">Squad online now</div>
+    <ul id="lobbyList"></ul>
+    <div id="net">Connecting to your squad…</div>
+    <div id="joinBar" class="hide"><span id="joinTxt">A match is running</span><button class="btn main" id="joinBtn">Join match</button></div>
+
+    <div id="installBar" class="hide" style="margin-top:10px"><button class="btn" id="installBtn">Install as an app</button> <span id="installTip" style="color:var(--dim)"></span></div>
+    <div class="go">
+      <button class="btn main" id="startBtn">Start match</button>
+      <button class="btn" id="practiceBtn">Practice vs bots</button>
+    </div>
+
+    <details>
+      <summary>Controls and settings</summary>
+      <label class="set">Touch look speed <input type="range" id="sens" min="0.3" max="2.5" step="0.05"></label>
+      <label class="set">Controller look speed <input type="range" id="padSens" min="0.3" max="2.5" step="0.05"></label>
+      <label class="set"><input type="checkbox" id="invert"> Invert look up and down</label>
+      <label class="set"><input type="checkbox" id="startTp"> Start in third person</label>
+      <label class="set"><input type="checkbox" id="hq"> High quality graphics (turn off if the game feels slow)</label>
+      <p id="padStatus">No controller found. Pair an Xbox controller over Bluetooth, then press any button on it.</p>
+      <ul>
+        <li>Phone: left thumb moves, drag the right side to look, red button fires (you can drag while firing).</li>
+        <li>Xbox controller: left stick move, right stick look, RT fire, LT aim, A jump, X reload, Y swap weapon, R3 first or third person, Menu pause.</li>
+        <li>Computer: WASD move, mouse look (click to lock), left click fire, right click aim, Space jump, R reload, Q or 1/2 swap, V camera, Esc pause.</li>
+      </ul>
+      <p style="font-size:14px;color:var(--dim)">Credits: soldier body and animations from Mixamo (Adobe). Face scan "Lee Perry-Smith" by Infinite-Realities, CC BY 3.0. 3D engine three.js.</p>
+    </details>
+  </div>
+</div>
+
+<div id="hud" class="hide">
+  <div id="hp"><div class="who" id="hpWho"></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
+  <div id="top"><span id="scoreL" class="sA"></span><span class="t" id="timer">5:00</span><span id="scoreR" class="sB"></span></div>
+  <div id="feed"></div>
+  <div id="scope"></div>
+  <div id="xh"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><i class="dot"></i></div>
+  <div id="hit"></div>
+  <div id="dmg"></div><div id="lowhp"></div>
+  <div id="center"></div>
+  <div id="toast"></div>
+  <div id="ammo"><b id="ammoN">30</b> <span id="ammoW">Rifle</span></div>
+  <div id="touch">
+    <div id="stickZone"></div>
+    <div id="stick" class="hide"><div id="knob"></div></div>
+    <div class="tb" id="bFire" data-b="fire">FIRE</div>
+    <div class="tb" id="bFire2" data-b="fire">FIRE</div>
+    <div class="tb" id="bAim" data-b="aim">AIM</div>
+    <div class="tb" id="bJump" data-b="jump">JUMP</div>
+    <div class="tb" id="bReload" data-b="reload">RELOAD</div>
+    <div class="tb" id="bSwap" data-b="swap">SWAP</div>
+    <div class="tb" id="bCam" data-b="cam">1P/3P</div>
+  </div>
+  <button id="pauseBtn" aria-label="Pause and scores">II</button>
+</div>
+
+<div id="pause" class="ov hide"><div class="box">
+  <h2>Scores</h2>
+  <div id="pauseScores"></div>
+  <div class="go">
+    <button class="btn main" id="resumeBtn">Resume</button>
+    <button class="btn" id="camBtn">Switch 1st / 3rd person</button>
+    <button class="btn" id="leaveBtn">Leave match</button>
+  </div>
+</div></div>
+
+<div id="results" class="ov hide"><div class="box">
+  <h2 id="resTitle">Match over</h2>
+  <div id="resScores"></div>
+  <div class="go"><button class="btn main" id="backBtn">Back to lobby</button></div>
+</div></div>
+
+<div id="rotate" class="ov hide"><div><h2 class="stencil">Turn your phone sideways</h2><p>VIER BRÜDER plays in landscape.</p></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.14.1/dist/mqtt.min.js"></script>
+<script>window.VB_SQUAD = "32yqbkmcg0ugdqlf";</script>
+<script src="content.js"></script>
+<script src="chars.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
