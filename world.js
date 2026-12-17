@@ -27,6 +27,14 @@ const KINDS = {
   hesco: { tile: 1.0, tint: 0.55, rough: 0.95, metal: 0 },
   dirt: { tile: 6.0, tint: 0.4, rough: 0.95, metal: 0 },
   bark: { tile: [0.8, 1.6], tint: 0.6, rough: 0.95, metal: 0 },
+  // suburban (Willow Run)
+  grass: { tile: 5.0, tint: 0.3, rough: 0.95, metal: 0 },
+  asphalt: { tile: 4.0, tint: 0.5, rough: 0.9, metal: 0 },
+  stucco: { tile: 2.0, tint: 0.85, rough: 0.92, metal: 0 },
+  rooftile: { tile: 2.0, tint: 0.5, rough: 0.8, metal: 0 },
+  cmu: { tile: 1.6, tint: 0.6, rough: 0.95, metal: 0 },
+  deck: { tile: 2.0, tint: 0.5, rough: 0.9, metal: 0 },
+  mulch: { tile: 1.5, tint: 0.3, rough: 0.95, metal: 0 },
 };
 // Poly Haven photo textures (maps/photo.js, made by tools/polyhaven.py) give their real size in metres
 const PHOTO_TILE = (window.VB_PHOTO && window.VB_PHOTO.tile) || {};
@@ -110,10 +118,12 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 /* ---------- per-map state ---------- */
 let ctx = null;
-W.begin = (m, g) => { ctx = { m, g, bags: [], chunks: [], hq: true }; };
+W.hooks = { begin: [], end: [] };   // other files (town.js) add map pieces through these
+W.begin = (m, g) => { ctx = { m, g, bags: [], chunks: [], hq: true }; W.hooks.begin.forEach(f => f(m, g)); };
 W.end = (m, g) => {
   if (!ctx) return;
   flushBags(g); flushChunks(g);
+  W.hooks.end.forEach(f => f(m, g));
   backdrop(m, g);
   ctx = null;
 };
@@ -123,6 +133,7 @@ W.end = (m, g) => {
 W.prop = (b, kind, g) => {
   if (!ctx) return false;
   const big = Math.max(b.w, b.d), small = Math.min(b.w, b.d);
+  if (W.propKinds[kind]) return W.propKinds[kind](b, g) !== false;
   switch (kind) {
     case 'container':
       if (Math.abs(big - 6) < 0.2 && Math.abs(small - 2.5) < 0.2) { container(b, g); return true; }
@@ -557,13 +568,14 @@ function ring(R0, R1, seg, rings, heightFn, colorFn) {
     }
   }
   for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) {
-    const a = j * (seg + 1) + i, b2 = a + seg + 1; I.push(a, b2, a + 1, a + 1, b2, b2 + 1);
+    const a = j * (seg + 1) + i, b2 = a + seg + 1; I.push(a, a + 1, b2, a + 1, b2 + 1, b2);
   }
   const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(P, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(C, 3)); geo.setIndex(I); geo.computeVertexNormals();
   return geo;
 }
 function backdrop(m, g) {
   const id = m.id, S2 = m.size;
+  if (W.backdrops[id]) { W.backdrops[id](m, g); return; }
   const ns = (a, k, ph) => Math.sin(a * k + ph) * 0.5 + 0.5;
   const ph = [rand(0, 6), rand(0, 6), rand(0, 6), rand(0, 6)];
   if (id === 'dust') {
@@ -602,7 +614,8 @@ function windows() {
   x.fillStyle = 'rgba(0,0,0,0.25)'; for (let r = 0; r < 16; r++) x.fillRect(0, r * 32 + 29, 256, 3);
   winTex = new T.CanvasTexture(c); winTex.wrapS = winTex.wrapT = T.RepeatWrapping; return winTex;
 }
-W.decor = (d, g, anim) => {
+W.decor = (d, g, anim, col) => {
+  if (W.kinds[d.t]) return W.kinds[d.t](d, g, anim, col || (() => {})) !== false;
   if (d.t === 'tree') return W.tree(d, g);
   if (d.t === 'fire' && anim) { fire(d, g, anim); return true; }
   if (d.t === 'radar' && anim) { radar(d, g, anim); return true; }
@@ -626,12 +639,17 @@ W.decor = (d, g, anim) => {
 
 /* ground material for the map */
 W.ground = m => {
-  const name = m.id === 'dust' ? 'sand' : m.id === 'frost' ? 'snowground' : 'dirt';
-  const tl = PHOTO_TILE[name] || 9, rep = [500 / tl, 500 / tl], map = tex(name, false, rep), nmap = tex(name, true, rep);
-  const tint = new T.Color('#ffffff').lerp(new T.Color(m.ground), m.id === 'ruins' ? 0.35 : 0.25);
-  tint.multiplyScalar(m.id === 'dust' ? 0.6 : m.id === 'frost' ? 0.5 : 1);
+  const gr = m.groundTex || {};   // a map can name its own ground texture: { name, tile, lerp, mul, ns }
+  const name = gr.name || (m.id === 'dust' ? 'sand' : m.id === 'frost' ? 'snowground' : 'dirt');
+  const tl = gr.tile || PHOTO_TILE[name] || 9, rep = [500 / tl, 500 / tl], map = tex(name, false, rep), nmap = tex(name, true, rep);
+  const tint = new T.Color('#ffffff').lerp(new T.Color(m.ground), gr.lerp != null ? gr.lerp : m.id === 'ruins' ? 0.35 : 0.25);
+  tint.multiplyScalar(gr.mul || (m.id === 'dust' ? 0.6 : m.id === 'frost' ? 0.5 : 1));
   const gm = new T.MeshStandardMaterial({ color: tint, map, normalMap: nmap, roughness: 0.95, metalness: 0 });
-  const ns = m.id === 'ruins' ? 0.75 : m.id === 'frost' ? 1.8 : 1.3; gm.normalScale.set(ns, ns);
+  const ns = gr.ns || (m.id === 'ruins' ? 0.75 : m.id === 'frost' ? 1.8 : 1.3); gm.normalScale.set(ns, ns);
   return gm;
 };
+// shared with town.js
+W.kinds = {}; W.propKinds = {}; W.backdrops = {};
+Object.assign(W, { tex, plain, boxM, merge, mesh, M4, ring, KINDS, rand });
+W.ctx = () => ctx;
 })();

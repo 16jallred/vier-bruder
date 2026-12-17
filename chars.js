@@ -13,7 +13,7 @@ window.VB_CHARS = API;
 if (!T || !T.GLTFLoader || !T.SkeletonUtils) { API.ready = Promise.resolve(false); return; }
 
 const DIR = 'soldiers/', GDIR = 'guns/';
-const GUNS = ['rifle', 'smg', 'sniper', 'launcher', 'pistol'];
+const GUNS = ['rifle', 'smg', 'sniper', 'launcher', 'pistol', 'shotgun', 'lmg', 'dmr'];
 const gunProto = {};
 const MODELS = ['blitz', 'boom', 'hawk', 'rust'];
 const HEIGHT = 1.8;                         // game units (metres) to the top of the head
@@ -248,6 +248,9 @@ const CAPS = {
   sniper: { r: { d: [0, -0.93, 0.36], R: 0.017 }, l: { d: [0, 0, 1], R: 0.026 } },
   launcher: { r: { d: [0, -0.96, 0.28], R: 0.017 }, l: { c: [0, 0, -0.33], d: [0, 0, 1], R: 0.03 } },
   pistol: { r: { d: [0, -0.97, 0.24], R: 0.015 }, l: { d: [0, -0.97, 0.24], R: 0.03 } },
+  shotgun: { r: { d: [0, -0.95, 0.31], R: 0.016 }, l: { d: [0, 0, 1], R: 0.022 } },
+  lmg: { r: { d: [0, -0.94, 0.34], R: 0.016 }, l: { d: [0, 0, 1], R: 0.029 } },
+  dmr: { r: { d: [0, -0.94, 0.34], R: 0.016 }, l: { d: [0, 0, 1], R: 0.024 } },
 };
 const DEG = Math.PI / 180;
 function wrapFingers(h, s, C, D, R, trigger, fwd) {
@@ -441,21 +444,54 @@ function make(chId, CH) {
 
   const up = new V3(0, 1, 0), down = new V3(0, -1, 0);
   const ragdoll = makeRagdoll(bones, model);
+  // procedural layers on top of the motion capture
+  const HB = holder.position.clone();
+  let hipYaw = 0, legLag = 0, prevYaw = null, airW = 0, sprW = 0, rlW = 0;
+  /* reloads: the support hand goes to the magazine, out to the belt for a fresh one, back in, then onto the handguard */
+  const MAGS = { rifle: [0, -0.15, -0.045], smg: [0, -0.14, -0.05], dmr: [0, -0.15, -0.05], lmg: [0, -0.13, -0.07], sniper: [0, -0.13, -0.01], shotgun: [0, -0.075, -0.06], launcher: [0, -0.02, -0.74] };
+  const POUCH = new V3(-0.15, shoulderY * 0.7, -0.17);
+  function reloadHand(g, r) {
+    const u = g.userData, P0 = u.grips.l, M = new V3(...(MAGS[u.model] || MAGS.rifle)), Md = M.clone().add(new V3(0, -0.1, 0.02));
+    const PO = g.worldToLocal(root.localToWorld(POUCH.clone()));
+    const K = [[0, P0], [0.13, M], [0.24, Md], [0.36, PO], [0.5, PO], [0.63, Md], [0.73, M], [0.8, M], [0.92, P0], [1, P0]];
+    let i = 0; while (i < K.length - 2 && r > K[i + 1][0]) i++;
+    const s = Math.min(1, Math.max(0, (r - K[i][0]) / (K[i + 1][0] - K[i][0]))), e = s * s * (3 - 2 * s);
+    return { leftGrip: K[i][1].clone().lerp(K[i + 1][1], e), leftPose: 'under' };
+  }
   const soldier = {
     ragdoll,
     die(o) { root.updateMatrixWorld(true); ragdoll.start(o || {}); },
     revive() { ragdoll.stop(); },
     dbg: { bones },
     root, aim, holder, head: headProxy, legs: [new T.Group(), new T.Group()], gun: null, gunId: null, real: true,
-    animate(dt, speed, back, pitch) {
+    /* o: { mv: move direction from facing (0 ahead, +pi/2 right), air, kick (recoil 0..1), rl (reload 0..1, or -1), sprint } */
+    animate(dt, speed, back, pitch, o) {
       if (ragdoll.on) { ragdoll.step(dt); return; }
-      const sp = Math.abs(speed || 0);
+      o = o || {};
+      const sp = Math.abs(speed || 0), moving = sp > 0.45, mv = o.mv != null ? o.mv : (back ? Math.PI : 0);
+      // forward clips with the hips turned toward the move, or the clips run backwards for moves behind
+      const rev = moving && Math.abs(mv) > 1.92;
+      const hipT = !moving ? 0 : Math.max(-1.1, Math.min(1.1, rev ? mv - Math.sign(mv) * Math.PI : mv));
+      hipYaw += (hipT - hipYaw) * Math.min(1, dt * 7);
+      // turning on the spot: the feet stay planted, then catch up with a few short steps
+      const ry = root.rotation.y; if (prevYaw === null) prevYaw = ry;
+      let turn = ry - prevYaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); prevYaw = ry;
+      let stepping = 0;
+      if (!moving && !o.air) {
+        legLag = Math.max(-0.95, Math.min(0.95, legLag + turn));
+        const fast = Math.abs(legLag) > 0.5, rel = Math.min(Math.abs(legLag), (fast ? 3.4 : 0.8) * dt);
+        legLag -= Math.sign(legLag) * rel; stepping = fast || Math.abs(legLag) > 0.2 ? Math.min(1, rel / dt / 2.5) : 0;
+      } else legLag *= Math.exp(-dt * 9);
+      const legYaw = hipYaw + legLag;
+
       const tgt = { idle: 0, walk: 0, jog: 0, run: 0 };
       if (sp < 0.3) tgt.idle = 1;
       else if (sp < 1.5) { const t = (sp - 0.3) / 1.2; tgt.idle = 1 - t; tgt.walk = t; }
       else if (sp < 2.9) { const t = (sp - 1.5) / 1.4; tgt.walk = 1 - t; tgt.jog = t; }
       else if (sp < 5.0) { const t = (sp - 2.9) / 2.1; tgt.jog = 1 - t; tgt.run = t; }
       else tgt.run = 1;
+      if (!moving && stepping > 0) { tgt.walk = 0.5 * stepping; tgt.idle = 1 - tgt.walk; tgt.jog = tgt.run = 0; }
+      airW += ((o.air ? 1 : 0) - airW) * Math.min(1, dt * 9);
       const k = Math.min(1, dt * 10);
       let rate = 0, tot = 0;
       for (const n in w) {
@@ -465,21 +501,42 @@ function make(chId, CH) {
           rate += w[n] * ts / clips[n].duration; tot += w[n];
         }
       }
-      if (tot > 1e-3) phase = (phase + (back ? -1 : 1) * dt * rate / tot + 1) % 1;
+      if (tot > 1e-3) phase = (phase + (rev ? -1 : 1) * dt * rate / tot * (1 - 0.85 * airW) + 1) % 1;
       for (const n in act) if (n !== 'idle') act[n].time = phase * clips[n].duration;
       mixer.update(dt);
       model.updateMatrixWorld(true);
 
-      // upper body and head follow the aim
       const right = new V3(1, 0, 0).applyQuaternion(root.getWorldQuaternion(new Q()));
+      // hips and legs toward the move; the chest stays on the aim, bladed a little to the gun side
+      if (Math.abs(legYaw) > 1e-3) {
+        rotateWorld(bones.Pelvis, up, -legYaw);
+        rotateWorld(bones.Spine1, up, legYaw * 0.6);
+        rotateWorld(bones.Spine2, up, legYaw * 0.4);
+      }
+      rotateWorld(bones.Spine1, up, -0.1); rotateWorld(bones.Spine2, up, -0.08); rotateWorld(bones.Head, up, 0.18);
+      if (airW > 0.01) {      // knees up in the air
+        const rl = right.clone().applyAxisAngle(up, -legYaw);
+        rotateWorld(bones.L_Thigh, rl, 0.62 * airW); rotateWorld(bones.L_Calf, rl, -1.1 * airW);
+        rotateWorld(bones.R_Thigh, rl, 0.22 * airW); rotateWorld(bones.R_Calf, rl, -0.6 * airW);
+      }
+      // upper body and head follow the aim
       rotateWorld(bones.Spine1, right, pitch * 0.25);
       rotateWorld(bones.Spine2, right, pitch * 0.25);
       rotateWorld(bones.Head, right, pitch * 0.3);
       if (headProxy.rotation.y) rotateWorld(bones.Head, up, headProxy.rotation.y);
 
       const g = soldier.gun; if (!g) return;
+      // the gun: carried low across the body when sprinting, kicks back when fired, tilted for reloads, moves with the steps
+      const twin = g.userData.model === 'twin', kick = o.kick || 0, rl = o.rl != null && o.rl >= 0 ? Math.min(1, o.rl) : -1;
+      sprW += ((o.sprint && rl < 0 ? 1 : 0) - sprW) * Math.min(1, dt * 7);
+      rlW += ((rl >= 0 && rl < 0.9 ? 1 : 0) - rlW) * Math.min(1, dt * 8);
+      const bob = (w.walk + w.jog + w.run) * Math.sin(phase * Math.PI * 4) * 0.012;
+      holder.position.set(HB.x - 0.04 * sprW - 0.03 * rlW, HB.y - 0.07 * sprW - 0.05 * rlW + bob, HB.z + 0.1 * sprW + 0.05 * kick + 0.03 * rlW);
+      if (twin) holder.rotation.set(-0.75 * sprW - 0.5 * rlW + 0.16 * kick, 0, 0);
+      else holder.rotation.set(-0.5 * sprW - 0.3 * rlW + 0.1 * kick, 0.55 * sprW, 0.2 * sprW - 0.45 * rlW);
+      if (kick > 0.05) rotateWorld(bones.Spine2, right, 0.04 * kick);
       root.updateMatrixWorld(true);
-      armsTo(bones, hands, g, right, down);
+      armsTo(bones, hands, g, right, down, rl >= 0 && !twin ? reloadHand(g, rl) : undefined);
     },
   };
   return soldier;
