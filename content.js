@@ -118,57 +118,105 @@ const classes = [
 ];
 
 /* ---------- MAPS ---------- */
+/* Ruins: the inside of one huge bombed-out building at sunset. Its outer walls stand at the map edge (three storeys
+   to the south and east, collapsed to the north and west), the corner rooms are broken offices and a shop, the
+   north-east room has a mezzanine sniper nest, stumps of the columns that held the upper floors stand in the hall
+   and a dry fountain sits in the old atrium. mil.js draws the walls; their pieces are also the colliders. */
 const C1 = '#9a948c', C2 = '#6f6a64', BR = '#8a5a44', RB = '#7d7468', BU = '#3b3632', MT = '#55595c', CR = '#7a6248';
+const room = (x, z, w, d, h, doors, o = {}) => Object.assign({ t: 'ruinroom', x, z, w, d, h, doors }, o);
+const lowWall = (x0, z0, x1, z1) => ({ t: 'ruinwall', pts: [[x0, z0], [x1, z1]], h: 1.0, th: 0.6, jag: 0.25, minH: 0.8, core: 'brick', plaster: 0.5, tone: 'B' });
 const ruins = {
-  id: 'ruins', name: 'Ruins', blurb: 'Burning city at sunset. Close fights and a sniper nest.',
-  size: 34, ground: '#6b5d50', sky: ['#2c2233', '#7a3f3a', '#ff8a3c'], fog: ['#a85c38', 22, 105],
-  sun: ['#ffb070', 1.0, [-40, 30, -60]], hemi: ['#ffcc99', '#4a3a30', 0.75], wall: C2,
+  id: 'ruins', name: 'Ruins', blurb: 'A bombed-out building at sunset. Broken rooms, a sniper nest and a dry fountain.',
+  size: 34, ground: '#6b5d50', sky: ['#2c2233', '#7a3f3a', '#ff8a3c'], fog: ['#a85c38', 30, 190],
+  sun: ['#ffb070', 1.0, [-40, 30, -60]], hemi: ['#ffcc99', '#4a3a30', 0.75], wall: C2, wallH: 0,
   showcase: { x: 0, z: 12, yaw: 0 },
   mats: { [BR]: 'brick', [BU]: 'wreck', [CR]: 'wood', [MT]: 'metal', [RB]: 'rubble' },
   boxes: [
-    // central plaza fountain
-    box(0, 0, 5, 5, 0.8, C1), box(0, 0, 1.2, 1.2, 2.2, C2),
-    // NW: ruined house
-    ...shell(-20, -20, 10, 9, 4, BR, 'se'), box(-23, -22, 3, 2.5, 1, RB),
-    // NE: sniper building with an inside platform
-    ...shell(19, -19, 12, 11, 4.2, C1, 'sw'), deck(20.4, -21.4, 8.8, 5.6, 2.6, C2), ...stairs(16.6, -14.3, 'n', 2.6, 1.6, C2, 7),
-    // SW: half collapsed block (low walls)
-    ...shell(-19, 19, 11, 10, 2.2, C2, 'ne'), box(-21, 21, 2.5, 2.5, 1.2, RB), box(-17, 17, 1.6, 1.6, 0.8, RB),
-    // SE: shop with broken front
-    ...shell(20, 20, 10, 9, 3.6, BR, 'nw'), box(22, 22, 2, 2, 1.1, CR), box(22, 19.5, 1.2, 1.2, 1.1, CR),
-    // mid cover: barriers, burnt cars, rubble
-    box(-8, -6, 4, 0.6, 1.0, C1), box(8, 6, 4, 0.6, 1.0, C1), box(-6, 9, 0.6, 4, 1.0, C1), box(6, -9, 0.6, 4, 1.0, C1),
+    // rubble where the floors came down, burnt cars, crates
+    box(-23, -22, 3, 2.5, 1, RB), box(-21, 21, 2.5, 2.5, 1.2, RB), box(-17, 17, 1.6, 1.6, 0.8, RB),
+    box(22, 22, 2, 2, 1.1, CR), box(22, 19.5, 1.2, 1.2, 1.1, CR),
     box(-12, 2, 4.2, 2, 1.1, BU), box(-12, 2, 2.2, 1.8, 0.6, BU, 1.1),
     box(12, -2, 2, 4.2, 1.1, BU), box(12, -2, 1.8, 2.2, 0.6, BU, 1.1),
     box(0, -16, 6, 2, 0.7, RB), box(0, -16, 3, 1.4, 1.5, RB), box(0, 16, 5, 2.4, 0.9, RB), box(1, 16, 2, 1.5, 1.7, RB),
     box(-27, 0, 2, 6, 1.2, RB), box(27, 0, 2, 6, 1.2, RB), box(-14, -12, 1.2, 1.2, 1.2, CR), box(14, 12, 1.2, 1.2, 1.2, CR),
-    box(-3, -26, 8, 0.6, 2.4, C2), box(3, 26, 8, 0.6, 2.4, C2), box(-28, -12, 0.6, 6, 2, C2), box(28, 12, 0.6, 6, 2, C2),
-    // broken pillars
-    box(-6, -22, 1, 1, 3.5, C1), box(6, 22, 1, 1, 3.5, C1), box(-24, 8, 1, 1, 2.6, C1), box(24, -8, 1, 1, 2.6, C1),
+    box(-20, 31.5, 5, 2.4, 1.1, RB), box(18, 31.5, 4.5, 2.2, 0.9, RB), box(31.5, -18, 2.2, 5, 1.1, RB), box(31.5, 17, 2.2, 4, 0.8, RB),
+    // outside the walls: the rest of the block lies in heaps
+    box(-41, -8, 6, 10, 2.4, RB), box(8, -41, 10, 5, 2, RB), box(41, 12, 5, 9, 2.2, RB), box(-12, 41, 9, 5, 1.8, RB), box(-41, 28, 6, 7, 2, RB), box(28, -41, 7, 6, 1.6, RB),
   ],
   decor: [
-    { t: 'fire', x: -12, z: 2.5, s: 1 }, { t: 'fire', x: 12, z: -2.5, s: 1 }, { t: 'fire', x: -21, z: 21, s: 0.8 },
+    { t: 'floor', x: 0, z: 0, w: 69, d: 69 },
+    // outer walls of the building, just past the playable edge
+    { t: 'facade', pts: [[-35, -34.28], [35, -34.28]], h: 4.6, jag: 2.4, minH: 1.6, slabs: 0.3 },
+    { t: 'facade', pts: [[35, 34.28], [-35, 34.28]], h: 11, jag: 3.0, minH: 5.5 },
+    { t: 'facade', pts: [[-34.28, 35], [-34.28, -35]], h: 6, jag: 2.6, minH: 2.0, slabs: 0.4 },
+    { t: 'facade', pts: [[34.28, -35], [34.28, 35]], h: 9.5, jag: 3.0, minH: 4.4, tone: 'B' },
+    // NW office
+    room(-20, -20, 10, 9, 4.2, 'se', { jag: 1.0, soot: 0.5, rebar: true, wins: { n: { y0: 1.0, y1: 2.3, w: 1.3, every: 3.2 }, w: { y0: 1.0, y1: 2.3, w: 1.3, every: 3.0 } } }),
+    { t: 'slab', x: -21.6, z: -21.4, w: 6.8, d: 6.2, y: 3.2, jag: 'se' },
+    // NE: tall room with a mezzanine sniper nest; low broken walls toward the hall so the nest sees over them
+    room(19, -19, 12, 11, 6.8, 'sw', { hs: { n: 6.8, e: 6.8, s: 3.9, w: 4.0 }, jags: { n: 0.8, e: 0.8, s: 0.5, w: 0.5 }, soot: 0.4, rebar: true,
+      wins: { n: { y0: 3.6, y1: 4.9, w: 1.3, every: 3.0 }, e: { y0: 3.6, y1: 4.9, w: 1.3, every: 3.0 } } }),
+    { t: 'slab', x: 20.4, z: -21.4, w: 8.8, d: 5.6, y: 2.6 },
+    { t: 'column', x: 18.6, z: -18.85, s: 0.35, h: 2.35 }, { t: 'column', x: 23.2, z: -18.85, s: 0.35, h: 2.35 },
+    { t: 'stairs', x: 16.6, z: -14.75, dir: 'n', top: 2.6, w: 1.6, steps: 7 },
+    { t: 'rail', pts: [[17.6, -18.55], [24.6, -18.55]], y: 2.6 }, { t: 'rail', pts: [[16.05, -24.1], [16.05, -20.2]], y: 2.6 },
+    { t: 'slab', x: 22.1, z: -22.6, w: 6.2, d: 4.2, y: 5.95, jag: 'sw' },
+    // SW: half collapsed block
+    room(-19, 19, 11, 10, 2.2, 'ne', { jag: 0.8, minH: 0.6, plaster: 0.4 }),
+    // SE: shop with its front blown out
+    room(20, 20, 10, 9, 3.6, 'nw', { jag: 0.6, soot: 0.7, core: 'brick', tone: 'G', holes: { n: [[0.8, 3.6, 0.7, 2.6], [6.4, 9.2, 0.7, 2.6]], w: [[0.5, 2.6, 0.7, 2.6], [5.6, 7.7, 0.7, 2.6]] } }),
+    { t: 'slab', x: 20, z: 22.4, w: 9.6, d: 4.6, y: 3.0, jag: 'n' },
+    // broken partition walls and low cover in the hall
+    { t: 'ruinwall', pts: [[-7, -26], [1, -26]], h: 2.4, th: 0.6, jag: 0.6, minH: 1.5, core: 'brick', tone: 'B' },
+    { t: 'ruinwall', pts: [[-1, 26], [7, 26]], h: 2.4, th: 0.6, jag: 0.6, minH: 1.5, core: 'brick', tone: 'B' },
+    { t: 'ruinwall', pts: [[-28, -15], [-28, -9]], h: 2, th: 0.6, jag: 0.5, minH: 1.3 },
+    { t: 'ruinwall', pts: [[28, 9], [28, 15]], h: 2, th: 0.6, jag: 0.5, minH: 1.3 },
+    lowWall(-10, -6, -6, -6), lowWall(6, 6, 10, 6), lowWall(-6, 7, -6, 11), lowWall(6, -11, 6, -7),
+    // the hall's structural grid: a ring of columns round the old atrium, some still a storey high with beam stubs
+    { t: 'column', x: -9.5, z: -9.5, h: 6.4, broken: true, beams: [[0, 1, 0.9], [-1, 0, 0.8]] },
+    { t: 'column', x: 0, z: -9.5, h: 3.6, beams: [[-1, 0, 1.2], [1, 0, 0.8]] },
+    { t: 'column', x: 9.5, z: -9.5, h: 2.1, broken: true },
+    { t: 'column', x: 9.5, z: 0, h: 4.4, broken: true, beams: [[0, -1, 1.4]] },
+    { t: 'column', x: 9.5, z: 9.5, h: 6.9, broken: true, beams: [[-1, 0, 1.1], [1, 0, 0.9]] },
+    { t: 'column', x: 0, z: 9.5, h: 1.4, broken: true },
+    { t: 'column', x: -9.5, z: 9.5, h: 3.6, beams: [[1, 0, 1.4], [0, -1, 0.7]] },
+    { t: 'column', x: -9.5, z: 0, h: 2.6, broken: true },
+    { t: 'beam', pts: [[-9.5, -9.5], [0, -9.5]], y: 3.6, broken: 0.75 },
+    { t: 'beam', pts: [[9.5, 9.5], [9.5, 0]], y: 3.6, broken: 0.7 },
+    // outer bays: big pillars broken low (cover), and the stumps of the outer grid
+    ...[[-19, 0, 4.8], [19, 0, 5.4], [0, -19, 3.1], [0, 19, 4.2]].map(([x, z, h]) => ({ t: 'column', x, z, h, s: 0.7, broken: true })),
+    ...[[-6, -22, 1.6], [6, 22, 1.5], [-24, 8, 1.3], [24, -8, 1.4]].map(([x, z, h]) => ({ t: 'column', x, z, h, s: 0.9, broken: true })),
+    { t: 'fountain', x: 0, z: 0, r: 2.6 },
+    { t: 'debris', x: 0, z: 0, w: 64, d: 64, n: 220 },
+    { t: 'fire', x: -12, z: 2.5, s: 1 }, { t: 'fire', x: 12, z: -2.5, s: 1 }, { t: 'fire', x: -21, z: 21, s: 0.8 }, { t: 'fire', x: 23.5, z: 17.2, s: 0.6 },
     { t: 'heli', r: 55, h: 34, speed: 0.12 }, { t: 'heli', r: 75, h: 42, speed: -0.08 },
-    { t: 'tower', x: -60, z: -70, h: 30 }, { t: 'tower', x: 70, z: -55, h: 38 }, { t: 'tower', x: -75, z: 50, h: 24 },
-    { t: 'tower', x: 55, z: 75, h: 34 },
+    // the next blocks over, bombed down to a few storeys, then the towers of the city
+    { t: 'skyline', towers: [[-52, -20, 14, 10, 9], [-48, 22, 12, 16, 12], [-20, -50, 18, 10, 8], [24, -52, 14, 12, 14], [52, -18, 10, 16, 10], [50, 26, 14, 12, 8], [18, 50, 16, 10, 11], [-24, 52, 12, 14, 9], [-50, -50, 12, 12, 7], [52, 52, 14, 12, 9]] },
+    { t: 'skyline', towers: [[-58, -82, 16, 14, 38], [-16, -99, 20, 18, 48], [35, -94, 14, 14, 30], [76, -65, 18, 16, 44], [-95, -30, 16, 16, 34], [-97, 24, 20, 14, 46], [-73, 69, 14, 12, 28], [9, -100, 24, 20, 48],
+      [-82, -58, 22, 18, 48], [72, 62, 18, 14, 40], [100, -8, 14, 14, 36], [21, 98, 16, 16, 32], [-35, 94, 20, 16, 44], [92, 38, 18, 18, 48], [-100, -7, 18, 16, 40]] },
   ],
   spawns: [[-30, -30], [30, -30], [-30, 30], [30, 30], [0, -30], [0, 30], [-30, 0], [30, 0], [-14, -14], [14, 14]],
   teamSpawns: { A: [[-30, -8], [-30, 8], [-30, -24], [-30, 24]], B: [[30, 8], [30, -8], [30, 24], [30, -24]] },
+  nav: [[0, 8], [0, -8], [-20, -20], [19, -16], [-19, 19], [20, 18], [-7.5, 3], [7.5, -3], [0, -24], [0, 24], [-26, -6], [26, 6], [-14, 26], [14, -26]],
 };
 
+/* Dust Yard: a desert supply depot. An overwatch post in the middle (a block hut you can climb onto, sandbags and a
+   sun roof up top), a motor pool shed with a truck in the north-east, an ops building in the south-west,
+   container rows, sandbag walls and a HESCO perimeter. */
 const RD = '#8e3b2e', BL = '#2f5d7c', GN = '#4f6b3a', SB = '#b39a6a', WD = '#7a5a3a', CN = '#b8ae9c', TN = '#a38a62';
 const container = (x, z, rot, c, y = 0) => rot ? box(x, z, 2.5, 6, 2.6, c, y) : box(x, z, 6, 2.5, 2.6, c, y);
+const DOOR = (off, w = 1.4, h = 2.25) => [off, w, 0, h];
+const WIN = (off, w = 1.4, y0 = 1.0, y1 = 2.1) => [off, w, y0, y1];
 const dust = {
-  id: 'dust', name: 'Dust Yard', blurb: 'Desert supply depot. Containers, sandbags and a watchtower.',
-  size: 33, ground: '#c9a66b', sky: ['#4f8fcf', '#9cc3e4', '#f3d9a8'], fog: ['#e3cfa5', 40, 140],
+  id: 'dust', name: 'Dust Yard', blurb: 'Desert supply depot. Containers, sandbags, a motor pool and an overwatch post.',
+  size: 33, ground: '#c9a66b', sky: ['#4f8fcf', '#9cc3e4', '#f3d9a8'], fog: ['#e3cfa5', 45, 190],
   sun: ['#fff3d6', 1.1, [30, 60, 20]], hemi: ['#ffffff', '#a88a5a', 0.7], wall: TN,
   showcase: { x: 0, z: 14, yaw: 0 },
   mats: { [RD]: 'container', [BL]: 'container', [GN]: 'container', [SB]: 'sandbag', [WD]: 'wood', [CN]: 'metal', '#5b6b3a': 'barrel', [TN]: 'hesco' },
   boxes: [
-    // watchtower in the middle
-    box(-1.8, -1.8, 0.4, 0.4, 4.2, WD), box(1.8, -1.8, 0.4, 0.4, 4.2, WD), box(-1.8, 1.8, 0.4, 0.4, 4.2, WD), box(1.8, 1.8, 0.4, 0.4, 4.2, WD),
-    deck(0, 0, 4.4, 4.4, 4.2, WD), box(0, -2.1, 4.4, 0.2, 1, WD, 4.2), box(-2.1, 0, 0.2, 4.4, 1, WD, 4.2), box(2.1, 0, 0.2, 4.4, 1, WD, 4.2),
-    ...stairs(0.6, 7.3, 'n', 4.2, 1.4, WD, 10),
+    // overwatch post: sandbags around the roof (the hut, its stairs and sun roof are in decor)
+    box(0, -1.95, 4.4, 0.5, 0.9, SB, 3.55), box(-1.95, 0.05, 0.5, 3.5, 0.9, SB, 3.55), box(1.95, 0.05, 0.5, 3.5, 0.9, SB, 3.55),
+    box(-1.55, 1.95, 1.3, 0.5, 0.9, SB, 3.55), box(1.55, 1.95, 1.3, 0.5, 0.9, SB, 3.55),
     // container rows
     container(-14, -10, 0, RD), container(-14, -10, 0, BL, 2.6), container(-14, -4, 0, GN),
     container(14, 10, 0, BL), container(14, 10, 0, RD, 2.6), container(14, 4, 0, GN),
@@ -177,53 +225,93 @@ const dust = {
     // sandbag walls
     box(-7, -5, 3, 0.8, 1.1, SB), box(7, 5, 3, 0.8, 1.1, SB), box(-5, 6, 0.8, 3, 1.1, SB), box(5, -6, 0.8, 3, 1.1, SB),
     box(-26, 0, 0.8, 4, 1.1, SB), box(26, 0, 0.8, 4, 1.1, SB), box(0, -27, 4, 0.8, 1.1, SB), box(0, 27, 4, 0.8, 1.1, SB),
-    // hangar (big shed)
-    ...shell(22, -24, 12, 9, 5, CN, 'nw', 0.5, 3.2), box(20, -25, 2, 2, 1.3, WD), box(24.5, -23, 1.3, 1.3, 1.3, WD),
-    ...shell(-22, 24, 12, 9, 5, CN, 'se', 0.5, 3.2), box(-20, 25, 2, 2, 1.3, WD), box(-24.5, 23, 1.3, 1.3, 1.3, WD),
+    // inside the motor pool and the ops building
+    box(26.3, -21.3, 1.3, 1.3, 1.3, WD), box(25.8, -27.1, 1.3, 1.3, 1.3, WD), box(17.6, -20.8, 1, 1, 0.9, '#5b6b3a'),
+    box(-20, 25, 2, 2, 1.3, WD), box(-24.5, 23, 1.3, 1.3, 1.3, WD),
     // crates and barrels
     box(-12, 6, 1.3, 1.3, 1.3, WD), box(12, -6, 1.3, 1.3, 1.3, WD), box(-18, 20, 1, 1, 0.9, '#5b6b3a'), box(18, -20, 1, 1, 0.9, '#5b6b3a'),
     box(-29, -10, 1.3, 1.3, 1.3, WD), box(29, 10, 1.3, 1.3, 1.3, WD), box(-10, 25, 1.3, 1.3, 1.3, WD), box(10, -25, 1.3, 1.3, 1.3, WD),
   ],
   decor: [
+    // overwatch post
+    { t: 'bldg', x: 0, z: 0, w: 4.4, d: 4.4, h: 3.3, th: 0.25, wall: 'cinder', bars: true,
+      open: { e: [DOOR(0, 1.1, 2.2)], w: [DOOR(0, 1.1, 2.2)], n: [WIN(0, 1.2, 1.1, 2.0)] },
+      lamps: [['e', 0.95, 2.55], ['w', -0.95, 2.55]], signs: [['n', 0, 2.62, 'OP-1', 1.0, 0.3]], inside: { lights: 1 } },
+    { t: 'stairs', x: 0, z: 7.82, dir: 'n', top: 3.55, w: 1.4, steps: 10 },
+    { t: 'canopy', x: 0, z: 0, w: 4.4, d: 4.4, y: 3.55, h: 2.3 },
+    // motor pool (north-east)
+    { t: 'bldg', x: 22, z: -24, w: 12, d: 9, h: 4.2, th: 0.2, wall: 'corr', roof: 'gable', rh: 1.4, plinth: 'concrete',
+      open: { w: [[0, 3.8, 0, 3.4, 'gate']], n: [DOOR(0, 1.6, 2.3)] }, signs: [['w', 0, 3.75, 'MOTOR POOL', 2.4, 0.45]],
+      lamps: [['w', -2.6, 3.45], ['w', 2.6, 3.45]], boxes: [['n', 2.5]], inside: { lights: 3 } },
+    { t: 'truck', x: 21.6, z: -25.8, a: 180 },
+    // ops building (south-west)
+    { t: 'bldg', x: -22, z: 24, w: 12, d: 9, h: 3.4, wall: 'cinder', parapet: 0.45, bars: true,
+      open: { s: [DOOR(0, 1.6)], e: [DOOR(0, 1.6)], n: [WIN(-3.5), WIN(3.5)], w: [WIN(0)] },
+      signs: [['e', 0, 2.75, 'OPS', 0.9, 0.32]], lamps: [['s', 1.15, 2.55], ['e', 1.15, 2.55]], ac: [['n', 0, 0]], boxes: [['w', 2.5]],
+      mast: [3, 2, 4], dish: [-3, -2], inside: { lights: 2 } },
     { t: 'heli', r: 70, h: 40, speed: 0.1 }, { t: 'tower', x: -80, z: -60, h: 14, c: '#c9b28a' }, { t: 'tower', x: 85, z: 40, h: 10, c: '#c9b28a' },
   ],
   spawns: [[-29, -29], [29, 29], [-29, 29], [29, -29], [0, -24], [0, 24], [-29, 4], [29, -4], [-17, 0], [17, 0]],
   teamSpawns: { A: [[-29, -6], [-29, 6], [-29, -18], [-29, 18]], B: [[29, 6], [29, -6], [29, 18], [29, -18]] },
+  nav: [[0, 11], [0, -10], [10, 0], [-10, 0], [-22, 24], [21, -21], [-18, 8], [18, -8], [8, 25], [-8, -25], [25, 8], [-25, -8], [-3, 0]],
 };
 
+/* Frost Base: a snowed-in mountain base. A command building with a door on every side, two concrete bunkers with
+   firing slits, a radar hut you can climb onto, prefab cabins along the edges, a generator shelter, fuel tanks,
+   snow banks and pine trees. */
 const BK = '#7d8a8f', DK = '#4a5458', RS = '#9a3a32', WO = '#5b4636', SN = '#dfe6ec', IC = '#a9c3d2';
+const SLIT = (off, w = 1.6) => [off, w, 1.2, 1.6, 'slit'];
 const frost = {
-  id: 'frost', name: 'Frost Base', blurb: 'Snowed-in mountain base. Bunkers, fuel tanks and pine trees.',
-  size: 33, ground: '#e6ecf1', sky: ['#5e7390', '#9fb2c6', '#dfe7ee'], fog: ['#cfd9e2', 18, 95],
+  id: 'frost', name: 'Frost Base', blurb: 'Snowed-in mountain base. Command post, bunkers, a radar hut and pine trees.',
+  size: 33, ground: '#e6ecf1', sky: ['#5e7390', '#9fb2c6', '#dfe7ee'], fog: ['#cfd9e2', 22, 125],
   sun: ['#eef4ff', 0.85, [20, 50, -40]], hemi: ['#e8f0ff', '#8090a0', 0.85], wall: DK,
   showcase: { x: 0, z: 13, yaw: 0 },
-  mats: { [DK]: 'metal', [RS]: 'tank', [WO]: 'wood', [SN]: 'snowbank', [IC]: 'ice', '#c7c9c4': 'tank' },
+  mats: { [DK]: 'metal', [RS]: 'tank', [WO]: 'wood', [SN]: 'snowbank', [IC]: 'ice', '#c7c9c4': 'tank', '#5b6b3a': 'barrel' },
   boxes: [
-    // command building (with roof over the back half)
-    ...shell(0, -4, 12, 10, 3.6, BK, 'nsew'), box(0, -7, 12.5, 4.2, 0.35, DK, 3.6), box(-3, -6, 2.4, 1, 1, WO), box(3, -2, 1, 2.4, 1, WO),
-    // bunkers with roofs
-    ...shell(-21, -19, 8, 7, 3, DK, 'se'), box(-21, -19, 8.5, 7.5, 0.4, BK, 3),
-    ...shell(21, 19, 8, 7, 3, DK, 'nw'), box(21, 19, 8.5, 7.5, 0.4, BK, 3),
-    // fuel tanks + walkway
+    // command post furniture
+    box(-3, -6, 2.4, 1, 1, WO), box(3, -2, 1, 2.4, 1, WO),
+    // fuel tanks
     box(20, -18, 3.2, 3.2, 3.2, RS), box(24, -18, 3.2, 3.2, 3.2, '#c7c9c4'), box(-20, 18, 3.2, 3.2, 3.2, '#c7c9c4'), box(-24, 18, 3.2, 3.2, 3.2, RS),
-    // snow banks and walls
+    // snow banks
     box(-10, 12, 5, 1.2, 1, SN), box(10, 14, 1.2, 5, 1, SN), box(-12, -14, 1.2, 5, 1, SN), box(12, -12, 5, 1.2, 1, SN),
-    box(-28, 0, 1, 8, 1.6, BK), box(28, 0, 1, 8, 1.6, BK), box(0, 27, 10, 1, 1.6, BK), box(5, 25, 1, 3, 1.6, BK),
-    // crates and ice
+    // crates, ice, fuel drums by the generator
     box(-16, 2, 1.3, 1.3, 1.3, WO), box(16, -2, 1.3, 1.3, 1.3, WO), box(-15.7, 3.3, 1.3, 1.3, 1.3, WO), box(15.7, -3.3, 1.3, 1.3, 1.3, WO),
     box(6, 8, 2, 2, 0.8, IC), box(-6, -16, 2, 2, 0.8, IC), box(26, 26, 2, 2, 1.4, WO), box(-26, -26, 2, 2, 1.4, WO),
-    // radar platform with stairs
-    deck(-6, 22, 5, 5, 2.4, DK), box(-8.3, 22, 0.3, 5, 1, DK, 2.4), ...stairs(-0.2, 22, 'w', 2.4, 1.5, DK, 6),
+    box(4.6, 25.4, 1, 1, 0.9, '#5b6b3a'), box(-4.4, 25.6, 1, 1, 0.9, '#5b6b3a'),
   ],
   decor: [
+    // command post
+    { t: 'bldg', x: 0, z: -4, w: 12, d: 10, h: 3.6, wall: 'cinderF', snow: true, parapet: 0.35, frameMat: 'steelDk',
+      open: { n: [DOOR(0, 2.2, 2.6), WIN(-3.6), WIN(3.6)], s: [DOOR(0, 2.2, 2.6), WIN(-3.6), WIN(3.6)], w: [DOOR(0, 2.2, 2.6), WIN(-3)], e: [DOOR(0, 2.2, 2.6), WIN(3)] },
+      signs: [['s', 0, 3.0, 'COMMAND', 2.0, 0.42]], lamps: [['s', -1.7, 2.75], ['n', 1.7, 2.75], ['e', -1.7, 2.75], ['w', 1.7, 2.75]],
+      mast: [4, -3, 5], dish: [-4, 2.5], vents: [[-1.5, -2.5], [2, 2.5]], inside: { lights: 3 } },
+    // bunkers
+    { t: 'bldg', x: -21, z: -19, w: 8, d: 7, h: 3.0, th: 0.6, wall: 'concreteF', snow: true, frameMat: 'steelDk',
+      open: { s: [DOOR(0, 2.2, 2.4)], e: [DOOR(0, 2.2, 2.4)], n: [SLIT(-2), SLIT(2)], w: [SLIT(0)] },
+      signs: [['s', 2.6, 2.45, 'BUNKER 1', 1.4, 0.3]], lamps: [['e', 1.9, 2.5]], vents: [[-2, -1.5]], inside: { lights: 1 } },
+    { t: 'bldg', x: 21, z: 19, w: 8, d: 7, h: 3.0, th: 0.6, wall: 'concreteF', snow: true, frameMat: 'steelDk',
+      open: { n: [DOOR(0, 2.2, 2.4)], w: [DOOR(0, 2.2, 2.4)], s: [SLIT(-2), SLIT(2)], e: [SLIT(0)] },
+      signs: [['n', -2.6, 2.45, 'BUNKER 2', 1.4, 0.3]], lamps: [['w', -1.9, 2.5]], vents: [[2, 1.5]], inside: { lights: 1 } },
+    // radar hut with a roof deck
+    { t: 'bldg', x: -6, z: 22, w: 5, d: 5, h: 2.15, wall: 'concreteF', snow: true, frameMat: 'steelDk',
+      open: { s: [DOOR(0, 1.2, 2.0)], n: [WIN(0, 1.2, 0.95, 1.7)] }, inside: { lights: 1 } },
+    { t: 'stairs', x: -0.08, z: 22, dir: 'w', top: 2.4, w: 1.5, steps: 6 },
+    { t: 'rail', pts: [[-3.62, 19.62], [-8.38, 19.62], [-8.38, 24.38], [-3.62, 24.38]], y: 2.56 },
+    { t: 'radar', x: -6, z: 22, y: 2.56 },
+    // prefab cabins on the edges and the generator shelter
+    { t: 'cabin', x: -28, z: 0, a: 90, w: 6, d: 2.6, face: 'n', snow: true, ac: true, sign: 'STORES' },
+    { t: 'cabin', x: 28, z: 0, a: 90, w: 6, d: 2.6, face: 's', snow: true, ac: true, sign: 'MEDICAL' },
+    { t: 'canopy', x: 0, z: 27, w: 6, d: 3, h: 2.6, snow: true }, { t: 'genset', x: 0, z: 27, snow: true },
+    // trees
     { t: 'tree', x: -9, z: 3, s: 1 }, { t: 'tree', x: 9, z: 4, s: 1.2 }, { t: 'tree', x: -14, z: -6, s: 0.9 }, { t: 'tree', x: 14, z: 7, s: 1.1 },
     { t: 'tree', x: -4, z: 16, s: 1 }, { t: 'tree', x: 5, z: -17, s: 1.1 }, { t: 'tree', x: -26, z: 8, s: 1.3 }, { t: 'tree', x: 26, z: -8, s: 1.2 },
-    { t: 'tree', x: -18, z: 28, s: 1 }, { t: 'tree', x: 18, z: -28, s: 1 }, { t: 'radar', x: -6, z: 22, y: 2.4 },
+    { t: 'tree', x: -18, z: 28, s: 1 }, { t: 'tree', x: 18, z: -28, s: 1 },
     { t: 'tower', x: -70, z: -60, h: 40, c: '#e9eef3' }, { t: 'tower', x: 60, z: -80, h: 55, c: '#e9eef3' }, { t: 'tower', x: 80, z: 50, h: 35, c: '#e9eef3' },
     { t: 'heli', r: 60, h: 38, speed: 0.09 },
   ],
-  spawns: [[-29, -29], [29, 29], [-29, 29], [29, -29], [0, -28], [0, 29], [-29, -4], [29, 4], [-14, 9], [14, -9]],
+  spawns: [[-29, -29], [29, 29], [-29, 29], [29, -29], [0, -28], [0, 30], [-29, -5], [29, 5], [-14, 9], [14, -9]],
   teamSpawns: { A: [[-29, -8], [-29, 8], [-29, -20], [-29, 20]], B: [[29, 8], [29, -8], [29, 20], [29, -20]] },
+  nav: [[0, -4], [-21, -19], [21, 19], [0, 10], [-12, 0], [12, 0], [0, -18], [-18, 10], [18, -10], [10, 24], [-10, -26], [-6, 28]],
 };
 
 /* ---------- MATCH RULES ---------- */

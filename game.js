@@ -185,8 +185,13 @@ function makeEnv(m) {
 function loadPhotoSky(m, sk) {
   new THREE.TextureLoader().load(sk.src, t => {
     if (world.map !== m) { t.dispose(); return; }
+    // the sky is a big inside-out sphere that follows the camera (drawn first, no depth): plain UV lookup, so there are
+    // no cube-face seams (three's equirect background showed wedge-shaped seams at the cube corners on some GPUs)
+    const dt = t.clone(); dt.needsUpdate = true;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(450, 64, 32), new THREE.MeshBasicMaterial({ map: dt, side: THREE.BackSide, fog: false, depthWrite: false }));
+    dome.scale.z = -1; dome.renderOrder = -10; dome.frustumCulled = false; dome.userData.fly = true;
+    world.group.add(dome); world.skyDome = dome; scene.background = null;
     t.mapping = THREE.EquirectangularReflectionMapping;
-    scene.background = t;
     try {
       const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose();
       if (world.envRT) world.envRT.dispose();
@@ -200,7 +205,7 @@ function buildMap(id) {
   if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
   const m = MAPS[id] || C.maps[0];
-  world.map = m; world.boxes = []; world.anim = [];
+  world.map = m; world.boxes = []; world.anim = []; world.skyDome = null;
   const g = new THREE.Group(); world.group = g;
   if (window.VB_WORLD) VB_WORLD.begin(m, g);
   const photoSky = window.VB_PHOTO && VB_PHOTO.sky && VB_PHOTO.sky[m.id];   // Poly Haven sky (maps/photo.js)
@@ -212,8 +217,8 @@ function buildMap(id) {
   const sun = new THREE.DirectionalLight(m.sun[0], m.sun[1] * 1.35); sun.position.set(...m.sun[2]); g.add(sun); g.add(sun.target);
   world.sun = sun; world.sunDir = new V3(...m.sun[2]).normalize();
   sun.castShadow = HQ(); renderer.shadowMap.enabled = HQ();
-  sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
-  Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 160 }); sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+  Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 170 }); sun.shadow.camera.updateProjectionMatrix();
   // sun glow and clouds (not affected by fog)
   const glowC = document.createElement('canvas'); glowC.width = glowC.height = 128; const gg = glowC.getContext('2d'); const rg = gg.createRadialGradient(64, 64, 2, 64, 64, 64); rg.addColorStop(0, 'rgba(255,250,235,1)'); rg.addColorStop(0.15, 'rgba(255,230,180,.9)'); rg.addColorStop(1, 'rgba(255,200,140,0)'); gg.fillStyle = rg; gg.fillRect(0, 0, 128, 128);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(glowC), fog: false, depthWrite: false, blending: THREE.AdditiveBlending, color: m.sun[0] }));
@@ -253,7 +258,7 @@ function addDecor(d, g) {
     const add = (w, hh, dd, x, y, z, m = body) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, hh, dd), m); me.position.set(x, y, z); h.add(me); return me; };
     add(2.2, 1.8, 5, 0, 0, 0); add(0.5, 0.5, 5, 0, 0.3, 4.5); add(0.2, 1.4, 1, 0, 0.9, 6.8); add(1.6, 0.8, 1.2, 0, -0.2, -2.8, flat('#202420'));
     const rotor = add(11, 0.08, 0.4, 0, 1.2, 0, flat('#151515')); const rotor2 = add(0.4, 0.08, 11, 0, 1.2, 0, flat('#151515'));
-    g.add(h); let a = Math.random() * 6;
+    h.userData.fly = true; g.add(h); let a = Math.random() * 6;
     world.anim.push((t, dt) => { a += d.speed * dt; h.position.set(Math.cos(a) * d.r, d.h + Math.sin(t * 0.7) * 1.2, Math.sin(a) * d.r); h.rotation.y = -a + (d.speed > 0 ? 0 : Math.PI); h.rotation.z = 0.12 * Math.sign(d.speed); rotor.rotation.y = rotor2.rotation.y = t * 25; });
   } else if (d.t === 'tower') {
     const c = d.c || '#4b4540';
@@ -1523,6 +1528,20 @@ function checkRotate() {
 }
 
 /* ---------------- main loop ---------------- */
+// the sun's shadow box follows the view: centred a little ahead of the player and snapped to whole shadow texels,
+// so shadow edges stay still while you move
+const _sf = new V3(), _sc = new V3(), _rx = new V3(), _ry = new V3(), UPV = new V3(0, 1, 0);
+function placeSun() {
+  const sun = world.sun, L = world.sunDir, half = sun.shadow.camera.right;
+  if (state === 'play' && me) _sc.copy(me.pos); else if (window.VB_CAM) _sc.set(...window.VB_CAM[0]); else if (world.map) _sc.set(world.map.showcase.x, 0, world.map.showcase.z); else _sc.set(0, 0, 0);
+  camera.getWorldDirection(_sf); _sf.y = 0; if (_sf.lengthSq() > 1e-6) _sc.addScaledVector(_sf.normalize(), half * 0.35);
+  _sc.y = 0;
+  const tx = 2 * half / sun.shadow.mapSize.x;
+  _rx.crossVectors(UPV, L).normalize(); _ry.crossVectors(L, _rx);
+  const a = Math.round(_sc.dot(_rx) / tx) * tx, b = Math.round(_sc.dot(_ry) / tx) * tx, c = _sc.dot(L);
+  sun.target.position.copy(_rx).multiplyScalar(a).addScaledVector(_ry, b).addScaledVector(L, c);
+  sun.position.copy(sun.target.position).addScaledVector(L, 80);
+}
 let lastT = now();
 function loop() {
   requestAnimationFrame(loop);
@@ -1531,7 +1550,8 @@ function loop() {
   if (state === 'menu') { menuFrame(t, dt); const p = pollPad(dt); if (p && p.start && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click(); sendPresence(false); }
   else gameFrame(t, dt);
   updateFx(dt);
-  if (world.sun) { const f = state === 'play' && me ? me.pos : (world.map ? new V3(world.map.showcase.x, 0, world.map.showcase.z) : new V3()); world.sun.target.position.copy(f); world.sun.position.copy(f).addScaledVector(world.sunDir, 80); }
+  if (world.sun) placeSun();
+  if (world.skyDome) world.skyDome.position.copy(camera.position);
   renderer.render(scene, camera);
 }
 

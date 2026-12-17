@@ -22,9 +22,11 @@ const KINDS = {
   container: { tile: [1.2, 2.6], tint: 1.0, rough: 0.55, metal: 0.35, env: 0.5 },
   wood: { tile: 1.2, tint: 0.75, rough: 0.85, metal: 0 },
   metal: { tile: 2.0, tint: 0.9, rough: 0.5, metal: 0.45, env: 0.6 },
+  paint: { tile: 2.0, tint: 1.0, rough: 0.5, metal: 0.35, env: 0.5 },     // painted steel (maps/tex/paint.jpg, made locally)
+  rustmetal: { tile: 1.0, tint: 0.5, rough: 0.8, metal: 0.3 },
   sandbag: { tex: 'burlap', tile: 0.6, tint: 0.85, rough: 0.95, metal: 0, mul: 0.62 },
   snow: { tile: 2.0, tint: 0.35, rough: 0.8, metal: 0 },
-  hesco: { tile: 1.0, tint: 0.55, rough: 0.95, metal: 0 },
+  hesco: { tile: 1.0, tint: 0.55, rough: 0.95, metal: 0, mul: 0.85 },
   dirt: { tile: 6.0, tint: 0.4, rough: 0.95, metal: 0 },
   bark: { tile: [0.8, 1.6], tint: 0.6, rough: 0.95, metal: 0 },
   // suburban (Willow Run)
@@ -120,9 +122,16 @@ const rand = (a, b) => a + Math.random() * (b - a);
 let ctx = null;
 W.hooks = { begin: [], end: [] };   // other files (town.js) add map pieces through these
 W.begin = (m, g) => { ctx = { m, g, bags: [], chunks: [], hq: true }; W.hooks.begin.forEach(f => f(m, g)); };
+function flushTrees(g) {
+  const t = ctx.trees; if (!t) return;
+  if (t.bark.length) mesh(merge(t.bark), mat('bark', '#8a7a6a'), g);
+  if (t.pine.length) mesh(merge(t.pine), pineMat, g);
+  if (t.snow.length) mesh(merge(t.snow), snowCap, g, false);
+  ctx.trees = null;
+}
 W.end = (m, g) => {
   if (!ctx) return;
-  flushBags(g); flushChunks(g);
+  flushBags(g); flushChunks(g); flushTrees(g);
   W.hooks.end.forEach(f => f(m, g));
   backdrop(m, g);
   ctx = null;
@@ -169,7 +178,7 @@ function markings() {
 function container(b, g) {
   const alongX = b.w >= b.d, L = alongX ? b.w : b.d, Wd = alongX ? b.d : b.w, H = b.h;
   const grp = new T.Group(); grp.position.set(b.x, b.y, b.z); grp.rotation.y = alongX ? 0 : Math.PI / 2; g.add(grp);
-  const body = mat('container', b.c), frameM = mat('metal', b.c, { mul: 0.82, tint: 0.95 }), dark = plain('#3a3936', 0.7, 0.4);
+  const body = mat('container', b.c), frameM = mat('paint', b.c, { mul: 0.82, tint: 0.95 }), dark = plain('#3a3936', 0.7, 0.4);
   // body (corrugated) - the side faces carry the corrugation in the normal map
   mesh(boxM(L - 0.05, H - 0.06, Wd - 0.05), body, grp).position.y = H / 2;
   const fr = [];
@@ -200,7 +209,7 @@ function container(b, g) {
 function tank(b, g) {
   const r = Math.min(b.w, b.d) / 2 - 0.06, H = b.h;
   const grp = new T.Group(); grp.position.set(b.x, b.y, b.z); g.add(grp);
-  const paint = mat('metal', b.c, { tint: 1.0, rough: 0.45 });
+  const paint = mat('paint', b.c, { tint: 1.0, rough: 0.45 });
   mesh(boxM(b.w, 0.15, b.d), mat('concrete', '#9a9a96'), grp).position.y = 0.075;
   const shell = new T.CylinderGeometry(r, r, H - 0.55, 28, 1, true); const uv = shell.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 * Math.PI * r, uv.getY(i) * (H - 0.55));
@@ -209,7 +218,10 @@ function tank(b, g) {
   mesh(dome, paint, grp).position.y = H - 0.4;
   const hoops = [];
   for (const y of [0.5, H * 0.5, H - 0.5]) hoops.push({ g: new T.TorusGeometry(r + 0.01, 0.025, 6, 40), m: M4(0, y, 0, 0, Math.PI / 2) });
-  for (const s of [-0.22, 0.22]) hoops.push({ g: boxM(0.05, H - 0.2, 0.05), m: M4(s, H / 2, r + 0.18) });               // ladder rails
+  for (const s of [-0.22, 0.22]) {                                                                                   // ladder rails from the ground, bolted to the shell
+    hoops.push({ g: boxM(0.05, H - 0.1, 0.05), m: M4(s, (H - 0.1) / 2, r + 0.18) });
+    for (const y of [0.6, H * 0.5, H - 0.5]) hoops.push({ g: boxM(0.04, 0.04, 0.2), m: M4(s, y, r + 0.08) });
+  }
   for (let y = 0.4; y < H - 0.2; y += 0.3) hoops.push({ g: new T.CylinderGeometry(0.015, 0.015, 0.44, 6), m: M4(0, y, r + 0.18, 0, 0, Math.PI / 2) });
   hoops.push({ g: new T.CylinderGeometry(0.06, 0.06, 1.2, 10), m: M4(r + 0.06, 0.7, 0) });                            // outlet pipe
   mesh(merge(hoops), plain('#4b4d4f', 0.6, 0.5), grp);
@@ -224,9 +236,10 @@ function makeBag() {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     // pillow: round the edges and puff the middle
     const ax = Math.abs(x) * 2, az = Math.abs(z) * 2;
-    const puff = (1 - Math.pow(ax, 4)) * (1 - Math.pow(az, 4));
-    y *= 0.55 + 0.45 * Math.sqrt(Math.max(0, puff));
-    x *= 1 - 0.12 * Math.pow(Math.abs(y) * 2, 2); z *= 1 - 0.2 * Math.pow(Math.abs(y) * 2, 2);
+    const puff = (1 - Math.pow(ax, 2.4)) * (1 - Math.pow(az, 3));
+    y *= 0.3 + 0.7 * Math.sqrt(Math.max(0, puff));
+    z *= 1 - 0.28 * Math.pow(ax, 3);                                  // pinched, folded ends
+    x *= 1 - 0.14 * Math.pow(Math.abs(y) * 2, 2); z *= 1 - 0.2 * Math.pow(Math.abs(y) * 2, 2);
     p.setXYZ(i, x * 0.56, y * 0.15, z * 0.32);
     uv.setXY(i, uv.getX(i) * 0.6, uv.getY(i) * 0.35);
   }
@@ -238,7 +251,7 @@ function sandbags(b) {
   const courses = Math.max(1, Math.round(b.h / 0.135)), ch = b.h / courses;
   const across = D > 0.55 ? 2 : 1;
   for (let c = 0; c < courses; c++) {
-    const n = Math.max(1, Math.round(L / 0.52)), step = L / n, off = (c % 2) * step / 2;
+    const n = Math.max(1, Math.round(L / 0.6)), step = L / n, off = (c % 2) * step / 2;
     for (let a = 0; a < across; a++) {
       const zc = across === 1 ? 0 : (a - 0.5) * D / 2;
       for (let i = 0; i < n + (c % 2 ? 0 : 0); i++) {
@@ -256,7 +269,11 @@ function flushBags(g) {
   const sb = Object.entries(ctx.m.mats || {}).find(([c, k]) => k === 'sandbag');
   const im = new T.InstancedMesh(makeBag(), mat('sandbag', sb ? sb[0] : '#b39a6a'), list.length);
   const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler();
-  list.forEach((s, i) => { e.set(s.rx, s.yaw, rand(-0.03, 0.03)); q.setFromEuler(e); m4.compose(new V3(s.x, s.y, s.z), q, new V3(s.s, s.sy, s.sz)); im.setMatrixAt(i, m4); });
+  const tc = new T.Color();
+  list.forEach((s, i) => {
+    e.set(s.rx, s.yaw, rand(-0.03, 0.03)); q.setFromEuler(e); m4.compose(new V3(s.x, s.y, s.z), q, new V3(s.s, s.sy, s.sz)); im.setMatrixAt(i, m4);
+    const k = rand(0.84, 1.08); tc.setRGB(k, k * rand(0.97, 1.01), k * rand(0.93, 1.0)); im.setColorAt(i, tc);
+  });
   im.castShadow = im.receiveShadow = true; g.add(im);
 }
 
@@ -295,7 +312,7 @@ function drums(b, g) {
   const s = Math.min(b.w, b.d) / 1.0;
   const spots = [[-0.23, -0.2], [0.23, -0.2], [0.0, 0.22]];
   const geo = merge(spots.map(([x, z]) => ({ g: makeDrum(), m: M4(x * s, 0, z * s, rand(0, 6)) })));
-  const me = mesh(geo, mat('metal', b.c, { tint: 1.0, rough: 0.5, metal: 0.4 }), g); me.position.set(b.x, b.y, b.z);
+  const me = mesh(geo, mat('paint', b.c, { tint: 1.0, rough: 0.5, metal: 0.4 }), g); me.position.set(b.x, b.y, b.z);
 }
 
 /* rubble pile: lumpy mound plus broken chunks */
@@ -350,7 +367,7 @@ function wreck(b, g) {
   const body = new T.ExtrudeGeometry(shape, { depth: Wd, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 });
   body.translate(0, 0, -Wd / 2);
   const uv = body.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.6, uv.getY(i) * 0.6);
-  const burnt = mat('metal', '#4a3b31', { tint: 1.0, rough: 0.85, metal: 0.25, mul: 0.8 });
+  const burnt = mat('rustmetal', '#4a3b31', { tint: 0.75, rough: 0.85, metal: 0.25, mul: 0.75 });
   mesh(body, burnt, grp);
   // cabin: pillars and roof, open windows
   const cab = [], add = (w, h, d, x, y, z, rz = 0) => cab.push({ g: boxM(w, h, d), m: M4(x, y, z, 0, 0, rz) });
@@ -382,7 +399,10 @@ W.tree = (d, g) => {
   const s = d.s || 1, tr = new T.Group(); tr.position.set(d.x, 0, d.z); tr.scale.setScalar(s); tr.rotation.y = rand(0, 6);
   const trunk = new T.CylinderGeometry(0.13, 0.26, 5.4, 9, 1, true), uv = trunk.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1.2, uv.getY(i) * 5.4);
-  const tm = new T.Mesh(trunk, mat('bark', '#8a7a6a')); tm.position.y = 2.7; tm.castShadow = true; tr.add(tm);
+  // during a map build every tree goes into three merged meshes (bark, needles, snow): 3 draw calls for the whole wood
+  const B_ = ctx && (ctx.trees || (ctx.trees = { bark: [], pine: [], snow: [] })), tM = B_ && M4(d.x, 0, d.z, tr.rotation.y, 0, 0, s);
+  const add = (geo, m3, key, c) => { if (B_) B_[key].push({ g: geo, m: tM.clone().multiply(m3) }); else tr.add(c()); };
+  add(trunk, M4(0, 2.7, 0), 'bark', () => { const tm = new T.Mesh(trunk, mat('bark', '#8a7a6a')); tm.position.y = 2.7; tm.castShadow = true; return tm; });
   if (!pineMat) {
     const t = TL.load(TEX + 'pine.png'); t.wrapS = T.RepeatWrapping; t.anisotropy = 4;
     pineMat = new T.MeshStandardMaterial({ map: t, color: '#3d6b45', roughness: 0.9, alphaTest: 0.45, side: T.DoubleSide });
@@ -398,12 +418,13 @@ W.tree = (d, g) => {
       cu.setXY(i, cu.getX(i) * 5, cu.getY(i));
     }
     cone.computeVertexNormals();
-    const c = new T.Mesh(cone, pineMat); c.position.y = y; c.castShadow = true; c.rotation.y = k * 0.7; tr.add(c);
+    add(cone, M4(0, y, 0, k * 0.7), 'pine', () => { const c = new T.Mesh(cone, pineMat); c.position.y = y; c.castShadow = true; c.rotation.y = k * 0.7; return c; });
     if (d.snow !== false) {
-      const sc = new T.Mesh(new T.ConeGeometry(r * 0.62, h * 0.42, 10, 1, true), snowCap); sc.position.y = y + h * 0.3; sc.rotation.y = k; tr.add(sc);
+      const scg = new T.ConeGeometry(r * 0.62, h * 0.42, 10, 1, true);
+      add(scg, M4(0, y + h * 0.3, 0, k), 'snow', () => { const sc = new T.Mesh(scg, snowCap); sc.position.y = y + h * 0.3; sc.rotation.y = k; return sc; });
     }
   }
-  g.add(tr);
+  if (!B_) g.add(tr);
   return true;
 };
 
@@ -558,19 +579,20 @@ function rockFormation(d, g, id) {
 }
 
 /* ---------- distant scenery ---------- */
+// UVs follow the ground plane's (500 m plane), so the ground material carries on seamlessly onto the ring
 function ring(R0, R1, seg, rings, heightFn, colorFn) {
-  const P = [], C = [], I = [];
+  const P = [], C = [], I = [], U = [];
   for (let j = 0; j <= rings; j++) {
     const t = j / rings, R = R0 + (R1 - R0) * t;
     for (let i = 0; i <= seg; i++) {
       const a = i / seg * Math.PI * 2, x = Math.cos(a) * R, z = Math.sin(a) * R, y = heightFn(a, t, x, z);
-      P.push(x, y, z); const c = colorFn(y, t, a); C.push(c.r, c.g, c.b);
+      P.push(x, y, z); U.push((x + 250) / 500, (250 - z) / 500); const c = colorFn(y, t, a); C.push(c.r, c.g, c.b);
     }
   }
   for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) {
     const a = j * (seg + 1) + i, b2 = a + seg + 1; I.push(a, a + 1, b2, a + 1, b2 + 1, b2);
   }
-  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(P, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(C, 3)); geo.setIndex(I); geo.computeVertexNormals();
+  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(P, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(C, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); geo.setIndex(I); geo.computeVertexNormals();
   return geo;
 }
 function backdrop(m, g) {
@@ -578,25 +600,27 @@ function backdrop(m, g) {
   if (W.backdrops[id]) { W.backdrops[id](m, g); return; }
   const ns = (a, k, ph) => Math.sin(a * k + ph) * 0.5 + 0.5;
   const ph = [rand(0, 6), rand(0, 6), rand(0, 6), rand(0, 6)];
+  const gmat = () => { const gm = W.ground(m); gm.vertexColors = true; return gm; };
+  const one = new T.Color(1, 1, 1);
   if (id === 'dust') {
-    const sandC = new T.Color(m.ground), far = new T.Color(m.fog[0]);
+    const mesaC = new T.Color(1.02, 0.8, 0.62);
     const geo = ring(S2 + 6, 260, 96, 10, (a, t) => {
       const dune = 5 * ns(a, 7, ph[0]) * ns(a, 3, ph[1]) + 3 * ns(a, 13, ph[2]) * t;
       const mesa = t > 0.6 ? 26 * Math.pow(Math.max(0, Math.sin(a * 2 + ph[3])), 6) * (t - 0.6) / 0.4 : 0;
       return (dune + mesa) * Math.sin(Math.min(1, t * 3) * Math.PI / 2) - 0.05;
-    }, (y, t) => sandC.clone().multiplyScalar(0.92 + y * 0.006).lerp(far, t * 0.5));
-    mesh(geo, new T.MeshLambertMaterial({ vertexColors: true }), g, false).receiveShadow = false;
+    }, (y, t) => one.clone().multiplyScalar(0.97 + Math.min(y, 8) * 0.006).lerp(mesaC, Math.max(0, Math.min(1, (y - 9) / 8))));
+    mesh(geo, gmat(), g, false).receiveShadow = false;
   } else if (id === 'frost') {
-    const snowC = new T.Color('#f2f6fa'), rock = new T.Color('#5d6670');
+    const rock = new T.Color(0.42, 0.46, 0.51);
     const geo = ring(S2 + 6, 320, 120, 12, (a, t) => {
       const hill = 4 * ns(a, 6, ph[0]) * Math.min(1, t * 4);
       const peaks = t > 0.35 ? (40 + 50 * ns(a, 3, ph[1])) * Math.pow(ns(a, 11, ph[2]) * 0.6 + ns(a, 23, ph[3]) * 0.4, 1.6) * Math.min(1, (t - 0.35) / 0.4) : 0;
       return hill + peaks - 0.05;
-    }, (y, t, a) => (y > 28 + 10 * Math.sin(a * 17) || y < 6) ? snowC.clone() : rock.clone().lerp(snowC, Math.max(0, (y - 18) / 30)));
-    mesh(geo, new T.MeshLambertMaterial({ vertexColors: true }), g, false).receiveShadow = false;
+    }, (y, t, a) => (y > 28 + 10 * Math.sin(a * 17) || y < 6) ? one.clone() : rock.clone().lerp(one, Math.max(0, (y - 18) / 30)));
+    mesh(geo, gmat(), g, false).receiveShadow = false;
   } else if (id === 'ruins') {
-    const geo = ring(S2 + 6, 120, 64, 4, (a, t) => 1.5 * ns(a, 9, ph[0]) * Math.min(1, t * 3) - 0.05, (y, t) => new T.Color(m.ground).multiplyScalar(0.85));
-    mesh(geo, new T.MeshLambertMaterial({ vertexColors: true }), g, false).receiveShadow = false;
+    const geo = ring(S2 + 6, 120, 64, 4, (a, t) => 1.5 * ns(a, 9, ph[0]) * Math.min(1, t * 3) - 0.05, (y) => one.clone().multiplyScalar(0.9 + y * 0.05));
+    mesh(geo, gmat(), g, false).receiveShadow = false;
   }
 }
 

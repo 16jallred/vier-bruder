@@ -11,5 +11,15 @@ container: Corrugated Iron - https://polyhaven.com/a/corrugated_iron
 burlap: Hessian 230 - https://polyhaven.com/a/hessian_230
 bark: Pine Bark - https://polyhaven.com/a/pine_bark
 sky dust: Kloofendal 43d Clear (Pure Sky) - https://polyhaven.com/a/kloofendal_43d_clear_puresky
-sky ruins: The Sky Is On Fire - https://polyhaven.com/a/the_sky_is_on_fire
 sky frost: Kloppenheim 02 (Pure Sky) - https://polyhaven.com/a/kloppenheim_02_puresky
+plaster: Plastered Wall 02 - https://polyhaven.com/a/plastered_wall_02
+brokenwall: Broken Wall - https://polyhaven.com/a/broken_wall
+cinder: Concrete Block Wall - https://polyhaven.com/a/concrete_block_wall
+rustmetal: Rusty Metal 02 - https://polyhaven.com/a/rusty_metal_02
+corrugated2: Corrugated Iron 02 - https://polyhaven.com/a/corrugated_iron_02
+floor: Concrete Floor Damaged 01 - https://polyhaven.com/a/concrete_floor_damaged_01 (colour reduced to 35%)
+rock: Rock Face - https://polyhaven.com/a/rock_face
+sandstone: Sandstone Cracks - https://polyhaven.com/a/sandstone_cracks
+sky ruins: Belfast Sunset (Pure Sky) - https://polyhaven.com/a/belfast_sunset_puresky
+rockg: Rock Face, greyed for Frost Base
+paint: painted steel, made locally (no source image)

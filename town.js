@@ -869,13 +869,13 @@ function twigTex() {
     x.clearRect(0, 0, w, h);
     const br = (x0, y0, a, L, wd, depth) => {
       const x1 = x0 + Math.cos(a) * L, y1 = y0 + Math.sin(a) * L;
-      const v = 78 + depth * 5; x.strokeStyle = `rgba(${v},${v - 3},${v - 7},1)`; x.lineWidth = wd; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+      const v = 112 + depth * 7; x.strokeStyle = `rgba(${v},${v - 4},${v - 9},1)`; x.lineWidth = wd; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
       if (depth > 0) for (let k = 0; k < 2 + (Math.random() < 0.5); k++) br(x1, y1, a + (Math.random() - 0.5) * 1.1, L * (0.66 + Math.random() * 0.18), Math.max(0.5, wd * 0.6), depth - 1);
     };
-    for (let k = 0; k < 3; k++) br(w / 2 + (Math.random() - 0.5) * 20, h, -Math.PI / 2 + (Math.random() - 0.5) * 0.6, 56, 2.6, 6);
+    for (let k = 0; k < 4; k++) br(w / 2 + (Math.random() - 0.5) * 40, h, -Math.PI / 2 + (Math.random() - 0.5) * 0.8, 54, 2.4, 6);
   }, { wrap: false });
 }
-const barkMat = () => texMat('bark', [0.8, 1.6], kc('#b7b1a8', 0.72));
+const barkMat = () => texMat('bark', [0.8, 1.6], new T.Color(0.74, 0.8, 0.88));
 const twigMat = () => { const m = new T.MeshStandardMaterial({ map: twigTex(), alphaTest: 0.35, side: T.DoubleSide, roughness: 0.95, color: kc('#c2b8ab', 0.95) }); m.userData.noShadow = true; return m; };
 function limb(p0, dir, L, r0, r1) {   // a tapered limb from p0 along dir; returns its end
   const p1 = p0.clone().addScaledVector(dir, L);
@@ -911,7 +911,7 @@ W.kinds.bare = (d, g, anim, col) => {
       for (let k = 0; k < 3; k++) {
         const d3 = bend(d2, 0.7, 0.1), e3 = limb(e2, d3, rr(1.2, 1.9) * s, 0.05 * s, 0.022 * s);
         for (let q = 0; q < 3; q++) twig(e3, bend(d3, 0.9, 0.2), rr(0.6, 1.1) * s, 0.01 * s);
-        if (k < 2) twigs(e3, d3, s, 1);
+        twigs(e3, d3, s, 2);
       }
     }
   }
@@ -1064,7 +1064,7 @@ W.kinds.sprawl = d => {
     const w = rr(10, 14), dd = rr(10, 13), f = frame(cx + rr(-2, 2), cz + rr(-2, 2), pick([0, 0, 90]) + rr(-3, 3));
     const tone = kc(pick(TONES), 0.6), h = rnd() < 0.6 ? 5.4 : 3.4;
     put('stucco', stuccoMat, box(w, h, dd), f.m(0, h / 2, 0), tone);
-    put('roof', roofMat, hipRoof(w + 1, dd + 1, 22), f.m(0, h + 0.05, 0), kc(ROOFS[pick(['terra', 'terra', 'rose', 'brown', 'clay'])], 0.78));
+    put('roof', roofMat, hipRoof(w + 1, dd + 1, 22), f.m(0, h - 0.02, 0), kc(ROOFS[pick(['terra', 'terra', 'rose', 'brown', 'clay'])], 0.78));
   }
   return true;
 };
