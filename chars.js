@@ -1,326 +1,338 @@
-/* VIER BRÜDER — realistic soldier builder.
-   Loads one rigged, animated human body (soldier.glb) and dresses it per character:
-   camo uniform, gloves, boots, plate carrier, beard, caps, hair and glasses.
-   Arms are posed with two-bone IK so the hands always hold the weapon. */
+/* VIER BRÜDER — realistic soldiers.
+   Every soldier is a professionally made, fully rigged human from the Microsoft Rocketbox
+   avatar library (MIT licence). Our build tools swap in each character's face, recolour the
+   uniform to the poster's dark camo, and bake in the beard, cap, glasses and scarf.
+   The body plays real motion-capture idle / walk / jog / run clips; the arms use two-bone IK
+   so the hands always hold the weapon, and the fingers are curled into a grip. */
 (() => {
 'use strict';
 const T = window.THREE;
 const V3 = T.Vector3, Q = T.Quaternion;
-const API = { ok: false, ready: null };
+const API = { ok: false, ready: null, onProgress: null, tone: 0.55 };
 window.VB_CHARS = API;
-if (!T || !T.GLTFLoader) { API.ready = Promise.resolve(false); return; }
+if (!T || !T.GLTFLoader || !T.SkeletonUtils) { API.ready = Promise.resolve(false); return; }
 
-let base = null, clips = {}, cache = {};
-const stdMat = (c, o = {}) => new T.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.85, metalness: 0 }, o));
+const DIR = 'soldiers/', GDIR = 'guns/';
+const GUNS = ['rifle', 'smg', 'sniper', 'launcher', 'pistol'];
+const gunProto = {};
+const MODELS = ['blitz', 'boom', 'hawk', 'rust'];
+const HEIGHT = 1.8;                         // game units (metres) to the top of the head
+const proto = {};                           // model id -> { scene, mats }
+let clips = {}, speeds = { walk: 1.5, jog: 2.88, run: 5.84 };
+const TL = new T.TextureLoader();
+const texCache = {}, texWait = [];
+let lowDetail = false;
 
-/* ---------- tiny 3D value noise for camo ---------- */
-function hash(x, y, z) { let h = x * 374761393 + y * 668265263 + z * 2147483647; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
-function vnoise(x, y, z) {
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
-  const s = t => t * t * (3 - 2 * t), u = s(xf), v = s(yf), w = s(zf);
-  const L = (a, b, t) => a + (b - a) * t;
-  const c = (dx, dy, dz) => hash(xi + dx, yi + dy, zi + dz);
-  return L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v), L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w);
+function tex(file, rep, dir) {
+  const k = (dir || DIR) + file + (rep ? '@' + rep.join('x') : '');
+  if (texCache[k]) return texCache[k];
+  let done; texWait.push(new Promise(r => { done = r; }));
+  const t = TL.load((dir || DIR) + file, () => done(), undefined, () => done());
+  t.flipY = false; t.anisotropy = 4;
+  if (rep) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep[0], rep[1]); }
+  return (texCache[k] = t);
 }
-function hairTex(col) {
-  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-  g.fillStyle = col; g.fillRect(0, 0, 64, 64);
-  for (let i = 0; i < 500; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.12)'; g.fillRect(Math.random() * 64, Math.random() * 64, 1, 2 + Math.random() * 4); }
-  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(3, 3); return t;
-}
-function fabricTex(col) {
-  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-  g.fillStyle = col; g.fillRect(0, 0, 64, 64);
-  for (let y = 0; y < 64; y += 2) { g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, y, 64, 1); }
-  for (let x = 0; x < 64; x += 2) { g.fillStyle = 'rgba(255,255,255,.04)'; g.fillRect(x, 0, 1, 64); }
-  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(4, 4); return t;
+function material(m, gun) {
+  const e = m.userData || {}, dir = gun ? GDIR : DIR;
+  const nm = new T.MeshStandardMaterial({ name: m.name, skinning: !gun, roughness: e.rough != null ? e.rough : 0.85, metalness: e.metal || 0 });
+  if (e.map) nm.map = tex(e.map, e.repeat, dir);
+  if (e.normalMap) { nm.normalMap = tex(e.normalMap, null, dir); nm.normalScale.set(0.9, 0.9); }
+  if (e.emissive) nm.emissive.set(e.emissive);
+  if (e.color) nm.color.set(e.color);
+  nm.color.multiplyScalar(API.tone);   // textures are true albedo; the maps' sun + sky are bright
+  if (e.alphaTest) nm.alphaTest = e.alphaTest;
+  if (e.side) nm.side = T.DoubleSide;
+  if (e.flat) nm.flatShading = true;
+  if (e.transparent) { nm.transparent = true; nm.opacity = e.opacity != null ? e.opacity : 1; nm.depthWrite = false; }
+  return nm;
 }
 
-let headGeo = null, headTex = null;
-function loadHead() {
+/* ---------- loading ---------- */
+const progress = {};
+function report() {
+  if (!API.onProgress) return;
+  const v = Object.values(progress); API.onProgress(v.reduce((a, b) => a + b, 0) / (MODELS.length + 1));
+}
+function loadModel(id) {
   return new Promise(res => {
-    new T.GLTFLoader().load('head.json', g => {
-      let mesh = null; g.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
-      if (!mesh) return res();
-      // keep the head and neck, drop the shoulders of the scan
-      const src = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
-      const pos = src.attributes.position, keep = [];
-      for (let i = 0; i < pos.count; i += 3) if (pos.getY(i) > -1.7 && pos.getY(i + 1) > -1.7 && pos.getY(i + 2) > -1.7) keep.push(i, i + 1, i + 2);
-      const out = new T.BufferGeometry();
-      ['position', 'normal', 'uv'].forEach(n => { const a = src.attributes[n]; if (!a) return; const arr = new Float32Array(keep.length * a.itemSize); keep.forEach((k, j) => { for (let c = 0; c < a.itemSize; c++) arr[j * a.itemSize + c] = a.array[k * a.itemSize + c]; }); out.setAttribute(n, new T.BufferAttribute(arr, a.itemSize)); });
-      headGeo = out;
-      const tl = new T.TextureLoader();
-      headTex = { map: tl.load('head-color.jpg'), normal: tl.load('head-normal.jpg') };
-      headTex.map.flipY = false; headTex.normal.flipY = false;
-      res();
-    }, null, () => res());
+    new T.GLTFLoader().load(DIR + id + '.json', g => {
+      const mats = {};
+      g.scene.traverse(o => {
+        if (!o.isMesh) return;
+        const src = o.material; if (!mats[src.name]) mats[src.name] = material(src);
+        o.material = mats[src.name];
+      });
+      proto[id] = { scene: g.scene, mats };
+      progress[id] = 0.9; report(); res(true);
+    }, ev => { if (ev.total) { progress[id] = 0.9 * ev.loaded / ev.total; report(); } }, () => res(false));
   });
 }
-API.ready = new Promise(res => {
-  const loader = new T.GLTFLoader();
-  loader.load('soldier.json', g => {
-    base = g.scene;
-    g.animations.forEach(a => { clips[a.name.toLowerCase()] = a; });
-    // drop root motion from the hips so the body stays where the game puts it
-    Object.values(clips).forEach(c => c.tracks = c.tracks.filter(t => !/Hips\.position$/.test(t.name) || (t.values = t.values.map((v, i) => i % 3 === 1 ? v : (i % 3 === 0 ? t.values[0] : t.values[2])), true)));
-    loadHead().then(() => { API.ok = true; res(true); });
-  }, ev => { if (API.onProgress && ev.total) API.onProgress(ev.loaded / ev.total); }, () => res(false));
-});
+function loadGun(id) {
+  return new Promise(res => new T.GLTFLoader().load(GDIR + id + '.json', g => {
+    const mats = {};
+    g.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const src = o.material; o.material = mats[src.name] || (mats[src.name] = material(src, true));
+      o.castShadow = true;
+    });
+    const node = g.scene.getObjectByName(id) || g.scene.children[0];
+    gunProto[id] = { scene: g.scene, ex: (node && node.userData) || {}, box: new T.Box3().setFromObject(g.scene) };
+    res(true);
+  }, undefined, () => res(false)));
+}
+API.ready = Promise.all([
+  ...GUNS.map(loadGun),
+  fetch(DIR + 'anims.json').then(r => r.json()).then(j => {
+    j.clips.forEach(c => { clips[c.name] = T.AnimationClip.parse(c); });
+    if (j.speeds) speeds = j.speeds;
+  }).catch(() => {}),
+  ...MODELS.map(loadModel),
+]).then(r => Promise.all(texWait).then(() => {
+  MODELS.forEach(id => { progress[id] = 1; }); report();
+  API.ok = MODELS.some(id => proto[id]) && !!clips.idle;
+  return API.ok;
+}));
+/* realistic weapon models; returns null so the engine can fall back to its simple guns */
+API.gun = model => {
+  const id = model === 'twin' ? 'pistol' : model, P = gunProto[id];
+  if (!P || !P.ex.grips) return null;
+  const V = a => new V3(a[0], a[1], a[2]), ex = P.ex, g = new T.Group();
+  const add = x => { const c = P.scene.clone(true); c.position.x = x; g.add(c); };
+  if (model === 'twin') {
+    add(-0.17); add(0.17);
+    g.userData = {
+      model, grips: { r: V(ex.grips.r).add(new V3(0.17, 0, 0)), l: V(ex.grips.r).add(new V3(-0.17, 0, 0)) },
+      poses: { r: 'grip', l: 'gripL' }, hand: { r: ex.hand.r, l: ex.hand.r },
+      muzzles: [V(ex.muzzles[0]).add(new V3(-0.17, 0, 0)), V(ex.muzzles[0]).add(new V3(0.17, 0, 0))], hold: new V3(-0.12, 0, 0),
+    };
+  } else {
+    add(0);
+    g.userData = { model, grips: { r: V(ex.grips.r), l: V(ex.grips.l) }, poses: ex.poses || {}, hand: ex.hand || {}, muzzles: (ex.muzzles || [[0, 0, -0.5]]).map(V),
+      sight: ex.sight ? V(ex.sight) : null, ads: ex.ads ? V(ex.ads) : null, eye: ex.eye || 0.2, len: P.box.max.z - P.box.min.z, butt: P.box.max.z };
+    if (ex.hold) g.userData.hold = V(ex.hold);
+    else if (model !== 'pistol') g.userData.hold = new V3(0, 0, 0.35 - P.box.max.z);   // stock butt in the shoulder pocket
+  }
+  return g;
+};
+API.setLowDetail = v => {
+  lowDetail = !!v;
+  Object.values(proto).forEach(p => Object.values(p.mats).forEach(m => { if (/beard(\d+)/.test(m.name)) m.visible = !lowDetail || +m.name.match(/beard(\d+)/)[1] <= 2; }));
+};
 
-/* colour every vertex by the bone it follows: skin, gloves, boots or camo */
-function paint(mesh, look, joints) {
-  const geo = mesh.geometry.clone(), pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
-  const bones = mesh.skeleton.bones, n = pos.count, col = new Float32Array(n * 3);
-  const C = h => new T.Color(h);
-  const camo = look.camo.map(C), skin = C(look.skin), glove = C('#1c1c1c'), boot = C('#2b241c'), tattoo = C('#3a4a55');
-  const pants = look.camo.map(c => C(c).multiplyScalar(0.92));
-  const v = new V3();
-  const info = { head: new T.Box3(), torso: new T.Box3(), hips: new T.Box3(), pts: [] };
-  for (let i = 0; i < n; i++) {
-    let best = 0, bw = -1;
-    for (let k = 0; k < 4; k++) { const w = sw.array[i * 4 + k]; if (w > bw) { bw = w; best = si.array[i * 4 + k]; } }
-    const name = bones[best].name;
-    v.fromBufferAttribute(pos, i); mesh.boneTransform(i, v); v.applyMatrix4(mesh.matrixWorld);
-    let c;
-    const nz = vnoise(v.x * 9, v.y * 9, v.z * 9) * 0.65 + vnoise(v.x * 23, v.y * 23, v.z * 23) * 0.35;
-    const cam = arr => nz < 0.42 ? arr[0] : nz < 0.58 ? arr[1] : arr[2];
-    if (/Head|Neck|Eye/.test(name)) { c = skin; if (/Head/.test(name)) { info.head.expandByPoint(v); info.pts.push(v.clone()); } }
-    else if (/Hand/.test(name)) c = glove;
-    else if (/Foot|Toe/.test(name)) c = boot;
-    else if (/ForeArm/.test(name) && look.rolled) c = (look.tattoo && /Right/.test(name) && nz > 0.62) ? tattoo : skin;
-    else if (/Leg/.test(name)) c = cam(pants);
-    else c = cam(camo);
-    if (/Spine/.test(name)) info.torso.expandByPoint(v);
-    if (/Hips/.test(name)) info.hips.expandByPoint(v);
-    if (joints) c = c.clone().multiplyScalar(0.8);
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new T.BufferAttribute(col, 3));
-  if (headGeo && !joints) {
-    // hide the mannequin's own head: fold its vertices into a point inside the neck
-    let anchor = -1; const hidden = [];
-    for (let i = 0; i < n; i++) {
-      let best = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.array[i * 4 + k]; if (w > bw) { bw = w; best = si.array[i * 4 + k]; } }
-      const nm = bones[best].name; if (/Head|Eye/.test(nm)) hidden.push(i); else if (/Neck/.test(nm) && anchor < 0) anchor = i;
+/* ---------- helpers ---------- */
+const _q = new Q(), _q2 = new Q(), _v = new V3(), _v2 = new V3(), _m = new T.Matrix4();
+function rotateWorld(bone, axis, angle) {            // rotate a bone about a world-space axis
+  if (!bone || !angle) return;
+  bone.updateMatrixWorld(true);
+  const pw = bone.parent.getWorldQuaternion(new Q());
+  const bw = bone.getWorldQuaternion(new Q());
+  _q.setFromAxisAngle(axis, angle);
+  bone.quaternion.copy(pw.invert().multiply(_q.multiply(bw)));
+  bone.updateMatrixWorld(true);
+}
+function setWorldQuat(bone, qw) {
+  const pw = bone.parent.getWorldQuaternion(new Q());
+  bone.quaternion.copy(pw.invert().multiply(qw));
+  bone.updateMatrixWorld(true);
+}
+function aimBone(bone, childW, targetW) {           // turn a bone so that childW moves onto the line to targetW
+  const bw = bone.getWorldPosition(new V3());
+  const cur = childW.clone().sub(bw).normalize(), want = targetW.clone().sub(bw).normalize();
+  if (cur.lengthSq() < 1e-8 || want.lengthSq() < 1e-8) return;
+  const dq = new Q().setFromUnitVectors(cur, want);
+  setWorldQuat(bone, dq.multiply(bone.getWorldQuaternion(new Q())));
+}
+function ik(up, lo, hand, target, pole) {           // analytic two-bone IK
+  if (!up || !lo || !hand) return;
+  const A = up.getWorldPosition(new V3()), B = lo.getWorldPosition(new V3()), C = hand.getWorldPosition(new V3());
+  const l1 = A.distanceTo(B), l2 = B.distanceTo(C);
+  let d = A.distanceTo(target); d = Math.min(Math.max(d, Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3);
+  const dir = target.clone().sub(A).normalize();
+  const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  const pd = pole.clone().sub(A); pd.addScaledVector(dir, -pd.dot(dir)); if (pd.lengthSq() < 1e-8) pd.set(0, -1, 0); pd.normalize();
+  const E = A.clone().addScaledVector(dir, a).addScaledVector(pd, h);
+  aimBone(up, B, E);
+  aimBone(lo, hand.getWorldPosition(new V3()), A.clone().addScaledVector(dir, d));
+}
+function frameQuat(f, n) {                           // rotation whose X axis is f and Y axis is n (orthonormalised)
+  const x = f.clone().normalize(), y = n.clone().addScaledVector(x, -n.dot(x)).normalize(), z = new V3().crossVectors(x, y);
+  return new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
+}
+
+/* hand poses in gun space: [finger direction, palm normal] */
+const POSE = {
+  grip: [new V3(0, -0.22, -0.975), new V3(-1, 0, 0)],          // right hand on a pistol grip
+  gripL: [new V3(0, -0.22, -0.975), new V3(1, 0, 0)],          // left hand on a pistol grip
+  under: [new V3(0.55, 0.12, -0.83), new V3(0.42, 0.9, 0.1)],  // support hand under a handguard
+  vert: [new V3(0, -0.25, -0.97), new V3(1, 0, 0)],            // support hand on a vertical grip
+  cup: [new V3(0.25, -0.5, -0.83), new V3(0.95, 0.15, 0.25)],  // support hand wrapped round the pistol hand
+};
+
+/* shared rig helpers */
+function cloneModel(chId, CH) {
+  const id = (CH && CH.model) || chId;
+  const P = proto[id] || proto[MODELS.find(m => proto[m])];
+  const model = T.SkeletonUtils.clone(P.scene);
+  const bones = {};
+  model.traverse(o => { if (o.isBone) bones[o.name.replace(/^Bip01_?/, '') || 'Root'] = o; });
+  model.updateMatrixWorld(true);
+  const headTop = bones.Head ? bones.Head.getWorldPosition(new V3()).y + 0.22 : 1.84;
+  model.scale.setScalar(HEIGHT / headTop);
+  const root = new T.Group(); root.rotation.order = 'YXZ';
+  model.rotation.y = Math.PI; root.add(model); root.updateMatrixWorld(true);
+  return { model, bones, root };
+}
+/* finger grip + hand frames, computed once from the bind pose */
+function rigHands(bones) {
+  const hands = {};
+  ['R', 'L'].forEach(s => {
+    const hand = bones[s + '_Hand']; if (!hand) return;
+    const hw = hand.getWorldPosition(new V3());
+    const mid = bones[s + '_Finger2'], idx = bones[s + '_Finger1'], pky = bones[s + '_Finger4'];
+    if (!mid || !idx || !pky) return;
+    const fW = mid.getWorldPosition(new V3()).sub(hw).normalize();
+    const sW = idx.getWorldPosition(new V3()).sub(pky.getWorldPosition(new V3())).normalize();
+    // palm normal (the rest pose's natural finger curl bends this way)
+    const nW = (s === 'R' ? new V3().crossVectors(sW, fW) : new V3().crossVectors(fW, sW)).normalize();
+    const hqi = hand.getWorldQuaternion(new Q()).invert();
+    const h = hands[s] = { hand, len: mid.getWorldPosition(new V3()).distanceTo(hw) };
+    h.localFrameInv = frameQuat(fW.clone().applyQuaternion(hqi), nW.clone().applyQuaternion(hqi)).invert();
+    const curl = (bone, deg) => {
+      if (!bone) return;
+      bone.updateMatrixWorld(true);
+      const ax = new V3().crossVectors(fW, nW).normalize().applyQuaternion(bone.getWorldQuaternion(new Q()).invert());
+      bone.quaternion.multiply(new Q().setFromAxisAngle(ax, deg * Math.PI / 180));
+      bone.updateMatrixWorld(true);
+    };
+    for (let f = 1; f <= 4; f++) {
+      const trig = s === 'R' && f === 1;
+      curl(bones[s + '_Finger' + f], trig ? 25 : 55 + f * 4);
+      curl(bones[s + '_Finger' + f + '1'], trig ? 35 : 70);
+      curl(bones[s + '_Finger' + f + '2'], trig ? 25 : 45);
     }
-    const p = geo.attributes.position, ax = p.getX(Math.max(anchor, 0)), ay = p.getY(Math.max(anchor, 0)), az = p.getZ(Math.max(anchor, 0));
-    hidden.forEach(i => p.setXYZ(i, ax, ay, az)); p.needsUpdate = true;
-  } else if (headGeo && joints) {
-    const p = geo.attributes.position; let anchor = -1; const hidden = [];
-    for (let i = 0; i < n; i++) { let best = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.array[i * 4 + k]; if (w > bw) { bw = w; best = si.array[i * 4 + k]; } } const nm = bones[best].name; if (/Head|Eye/.test(nm)) hidden.push(i); else if (anchor < 0 && /Neck/.test(nm)) anchor = i; }
-    const a = Math.max(anchor, 0); hidden.forEach(i => p.setXYZ(i, p.getX(a), p.getY(a), p.getZ(a)));
-  }
-  return { geo, info };
+    curl(bones[s + '_Finger01'], 15); curl(bones[s + '_Finger02'], 25);
+  });
+  return hands;
+}
+/* put both hands on the weapon: wrist placed back from the grip along the hand, palm facing the grip */
+function armsTo(bones, hands, g, right, down, ctx) {
+  const u = g.userData, gr = u.grips || {}, ps = u.poses || {}, hd = u.hand || {};
+  const gq = g.getWorldQuaternion(new Q());
+  const sR = bones.R_UpperArm.getWorldPosition(new V3()), sL = bones.L_UpperArm.getWorldPosition(new V3());
+  const pr = (ctx && ctx.poleR) || [0.45, 0.5], pl = (ctx && ctx.poleL) || [0.3, 0.6];
+  const lg = (ctx && ctx.leftGrip) || gr.l;
+  if (gr.r) armTo(bones, hands, 'R', g.localToWorld(gr.r.clone()), POSE[ps.r] || POSE.grip, hd.r, gq, sR.addScaledVector(right, pr[0]).addScaledVector(down, pr[1]));
+  if (lg) armTo(bones, hands, 'L', g.localToWorld(lg.clone()), POSE[(ctx && ctx.leftPose) || ps.l] || POSE.under, hd.l, gq, sL.addScaledVector(right, -pl[0]).addScaledVector(down, pl[1]));
+}
+function armTo(bones, hands, s, gripW, pose, off, gq, pole) {
+  const h = hands[s]; if (!h) return;
+  const fW = pose[0].clone().applyQuaternion(gq).normalize();
+  const nW = pose[1].clone().applyQuaternion(gq); nW.addScaledVector(fW, -nW.dot(fW)).normalize();
+  const tgt = gripW.addScaledVector(fW, -(off ? off[0] : 0.6 * h.len)).addScaledVector(nW, -(off ? off[1] : 0.03));
+  ik(bones[s + '_UpperArm'], bones[s + '_Forearm'], h.hand, tgt, pole);
+  setWorldQuat(h.hand, frameQuat(fW, nW).multiply(h.localFrameInv));
 }
 
 function make(chId, CH) {
-  const look = CH.look;
-  const model = T.SkeletonUtils.clone(base);
-  // normalise to 1.8 m tall
-  model.updateMatrixWorld(true);
-  let top = null; model.traverse(o => { if (o.isBone && /HeadTop_End$/.test(o.name)) top = o; });
-  const h = top ? top.getWorldPosition(new V3()).y : 1.8;
-  model.scale.multiplyScalar(1.8 / (h || 1.8)); model.updateMatrixWorld(true);
+  const { model, bones, root } = cloneModel(chId, CH);
+  model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  const hands = rigHands(bones);
 
-  const bones = {}; model.traverse(o => { if (o.isBone) bones[o.name.replace(/^mixamorig:?_?/, '')] = o; });
-  const fab = fabricTex('#ffffff');
-  const bodyMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, skinning: true, map: fab });
-  let info = null;
-  const key = chId;
-  model.traverse(o => {
-    if (!o.isSkinnedMesh) return;
-    const joints = /Joint/i.test(o.name) || /Joint/i.test(o.material && o.material.name);
-    const ck = key + (joints ? 'j' : 's');
-    if (!cache[ck]) cache[ck] = paint(o, look, joints);
-    o.geometry = cache[ck].geo; if (!joints) info = cache[ck].info;
-    o.material = bodyMat; o.castShadow = true; o.frustumCulled = false;
-  });
-  const head = info.head, torso = info.torso;
-  const hc = head.getCenter(new V3()), hs = head.getSize(new V3());
-  const eyeL = bones.LeftEye ? bones.LeftEye.getWorldPosition(new V3()) : new V3(hc.x + 0.03, hc.y + 0.02, head.max.z);
-  const eyeR = bones.RightEye ? bones.RightEye.getWorldPosition(new V3()) : new V3(hc.x - 0.03, hc.y + 0.02, head.max.z);
-  const eyeY = (eyeL.y + eyeR.y) / 2;
-  const zAt = (y0, y1, xr) => { let z = -1; for (const p of info.pts) if (p.y > y0 && p.y < y1 && Math.abs(p.x - hc.x) < xr && p.z > z) z = p.z; return z > -1 ? z : head.max.z; };
-  const faceZ = zAt(eyeY - 0.02, eyeY + 0.02, 0.05);
-  const add = (geo, mat, x, y, z, bone, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => {
-    const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, rz); m.castShadow = true;
-    model.add(m); m.updateMatrixWorld(true); (bones[bone] || model).attach(m); return m;
-  };
-  const skinM = stdMat(look.skin, { roughness: 0.7 });
-  const dark = stdMat('#111111', { roughness: 0.5 });
-  const sph = (wS = 0, wL = Math.PI * 2, tS = 0, tL = Math.PI) => new T.SphereGeometry(1, 22, 16, wS, wL, tS, tL);
-  const hw = hs.x / 2, hd = hs.z / 2, topY = head.max.y;
-  if (headGeo) buildScanHead(); else {
-  // face: nose, brows, eyes
-  add(new T.SphereGeometry(1, 10, 8), skinM, hc.x, eyeY - 0.032, faceZ + 0.004, 'Head', 0.014, 0.024, 0.02);
-  const browCol = look.hair || look.beard || '#2a211b';
-  [eyeL, eyeR].forEach(e => {
-    add(new T.BoxGeometry(0.036, 0.009, 0.01), stdMat(browCol), e.x, eyeY + 0.024, faceZ - 0.002, 'Head', 1, 1, 1, 0, 0, e.x > 0 ? -0.12 : 0.12);
-    if (look.glasses !== 'sun') { add(new T.SphereGeometry(0.0105, 10, 8), stdMat('#f2efe8', { roughness: 0.3 }), e.x, eyeY, faceZ - 0.009, 'Head'); add(new T.SphereGeometry(0.0055, 8, 6), stdMat('#3b2a1e', { roughness: 0.2 }), e.x, eyeY, faceZ - 0.0, 'Head'); }
-  });
-  // beard (lower half ellipsoid around the jaw) and moustache
-  if (look.beard) {
-    const bm = new T.MeshStandardMaterial({ color: look.beard, roughness: 1, map: hairTex(look.beard) }), s = look.beardSize || 1;
-    add(sph(0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), bm, hc.x, eyeY - 0.035, hc.z + 0.012, 'Head', hw * 1.04, 0.06 + 0.04 * s, (faceZ - hc.z) * 1.08);
-    add(new T.BoxGeometry(0.06, 0.016, 0.02), bm, hc.x, eyeY - 0.056, faceZ + 0.008, 'Head');
-  }
-  // hair (top half ellipsoid, tilted back so the forehead shows)
-  if (look.hair) {
-    const hm = new T.MeshStandardMaterial({ color: look.hair, roughness: 0.95, map: hairTex(look.hair) });
-    add(sph(0, Math.PI * 2, 0, Math.PI * 0.5), hm, hc.x, eyeY + 0.01, hc.z - 0.01, 'Head', hw * 1.07, (topY - eyeY) * 1.02, hd * 1.06, -0.32);
-  }
-  // cap
-  if (look.cap) {
-    const cm = new T.MeshStandardMaterial({ color: look.cap, roughness: 0.9, map: fabricTex(look.cap) });
-    const dir = look.capBack ? -1 : 1;
-    add(sph(0, Math.PI * 2, 0, Math.PI * 0.5), cm, hc.x, eyeY + 0.028, hc.z, 'Head', hw * 1.12, (topY - eyeY) * 0.95, hd * 1.1, -0.12 * dir);
-    add(new T.CylinderGeometry(1, 1, 0.01, 20, 1, false, -Math.PI / 2, Math.PI), cm, hc.x, eyeY + 0.03, hc.z, 'Head', hw * 1.12, 1, hd * 1.75, 0.1 * dir, dir > 0 ? 0 : Math.PI, 0);
-    add(new T.BoxGeometry(0.045, 0.03, 0.005), stdMat('#c9b48a'), hc.x, eyeY + 0.07, hc.z + dir * (hd * 1.1 - 0.002), 'Head', 1, 1, 1, -0.3 * dir, dir > 0 ? 0 : Math.PI);
-  }
-  // glasses
-  if (look.glasses === 'sun') {
-    add(new T.CylinderGeometry(1, 1, 0.03, 24, 1, true, -0.95, 1.9), stdMat('#0b0b0b', { metalness: 0.9, roughness: 0.12, side: T.DoubleSide }), hc.x, eyeY + 0.002, hc.z, 'Head', hw * 1.1, 1, faceZ + 0.012 - hc.z);
-  } else if (look.glasses === 'clear') {
-    const fm = stdMat('#0c0c0c', { roughness: 0.4 });
-    [eyeL, eyeR].forEach(e => add(new T.TorusGeometry(0.019, 0.0035, 4, 4), fm, e.x, eyeY, faceZ + 0.01, 'Head', 1.25, 0.8, 1, 0, 0, Math.PI / 4));
-    add(new T.BoxGeometry(0.016, 0.004, 0.004), fm, hc.x, eyeY + 0.006, faceZ + 0.01, 'Head');
-    [-1, 1].forEach(sx => add(new T.BoxGeometry(0.004, 0.004, faceZ - hc.z + 0.01), fm, hc.x + sx * hw * 1.0, eyeY + 0.004, (faceZ + hc.z) / 2, 'Head'));
-  }
-  // comms earpiece
-  add(new T.CylinderGeometry(0.022, 0.022, 0.018, 12), dark, hc.x - hw - 0.006, eyeY - 0.015, hc.z - 0.01, 'Head', 1, 1, 1, 0, 0, Math.PI / 2);
-  // shemagh / bandana around the neck
-  const nk = bones.Neck ? bones.Neck.getWorldPosition(new V3()) : new V3(0, head.min.y, 0);
-  add(new T.TorusGeometry(0.07, 0.032, 8, 18), new T.MeshStandardMaterial({ color: look.bandana, roughness: 1, map: fabricTex(look.bandana) }), nk.x, nk.y + 0.025, nk.z + 0.01, 'Neck', 1, 1.15, 1.4, Math.PI / 2);
-  }
-  function buildScanHead() {
-    // scanned head (units of the scan, ~0.055 m each); accessories are authored in the same units
-    const S = 0.056, hg = new T.Group(); hg.scale.setScalar(S);
-    const tint = new T.Color(look.skin).lerp(new T.Color('#ffffff'), 0.55);
-    const hm = new T.MeshStandardMaterial({ map: headTex.map, normalMap: headTex.normal, color: tint, roughness: 0.62, metalness: 0 });
-    const face = new T.Mesh(headGeo, hm); face.castShadow = true; hg.add(face);
-    const A = (geo, m, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => { const me = new T.Mesh(geo, m); me.position.set(x, y, z); me.scale.set(sx, sy, sz); me.rotation.set(rx, ry, rz); me.castShadow = true; hg.add(me); return me; };
-    const U = { eyeY: 1.45, eyeX: 0.68, eyeZ: 1.86, nose: 2.6, top: 3.97 };
-    // open eyes over the scan's closed lids
-    if (look.glasses !== 'sun') [-1, 1].forEach(sx => {
-      A(new T.SphereGeometry(0.2, 12, 8), stdMat('#e2dcd0', { roughness: 0.25 }), sx * U.eyeX, U.eyeY, U.eyeZ - 0.04, 1.05, 0.48, 0.5);
-      A(new T.SphereGeometry(0.085, 10, 8), stdMat('#2e2219', { roughness: 0.15 }), sx * U.eyeX, U.eyeY, U.eyeZ + 0.05, 1, 1, 0.4);
-    });
-    const hairM = c => new T.MeshStandardMaterial({ color: c, roughness: 1, map: hairTex(c) });
-    // eyebrows
-    const browCol = look.hair || look.beard || '#2a211b';
-    [-1, 1].forEach(sx => A(new T.BoxGeometry(0.62, 0.11, 0.14), hairM(browCol), sx * 0.7, 1.85, 2.02, 1, 1, 1, 0, sx * 0.25, sx * -0.1));
-    if (look.beard) {
-      const bm = hairM(look.beard), bs = look.beardSize || 1;
-      A(sph(0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), bm, 0, 0.3, 0.5, 1.74, 1.45 + 0.45 * bs, 1.62);
-      
-      A(new T.CylinderGeometry(1, 1, 0.85, 18, 1, true, -1.2, 2.4), bm, 0, 0.72, 0.45, 1.76, 1, 1.55);
-    }
-    if (look.hair) A(sph(0, Math.PI * 2, 0, Math.PI * 0.5), hairM(look.hair), 0, 1.9, 0.12, 1.98, 2.2, 2.42, -0.05);
-    if (look.cap) {
-      const cm = new T.MeshStandardMaterial({ color: look.cap, roughness: 0.9, map: fabricTex(look.cap) });
-      const dir = look.capBack ? -1 : 1;
-      A(sph(0, Math.PI * 2, 0, Math.PI * 0.5), cm, 0, 2.1, 0.1, 2.02, 2.08, 2.42, -0.03 * dir);
-      A(new T.CylinderGeometry(1, 1, 0.12, 22, 1, false, -Math.PI / 2, Math.PI), cm, 0, 2.18, 0.05, 1.9, 1, 3.3, 0.08 * dir, dir > 0 ? 0 : Math.PI, 0);
-      A(new T.BoxGeometry(0.75, 0.55, 0.08), stdMat('#c9b48a'), 0, 3.05, 0.05 + dir * 2.12, 1, 1, 1, -0.45 * dir, dir > 0 ? 0 : Math.PI);
-    }
-    if (look.glasses === 'sun') A(new T.CylinderGeometry(1, 1, 0.55, 28, 1, true, -1.0, 2.0), stdMat('#080808', { metalness: 0.9, roughness: 0.1, side: T.DoubleSide }), 0, U.eyeY + 0.05, 0.35, 1.72, 1, 1.85);
-    else if (look.glasses === 'clear') {
-      const fm = stdMat('#0c0c0c', { roughness: 0.35 });
-      [-1, 1].forEach(sx => A(new T.TorusGeometry(0.36, 0.06, 4, 4), fm, sx * U.eyeX, U.eyeY, 2.15, 1.3, 0.85, 1, 0, 0, Math.PI / 4));
-      A(new T.BoxGeometry(0.3, 0.07, 0.07), fm, 0, U.eyeY + 0.1, 2.25);
-      [-1, 1].forEach(sx => A(new T.BoxGeometry(0.07, 0.07, 2.2), fm, sx * 1.62, U.eyeY + 0.08, 1.0));
-    }
-    A(new T.CylinderGeometry(0.42, 0.42, 0.35, 14), dark, -1.95, 1.0, 0.2, 1, 1, 1, 0, 0, Math.PI / 2);
-    // place: eyes on the mannequin's eye line, face slightly ahead of the old face
-    hg.position.set(hc.x, eyeY - U.eyeY * S + 0.005, faceZ - U.nose * S + 0.03);
-    model.add(hg); hg.updateMatrixWorld(true); (bones.Head || model).attach(hg);
-    const nk = bones.Neck ? bones.Neck.getWorldPosition(new V3()) : new V3(0, head.min.y, 0);
-    add(new T.TorusGeometry(0.075, 0.034, 8, 18), new T.MeshStandardMaterial({ color: look.bandana, roughness: 1, map: fabricTex(look.bandana) }), nk.x, nk.y + 0.0, nk.z + 0.015, 'Neck', 1, 1.15, 1.5, Math.PI / 2);
-  }
-  // plate carrier
-  const tc = torso.getCenter(new V3()), ts = torso.getSize(new V3());
-  const vestM = new T.MeshStandardMaterial({ color: look.vest, roughness: 0.95, map: fabricTex(look.vest) });
-  const pouchM = new T.MeshStandardMaterial({ color: new T.Color(look.vest).multiplyScalar(1.25), roughness: 0.95, map: fabricTex('#ffffff') });
-  const vy = tc.y - ts.y * 0.02, vh = ts.y * 0.95;
-  add(new T.BoxGeometry(ts.x * 1.05, vh, 0.06), vestM, tc.x, vy, torso.max.z - 0.002, 'Spine2');
-  add(new T.BoxGeometry(ts.x * 1.05, vh, 0.06), vestM, tc.x, vy, torso.min.z + 0.002, 'Spine2');
-  add(new T.BoxGeometry(ts.x * 1.12, vh * 0.75, ts.z * 0.9), vestM, tc.x, vy - vh * 0.05, tc.z, 'Spine2');
-  add(new T.BoxGeometry(ts.x * 1.15, vh * 0.4, ts.z + 0.07), vestM, tc.x, vy - vh * 0.38, tc.z, 'Spine1');
-  [-1, 0, 1].forEach(i => add(new T.BoxGeometry(ts.x * 0.24, vh * 0.34, 0.045), pouchM, tc.x + i * ts.x * 0.27, vy - vh * 0.2, torso.max.z + 0.045, 'Spine2'));
-  add(new T.BoxGeometry(ts.x * 0.16, vh * 0.3, 0.05), pouchM, tc.x - ts.x * 0.28, vy + vh * 0.28, torso.max.z + 0.045, 'Spine2');
-  add(new T.BoxGeometry(0.02, 0.12, 0.02), dark, tc.x - ts.x * 0.28, vy + vh * 0.5, torso.max.z + 0.05, 'Spine2');
-  [-1, 1].forEach(sx => add(new T.BoxGeometry(0.06, 0.03, ts.z * 1.1), vestM, tc.x + sx * ts.x * 0.25, vy + vh * 0.55, tc.z, 'Spine2'));
-  // belt, holster, knee pads
-  const hipC = info.hips.getCenter(new V3()), hipS = info.hips.getSize(new V3());
-  add(new T.BoxGeometry(hipS.x * 0.8, 0.05, hipS.z * 0.85), stdMat('#1d1c19'), hipC.x, hipC.y + hipS.y * 0.38, hipC.z, 'Hips');
-  ['LeftUpLeg', 'RightUpLeg'].forEach((b, i) => { if (!bones[b]) return; const p = bones[b].getWorldPosition(new V3()); const sx = i ? -1 : 1;
-    add(new T.BoxGeometry(0.05, 0.14, 0.12), new T.MeshStandardMaterial({ color: look.camo[1], roughness: 1, map: fabricTex(look.camo[1]) }), p.x + sx * 0.09, p.y - 0.2, p.z + 0.0, b); });
-  add(new T.BoxGeometry(0.06, 0.18, 0.1), stdMat('#1a1a1a'), hipC.x - hipS.x * 0.55, hipC.y - 0.06, hipC.z, 'RightUpLeg');
-  ['LeftLeg', 'RightLeg'].forEach(b => { if (!bones[b]) return; const p = bones[b].getWorldPosition(new V3()); add(new T.BoxGeometry(0.1, 0.11, 0.05), stdMat('#1e1d1a'), p.x, p.y, p.z + 0.07, b); });
-
-  // bulk up the chest and shoulders a little, keeping arms and head their normal size
-  const bulk = (b, x, z) => { if (bones[b]) bones[b].scale.set(x, 1, z); };
-  bulk('Spine1', 1.14, 1.18); bulk('Spine2', 1.06, 1.06);
-  const inv = 1 / (1.14 * 1.06), invz = 1 / (1.18 * 1.06);
-  ['Neck', 'LeftShoulder', 'RightShoulder'].forEach(b => { if (bones[b]) bones[b].scale.set(inv, 1, invz); });
-  // wrap so the soldier faces -Z like the rest of the game
-  const root = new T.Group(); root.rotation.order = 'YXZ';
-  model.rotation.y = Math.PI; root.add(model);
-  const shoulderY = bones.RightArm ? bones.RightArm.getWorldPosition(new V3()).y : 1.42;
+  const shoulderY = bones.R_UpperArm ? bones.R_UpperArm.getWorldPosition(new V3()).y : 1.42;
   const aim = new T.Group(); aim.position.set(0, shoulderY - 0.02, 0); root.add(aim);
   const holder = new T.Group(); holder.position.set(0.12, -0.08, -0.3); aim.add(holder);
-  const headProxy = new T.Group(); // menu writes head.rotation.y here
-  const mixer = new T.AnimationMixer(model);
-  const act = {}; ['idle', 'walk', 'run'].forEach(k => { if (clips[k]) { act[k] = mixer.clipAction(clips[k]); act[k].play(); act[k].setEffectiveWeight(k === 'idle' ? 1 : 0); } });
-  mixer.update(Math.random() * 2);
-  const w = { idle: 1, walk: 0, run: 0 };
-  const tmp = { a: new V3(), b: new V3(), c: new V3(), t: new V3(), p: new V3(), q: new Q(), q2: new Q(), q3: new Q() };
+  const headProxy = new T.Group(); // the menu writes head.rotation.y here
 
-  function aimBone(bone, childW, targetW) {
-    const bw = bone.getWorldPosition(new V3());
-    const cur = childW.clone().sub(bw).normalize(), want = targetW.clone().sub(bw).normalize();
-    if (cur.lengthSq() < 1e-6 || want.lengthSq() < 1e-6) return;
-    const dq = new Q().setFromUnitVectors(cur, want);
-    const bq = bone.getWorldQuaternion(new Q()), pq = bone.parent.getWorldQuaternion(new Q()).invert();
-    bone.quaternion.copy(pq.multiply(dq.multiply(bq)));
-    bone.updateMatrixWorld(true);
-  }
-  function ik(up, lo, hand, target, pole) {
-    if (!up || !lo || !hand) return;
-    const A = up.getWorldPosition(new V3()), B = lo.getWorldPosition(new V3()), Cc = hand.getWorldPosition(new V3());
-    const l1 = A.distanceTo(B), l2 = B.distanceTo(Cc);
-    let d = A.distanceTo(target); d = Math.min(Math.max(d, Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3);
-    const dir = target.clone().sub(A).normalize();
-    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), hgt = Math.sqrt(Math.max(0, l1 * l1 - a * a));
-    const pd = pole.clone().sub(A); pd.addScaledVector(dir, -pd.dot(dir)); if (pd.lengthSq() < 1e-8) pd.set(0, -1, 0); pd.normalize();
-    const E = A.clone().addScaledVector(dir, a).addScaledVector(pd, hgt);
-    aimBone(up, B, E);
-    aimBone(lo, hand.getWorldPosition(new V3()), A.clone().addScaledVector(dir, d));
-  }
+  const mixer = new T.AnimationMixer(model);
+  const act = {}, w = { idle: 1, walk: 0, jog: 0, run: 0 };
+  Object.keys(w).forEach(k => { if (!clips[k]) return; const a = mixer.clipAction(clips[k]); a.play(); a.setEffectiveWeight(w[k]); if (k !== 'idle') a.timeScale = 0; act[k] = a; });
+  let phase = Math.random();
+  mixer.update(Math.random() * 2);
+
+  const up = new V3(0, 1, 0), down = new V3(0, -1, 0);
   const soldier = {
-    dbg: { head: head.clone(), torso: torso.clone(), hips: info.hips.clone(), eyeL, eyeR, neck: bones.Neck && bones.Neck.getWorldPosition(new V3()), sh: bones.RightArm.getWorldPosition(new V3()) },
+    dbg: { bones },
     root, aim, holder, head: headProxy, legs: [new T.Group(), new T.Group()], gun: null, gunId: null, real: true,
     animate(dt, speed, back, pitch) {
-      const tgt = speed > 6 ? 'run' : speed > 0.5 ? 'walk' : 'idle';
-      for (const k in w) { w[k] += ((k === tgt ? 1 : 0) - w[k]) * Math.min(1, dt * 8); if (act[k]) act[k].setEffectiveWeight(w[k]); }
-      if (act.walk) act.walk.timeScale = (back ? -1 : 1) * Math.max(0.6, speed / 2.2);
-      if (act.run) act.run.timeScale = (back ? -1 : 1) * Math.max(0.8, speed / 6.5);
+      const sp = Math.abs(speed || 0);
+      const tgt = { idle: 0, walk: 0, jog: 0, run: 0 };
+      if (sp < 0.3) tgt.idle = 1;
+      else if (sp < 1.5) { const t = (sp - 0.3) / 1.2; tgt.idle = 1 - t; tgt.walk = t; }
+      else if (sp < 2.9) { const t = (sp - 1.5) / 1.4; tgt.walk = 1 - t; tgt.jog = t; }
+      else if (sp < 5.0) { const t = (sp - 2.9) / 2.1; tgt.jog = 1 - t; tgt.run = t; }
+      else tgt.run = 1;
+      const k = Math.min(1, dt * 10);
+      let rate = 0, tot = 0;
+      for (const n in w) {
+        w[n] += (tgt[n] - w[n]) * k; if (act[n]) act[n].setEffectiveWeight(w[n]);
+        if (n !== 'idle' && act[n]) {
+          const ts = Math.min(1.5, Math.max(0.6, sp / (speeds[n] || 2)));
+          rate += w[n] * ts / clips[n].duration; tot += w[n];
+        }
+      }
+      if (tot > 1e-3) phase = (phase + (back ? -1 : 1) * dt * rate / tot + 1) % 1;
+      for (const n in act) if (n !== 'idle') act[n].time = phase * clips[n].duration;
       mixer.update(dt);
-      // upper body follows the aim a little, head follows more
-      if (bones.Spine1) bones.Spine1.rotation.x += -pitch * 0.25;
-      if (bones.Spine2) bones.Spine2.rotation.x += -pitch * 0.25;
-      if (bones.Head) { bones.Head.rotation.x += -pitch * 0.3; bones.Head.rotation.y += headProxy.rotation.y; }
-      root.updateMatrixWorld(true);
-      const g = soldier.gun; if (!g) return;
-      const gr = g.userData.grips;
+      model.updateMatrixWorld(true);
+
+      // upper body and head follow the aim
       const right = new V3(1, 0, 0).applyQuaternion(root.getWorldQuaternion(new Q()));
-      const tR = g.localToWorld(gr.r.clone()), tL = g.localToWorld(gr.l.clone());
-      const sR = bones.RightArm.getWorldPosition(new V3()), sL = bones.LeftArm.getWorldPosition(new V3());
-      ik(bones.RightArm, bones.RightForeArm, bones.RightHand, tR, sR.clone().addScaledVector(right, 0.35).add(new V3(0, -0.5, 0)));
-      ik(bones.LeftArm, bones.LeftForeArm, bones.LeftHand, tL, sL.clone().addScaledVector(right, -0.35).add(new V3(0, -0.5, 0)));
+      rotateWorld(bones.Spine1, right, pitch * 0.25);
+      rotateWorld(bones.Spine2, right, pitch * 0.25);
+      rotateWorld(bones.Head, right, pitch * 0.3);
+      if (headProxy.rotation.y) rotateWorld(bones.Head, up, headProxy.rotation.y);
+
+      const g = soldier.gun; if (!g) return;
+      root.updateMatrixWorld(true);
+      armsTo(bones, hands, g, right, down);
     },
   };
   return soldier;
 }
 API.make = make;
+
+/* first-person arms: the same soldier, arms only, attached to the view-model group in front of the camera */
+const FP = { shoulder: [0.0, -0.19, -0.10], yaw: -0.45 };
+API.makeArms = (chId, CH) => {
+  if (!API.ok) return null;
+  const { model, bones, root } = cloneModel(chId, CH);
+  const ARM = /(UpperArm|Forearm|Hand|Finger)/;
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    if (!o.isSkinnedMesh || !/_body$/.test(o.material.name)) { o.visible = false; return; }
+    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx = g.index.array, bl = o.skeleton.bones;
+    const arm = new Uint8Array(si.count);
+    for (let v = 0; v < si.count; v++) {
+      let wa = 0;
+      const js = [si.getX(v), si.getY(v), si.getZ(v), si.getW(v)], ws = [sw.getX(v), sw.getY(v), sw.getZ(v), sw.getW(v)];
+      for (let c = 0; c < 4; c++) { const b = bl[js[c]]; if (b && ARM.test(b.name)) wa += ws[c]; }
+      arm[v] = wa > 0.5 ? 1 : 0;
+    }
+    const keep = [];
+    for (let t = 0; t < idx.length; t += 3) if (arm[idx[t]] && arm[idx[t + 1]] && arm[idx[t + 2]]) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+    const ng = new T.BufferGeometry();
+    for (const k in g.attributes) ng.setAttribute(k, g.attributes[k]);
+    ng.setIndex(keep);
+    o.geometry = ng; o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
+  });
+  const hands = rigHands(bones);
+  // shoulder midpoint to the origin, then turn the torso so the support shoulder comes forward
+  const sR = bones.R_UpperArm.getWorldPosition(new V3()), sL = bones.L_UpperArm.getWorldPosition(new V3());
+  const mid = sR.add(sL).multiplyScalar(0.5);
+  root.position.set(-mid.x, -mid.y, -mid.z);
+  const torso = new T.Group(); torso.add(root);
+  const outer = new T.Group(); outer.add(torso);
+  torso.rotation.y = FP.yaw; outer.position.set(...FP.shoulder);
+  const right = new V3(), down = new V3(), cq = new Q();
+  return {
+    root: outer, bones, cfg: FP,
+    update(g, ctx) {
+      torso.rotation.y = FP.yaw; outer.position.set(...FP.shoulder);
+      outer.updateMatrixWorld(true);
+      outer.parent.getWorldQuaternion(cq);
+      right.set(1, 0, 0).applyQuaternion(cq); down.set(0, -1, 0).applyQuaternion(cq);
+      armsTo(bones, hands, g, right, down, ctx || { poleR: [0.6, 0.45], poleL: [0.35, 0.7] });
+    },
+  };
+};
 })();

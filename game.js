@@ -285,6 +285,7 @@ function gm(k) {
 }
 function Cy(r, len, m, x, y, z, parent, r2) { const me = new THREE.Mesh(new THREE.CylinderGeometry(r, r2 == null ? r : r2, len, 12), m); me.rotation.x = Math.PI / 2; me.position.set(x, y, z); parent.add(me); return me; }
 function makeGun(model) {
+  if (window.VB_CHARS && window.VB_CHARS.ok && VB_CHARS.gun) { const rg = VB_CHARS.gun(model); if (rg) return rg; }
   const g = new THREE.Group(); const mz = []; const grips = { r: new V3(0, -0.09, 0.08), l: new V3(0, -0.06, -0.3) };
   const M = gm('metal'), P = gm('poly'), TN = gm('tan'), OL = gm('olive'), L = gm('lens'), ST = gm('steel');
   const pistol = (x) => {
@@ -326,7 +327,7 @@ function makeGun(model) {
     g.userData.hold = new V3(-0.04, 0.1, 0.05);
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  g.userData.muzzles = mz; g.userData.grips = grips;
+  g.userData.muzzles = mz; g.userData.grips = grips; g.userData.model = model;
   return g;
 }
 function makeSoldier(chId) {
@@ -375,14 +376,30 @@ function nameTag(text, color) {
 const vm = { group: new THREE.Group(), gun: null, gunId: null, kick: 0, swayT: 0, flashes: [], mi: 0, muzzles: [] };
 vm.group.position.set(0, 0, 0); camera.add(vm.group);
 const vmLight = new THREE.PointLight('#fff2dd', 0.7, 3); vmLight.position.set(0.2, 0.2, 0.2); camera.add(vmLight);
+/* first-person hip positions of each weapon's origin (metres, camera space before the view-model scale) and a small inward yaw */
+const FP_HIP = { rifle: [0.165, -0.15, -0.40, 0.06], smg: [0.155, -0.145, -0.34, 0.06], sniper: [0.16, -0.155, -0.46, 0.05],
+  launcher: [0.15, -0.09, -0.24, 0.0], pistol: [0.12, -0.14, -0.42, 0.07], twin: [0.0, -0.15, -0.42, 0.0] };
 function setViewGun(wid) {
-  if (vm.gunId === wid) return;
+  if (vm.gunId === wid && vm.armsCh === S.ch) return;
   if (vm.gun) vm.group.remove(vm.gun);
-  const w = WEAP[wid], g = new THREE.Group(), gun = makeGun(w.model); g.add(gun);
-  const camo = camoMat(CHAR[S.ch].look.camo), glove = flat('#1a1a1a');
-  if (w.model === 'twin') { B(0.09, 0.09, 0.4, camo, 0.2, -0.12, 0.22, g); B(0.09, 0.09, 0.4, camo, -0.2, -0.12, 0.22, g); B(0.1, 0.1, 0.1, glove, 0.17, -0.07, 0.03, g); B(0.1, 0.1, 0.1, glove, -0.17, -0.07, 0.03, g); }
-  else { const a = B(0.09, 0.09, 0.42, camo, 0.08, -0.12, 0.28, g); a.rotation.y = 0.15; B(0.1, 0.1, 0.1, glove, 0.02, -0.08, 0.05, g); if (w.model !== 'pistol') { const l = B(0.09, 0.09, 0.45, camo, -0.15, -0.12, 0.05, g); l.rotation.y = -0.5; B(0.1, 0.1, 0.1, glove, -0.04, -0.06, -0.22, g); } }
+  const w = WEAP[wid];
+  const real = window.VB_CHARS && VB_CHARS.ok && VB_CHARS.makeArms;
+  let g, gun;
+  if (real) {
+    if (vm.armsCh !== S.ch) {
+      if (vm.arms) vm.group.remove(vm.arms.root);
+      vm.arms = VB_CHARS.makeArms(S.ch, CHAR[S.ch]); vm.armsCh = S.ch;
+      if (vm.arms) vm.group.add(vm.arms.root);
+    }
+    gun = g = makeGun(w.model);
+  } else {
+    g = new THREE.Group(); gun = makeGun(w.model); g.add(gun);
+    const camo = camoMat(CHAR[S.ch].look.camo), glove = flat('#1a1a1a');
+    if (w.model === 'twin') { B(0.09, 0.09, 0.4, camo, 0.2, -0.12, 0.22, g); B(0.09, 0.09, 0.4, camo, -0.2, -0.12, 0.22, g); B(0.1, 0.1, 0.1, glove, 0.17, -0.07, 0.03, g); B(0.1, 0.1, 0.1, glove, -0.17, -0.07, 0.03, g); }
+    else { const a = B(0.09, 0.09, 0.42, camo, 0.08, -0.12, 0.28, g); a.rotation.y = 0.15; B(0.1, 0.1, 0.1, glove, 0.02, -0.08, 0.05, g); if (w.model !== 'pistol') { const l = B(0.09, 0.09, 0.45, camo, -0.15, -0.12, 0.05, g); l.rotation.y = -0.5; B(0.1, 0.1, 0.1, glove, -0.04, -0.06, -0.22, g); } }
+  }
   const fl = []; gun.userData.muzzles.forEach(p => { const f = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), glowMat('#ffc060')); f.position.copy(p); f.visible = false; gun.add(f); fl.push(f); });
+  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
   vm.flashes = fl; vm.gun = g; vm.gunId = wid; vm.muzzles = gun.userData.muzzles; vm.inner = gun; vm.group.add(g);
 }
 
@@ -1043,7 +1060,7 @@ function setupMenu() {
   $('padSens').addEventListener('input', e => { S.padSens = +e.target.value; save('padSens'); });
   $('invert').addEventListener('change', e => { S.invert = e.target.checked; save('invert'); });
   $('startTp').addEventListener('change', e => { S.tp = e.target.checked; save('tp'); });
-  $('hq').addEventListener('change', e => { S.hq = e.target.checked; save('hq'); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, S.hq ? 1.5 : 1)); resize(); buildMenuScene(); });
+  $('hq').addEventListener('change', e => { S.hq = e.target.checked; save('hq'); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, S.hq ? 1.5 : 1)); if (window.VB_CHARS && VB_CHARS.setLowDetail) VB_CHARS.setLowDetail(!S.hq); resize(); buildMenuScene(); });
   $('startBtn').addEventListener('click', () => { const d = newMatchDef(); joinedIds.add(d.id); startMatch(d, false); });
   $('practiceBtn').addEventListener('click', () => { const d = newMatchDef(); d.id = 'practice'; d.t = Date.now() + 2000; startMatch(d, true); });
   $('joinBtn').addEventListener('click', () => { try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} });
@@ -1198,16 +1215,27 @@ function gameFrame(t, dt) {
   if (vm.gun) {
     vm.kick = Math.max(0, vm.kick - dt * 6);
     if (me.moving && me.onGround) vm.swayT += dt * 8;
-    const ads = me.ads ? 1 : 0;
+    vm.adsT = lerp(vm.adsT || 0, me.ads ? 1 : 0, Math.min(1, dt * 14));
     const twin = w.model === 'twin';
-    const hx = twin ? 0 : 0.24, ax = 0;
-    vm.gun.scale.setScalar(0.75);
-    vm.gun.position.set(lerp(hx, ax, ads) + Math.sin(vm.swayT) * 0.008, lerp(-0.25, -0.15, ads) + Math.abs(Math.cos(vm.swayT)) * 0.008, lerp(-0.48, -0.4, ads) + vm.kick * 0.05);
-    vm.gun.rotation.x = vm.kick * 0.12;
+    if (vm.arms) {
+      const ads = vm.adsT, u = vm.inner.userData, hip = FP_HIP[w.model] || FP_HIP.rifle, sg = u.sight, eye = u.eye || 0.25;
+      const ad = u.ads, ax = ad ? ad.x : sg ? -sg.x : 0, ay = ad ? ad.y : sg ? -sg.y : -0.12, az = ad ? ad.z : sg ? -(eye + sg.z) : -0.34, sw = 1 - ads * 0.85;
+      vm.group.scale.setScalar(0.6);
+      vm.gun.scale.setScalar(1);
+      vm.gun.position.set(lerp(hip[0], ax, ads) + Math.sin(vm.swayT) * 0.01 * sw, lerp(hip[1], ay, ads) + Math.abs(Math.cos(vm.swayT)) * 0.01 * sw, lerp(hip[2], az, ads) + vm.kick * 0.045);
+      vm.gun.rotation.set(vm.kick * 0.09, lerp(hip[3], 0, ads), 0);
+    } else {
+      const ads = me.ads ? 1 : 0;
+      const hx = twin ? 0 : 0.24, ax = 0;
+      vm.gun.scale.setScalar(0.75);
+      vm.gun.position.set(lerp(hx, ax, ads) + Math.sin(vm.swayT) * 0.008, lerp(-0.25, -0.15, ads) + Math.abs(Math.cos(vm.swayT)) * 0.008, lerp(-0.48, -0.4, ads) + vm.kick * 0.05);
+      vm.gun.rotation.x = vm.kick * 0.12;
+    }
     vm.flashT = (vm.flashT || 0) - dt;
     vm.flashes.forEach(f => { f.visible = vm.flashT > 0; f.rotation.z = Math.random() * 3; });
   }
   if (me.reloadUntil > t && vm.gun) vm.gun.rotation.x = -0.5 * Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload));
+  if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
   me.model.root.visible = S.tp || me.dead;
   checkFeed();
@@ -1242,6 +1270,7 @@ netInit();
 if (window.VB_CHARS) window.VB_CHARS.onProgress = f => { $('bootMsg').textContent = 'Loading soldiers… ' + Math.round(f * 100) + '%'; };
 $('bootMsg').textContent = 'Loading soldiers…';
 Promise.resolve(window.VB_CHARS ? window.VB_CHARS.ready : false).then(() => {
+  if (window.VB_CHARS && VB_CHARS.setLowDetail && !HQ()) VB_CHARS.setLowDetail(true);
   buildMenuScene();
   resize();
   $('boot').remove();
@@ -1260,5 +1289,5 @@ if (!/claude\.(ai|site)|claudeusercontent/.test(location.hostname) && location.p
 }
 window.addEventListener('gamepadconnected', () => { padActive = true; showTouch(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play' && match && match.practice && !paused) togglePause(); });
-window.VB_DEBUG = { get state() { return state; }, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, net: Net };
+window.VB_DEBUG = { get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net };
 })();

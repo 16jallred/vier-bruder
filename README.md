@@ -4,6 +4,6 @@ A private 4-player military shooter for phones and computers. You can play free-
 
 - Play: open the GitHub Pages link, then tap **Add to Home Screen** to get an app icon.
 - Content (maps, weapons, soldiers, rules): `content.js`
-- Engine: `game.js`. Soldier builder: `chars.js`
+- Engine: `game.js`. Soldiers, first-person arms and weapon models: `chars.js`, with the files in `soldiers/` and `guns/`
 
-Credits: soldier body and animations from Mixamo (Adobe). Face scan "Lee Perry-Smith" by Infinite-Realities, CC BY 3.0. three.js. Online play uses a free public MQTT relay.
+Credits: soldiers, motion-capture animations and the pistol come from the [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar library (MIT licence), recoloured and fitted with gear for this game. The other weapons were modelled for this game. three.js (MIT). Online play uses a free public MQTT relay.
