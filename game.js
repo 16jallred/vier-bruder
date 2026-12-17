@@ -134,6 +134,8 @@ const glowMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, 
 /* ---------------- world / map ---------------- */
 const world = { map: null, group: null, boxes: [], anim: [] };
 function addBox(b, g, visible = true) {
+  const kind = (world.map && world.map.mats && world.map.mats[b.c]) || 'concrete';
+  if (visible && window.VB_WORLD && VB_WORLD.prop(b, kind, g)) visible = false;   // detailed prop drawn by world.js
   if (visible) {
     const m = new THREE.Mesh(boxGeo(b.w, b.h, b.d), wmat(b.c));
     m.position.set(b.x, b.y + b.h / 2, b.z); m.castShadow = m.receiveShadow = true; g.add(m);
@@ -167,9 +169,10 @@ function buildMap(id) {
   const m = MAPS[id] || C.maps[0];
   world.map = m; world.boxes = []; world.anim = [];
   const g = new THREE.Group(); world.group = g;
+  if (window.VB_WORLD) VB_WORLD.begin(m, g);
   scene.background = skyTexture(m.sky);
   scene.fog = new THREE.Fog(m.fog[0], m.fog[1], m.fog[2]);
-  try { world.envRT = makeEnv(m); if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(world.envRT.texture); } catch (e) { console.warn('env map', e); }
+  try { world.envRT = makeEnv(m); if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(world.envRT.texture); if (window.VB_WORLD) VB_WORLD.setEnv(world.envRT.texture); } catch (e) { console.warn('env map', e); }
   g.add(new THREE.HemisphereLight(m.hemi[0], m.hemi[1], m.hemi[2] * 1.25)); g.add(new THREE.AmbientLight('#ffffff', 0.2));
   const sun = new THREE.DirectionalLight(m.sun[0], m.sun[1] * 1.35); sun.position.set(...m.sun[2]); g.add(sun); g.add(sun.target);
   world.sun = sun; world.sunDir = new V3(...m.sun[2]).normalize();
@@ -185,7 +188,7 @@ function buildMap(id) {
   const cloudT = new THREE.CanvasTexture(cloudC);
   for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, r = 220 + Math.random() * 120; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudT, fog: false, depthWrite: false, transparent: true, opacity: 0.55, color: m.cloud || m.sky[1] })); sp.position.set(Math.cos(a) * r, 60 + Math.random() * 60, Math.sin(a) * r); sp.scale.set(180, 90, 1); g.add(sp); }
   const gt = noiseCanvas(128, '#ededed', 3000, 170, 255); gt.repeat.set(120, 120);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshLambertMaterial({ color: m.ground, map: gt }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), window.VB_WORLD ? VB_WORLD.ground(m) : new THREE.MeshLambertMaterial({ color: m.ground, map: gt }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; g.add(ground);
   const S2 = m.size;
   // boundary walls (visible low wall + tall invisible blocker)
@@ -195,9 +198,14 @@ function buildMap(id) {
   });
   m.boxes.forEach(b => addBox(b, g));
   (m.decor || []).forEach(d => addDecor(d, g));
+  if (window.VB_WORLD) VB_WORLD.end(m, g);
   scene.add(g);
 }
 function addDecor(d, g) {
+  if (window.VB_WORLD && VB_WORLD.decor(d, g, world.anim)) {
+    if (d.t === 'tree') { const s = d.s || 1; world.boxes.push({ mn: [d.x - 0.3 * s, 0, d.z - 0.3 * s], mx: [d.x + 0.3 * s, 5.5 * s, d.z + 0.3 * s] }); }
+    return;
+  }
   if (d.t === 'fire') {
     const f = new THREE.Group(); f.position.set(d.x, 1.1, d.z);
     const cols = ['#ff5a10', '#ff9a20', '#ffd060'];
@@ -1431,5 +1439,5 @@ if (!/claude\.(ai|site)|claudeusercontent/.test(location.hostname) && location.p
 }
 window.addEventListener('gamepadconnected', () => { padActive = true; showTouch(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play' && match && match.practice && !paused) togglePause(); });
-window.VB_DEBUG = { get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net };
+window.VB_DEBUG = { get renderer() { return renderer; }, get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net };
 })();

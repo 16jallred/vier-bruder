@@ -102,7 +102,7 @@ const ruins = {
   size: 34, ground: '#6b5d50', sky: ['#2c2233', '#7a3f3a', '#ff8a3c'], fog: ['#a85c38', 22, 105],
   sun: ['#ffb070', 1.0, [-40, 30, -60]], hemi: ['#ffcc99', '#4a3a30', 0.75], wall: C2,
   showcase: { x: 0, z: 12, yaw: 0 },
-  mats: { [BR]: 'brick', [BU]: 'metal', [CR]: 'wood', [MT]: 'metal' },
+  mats: { [BR]: 'brick', [BU]: 'wreck', [CR]: 'wood', [MT]: 'metal', [RB]: 'rubble' },
   boxes: [
     // central plaza fountain
     box(0, 0, 5, 5, 0.8, C1), box(0, 0, 1.2, 1.2, 2.2, C2),
@@ -141,7 +141,7 @@ const dust = {
   size: 33, ground: '#c9a66b', sky: ['#4f8fcf', '#9cc3e4', '#f3d9a8'], fog: ['#e3cfa5', 40, 140],
   sun: ['#fff3d6', 1.1, [30, 60, 20]], hemi: ['#ffffff', '#a88a5a', 0.7], wall: TN,
   showcase: { x: 0, z: 14, yaw: 0 },
-  mats: { [RD]: 'container', [BL]: 'container', [GN]: 'container', [SB]: 'sandbag', [WD]: 'wood', [CN]: 'metal', '#5b6b3a': 'metal' },
+  mats: { [RD]: 'container', [BL]: 'container', [GN]: 'container', [SB]: 'sandbag', [WD]: 'wood', [CN]: 'metal', '#5b6b3a': 'barrel', [TN]: 'hesco' },
   boxes: [
     // watchtower in the middle
     box(-1.8, -1.8, 0.4, 0.4, 4.2, WD), box(1.8, -1.8, 0.4, 0.4, 4.2, WD), box(-1.8, 1.8, 0.4, 0.4, 4.2, WD), box(1.8, 1.8, 0.4, 0.4, 4.2, WD),
@@ -159,7 +159,7 @@ const dust = {
     ...shell(22, -24, 12, 9, 5, CN, 'nw', 0.5, 3.2), box(20, -25, 2, 2, 1.3, WD), box(24.5, -23, 1.3, 1.3, 1.3, WD),
     ...shell(-22, 24, 12, 9, 5, CN, 'se', 0.5, 3.2), box(-20, 25, 2, 2, 1.3, WD), box(-24.5, 23, 1.3, 1.3, 1.3, WD),
     // crates and barrels
-    box(-12, 6, 1.3, 1.3, 1.3, WD), box(12, -6, 1.3, 1.3, 1.3, WD), box(-18, 20, 1, 1, 1.2, '#5b6b3a'), box(18, -20, 1, 1, 1.2, '#5b6b3a'),
+    box(-12, 6, 1.3, 1.3, 1.3, WD), box(12, -6, 1.3, 1.3, 1.3, WD), box(-18, 20, 1, 1, 0.9, '#5b6b3a'), box(18, -20, 1, 1, 0.9, '#5b6b3a'),
     box(-29, -10, 1.3, 1.3, 1.3, WD), box(29, 10, 1.3, 1.3, 1.3, WD), box(-10, 25, 1.3, 1.3, 1.3, WD), box(10, -25, 1.3, 1.3, 1.3, WD),
   ],
   decor: [
@@ -175,7 +175,7 @@ const frost = {
   size: 33, ground: '#e6ecf1', sky: ['#5e7390', '#9fb2c6', '#dfe7ee'], fog: ['#cfd9e2', 18, 95],
   sun: ['#eef4ff', 0.85, [20, 50, -40]], hemi: ['#e8f0ff', '#8090a0', 0.85], wall: DK,
   showcase: { x: 0, z: 13, yaw: 0 },
-  mats: { [DK]: 'metal', [RS]: 'container', [WO]: 'wood', [SN]: 'snow', [IC]: 'snow', '#c7c9c4': 'container' },
+  mats: { [DK]: 'metal', [RS]: 'tank', [WO]: 'wood', [SN]: 'snowbank', [IC]: 'ice', '#c7c9c4': 'tank' },
   boxes: [
     // command building (with roof over the back half)
     ...shell(0, -4, 12, 10, 3.6, BK, 'nsew'), box(0, -7, 12.5, 4.2, 0.35, DK, 3.6), box(-3, -6, 2.4, 1, 1, WO), box(3, -2, 1, 2.4, 1, WO),
