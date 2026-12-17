@@ -2,7 +2,7 @@ Map textures and skies from Poly Haven (https://polyhaven.com), CC0 public domai
 sand: Aerial Beach 01 - https://polyhaven.com/a/aerial_beach_01
 dirt: Dry Ground Rocks - https://polyhaven.com/a/dry_ground_rocks
 snowground: Snow 02 - https://polyhaven.com/a/snow_02
-snow: Snow 03 - https://polyhaven.com/a/snow_03
+snow: Snow 02 (same as snowground)
 concrete: Concrete Wall 008 - https://polyhaven.com/a/concrete_wall_008
 brick: Red Brick 03 - https://polyhaven.com/a/red_brick_03
 wood: Wood Planks - https://polyhaven.com/a/wood_planks
