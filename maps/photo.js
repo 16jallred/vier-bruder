@@ -1,0 +1,2 @@
+/* Poly Haven (CC0) photo textures and skies, written by tools/polyhaven.py */
+window.VB_PHOTO = {"tile": {"sand": 30.0, "dirt": 4.0, "snowground": 2.0, "snow": 2.0, "concrete": 2.71, "brick": 1.0, "wood": 1.5, "metal": 0.5, "container": 1.12, "burlap": 0.27, "bark": 2.0}, "sky": {"dust": {"src": "maps/sky/dust.jpg", "fog": "#c0cad8", "sun": 43.0}, "ruins": {"src": "maps/sky/ruins.jpg", "fog": "#6a4d48", "sun": 2.5}, "frost": {"src": "maps/sky/frost.jpg", "fog": "#d4dbe1", "sun": 17.0}}};

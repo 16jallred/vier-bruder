@@ -1,0 +1,15 @@
+Map textures and skies from Poly Haven (https://polyhaven.com), CC0 public domain.
+sand: Aerial Beach 01 - https://polyhaven.com/a/aerial_beach_01
+dirt: Dry Ground Rocks - https://polyhaven.com/a/dry_ground_rocks
+snowground: Snow 02 - https://polyhaven.com/a/snow_02
+snow: Snow 03 - https://polyhaven.com/a/snow_03
+concrete: Concrete Wall 008 - https://polyhaven.com/a/concrete_wall_008
+brick: Red Brick 03 - https://polyhaven.com/a/red_brick_03
+wood: Wood Planks - https://polyhaven.com/a/wood_planks
+metal: Metal Plate - https://polyhaven.com/a/metal_plate
+container: Corrugated Iron - https://polyhaven.com/a/corrugated_iron
+burlap: Hessian 230 - https://polyhaven.com/a/hessian_230
+bark: Pine Bark - https://polyhaven.com/a/pine_bark
+sky dust: Kloofendal 43d Clear (Pure Sky) - https://polyhaven.com/a/kloofendal_43d_clear_puresky
+sky ruins: The Sky Is On Fire - https://polyhaven.com/a/the_sky_is_on_fire
+sky frost: Kloppenheim 02 (Pure Sky) - https://polyhaven.com/a/kloppenheim_02_puresky
