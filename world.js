@@ -536,8 +536,19 @@ function vnoise(x, y, z) {
 const fbm = (x, y, z, o = 4) => { let a = 0, f = 1, amp = 0.5; for (let i = 0; i < o; i++) { a += amp * vnoise(x * f, y * f, z * f); f *= 2.03; amp *= 0.5; } return a; };
 function rockFormation(d, g, id) {
   const snowy = id === 'frost', H = snowy ? d.h * 1.3 : d.h * 1.7, R = snowy ? d.h * 0.85 : d.h * 1.45;
-  const geo = new T.CylinderGeometry(1, 1, 1, snowy ? 48 : 30, snowy ? 18 : 12, false), P = geo.attributes.position, C = [];
-  const sd = rand(0, 50), sand = new T.Color('#c99f6c'), band = new T.Color('#9b6a43'), rock = new T.Color('#5b636b'), snow = new T.Color('#f3f6f9');
+  const RS = snowy ? 48 : d.small ? 28 : 40, HS = snowy ? 18 : d.small ? 20 : 26;
+  const geo = new T.CylinderGeometry(1, 1, 1, RS, HS, false), P = geo.attributes.position, UV = geo.attributes.uv, C = [];
+  const torso = (HS + 1) * (RS + 1), sd = rand(0, 50);
+  const rock = new T.Color('#5b636b'), snow = new T.Color('#f3f6f9');
+  // desert butte: a talus apron, three sandstone cliffs stepping in at ledges, vertical gullies and a flat caprock
+  const LEDGE = [0.15, 0.47, 0.77, 0.93], STEP = [1, 0.885, 0.79, 0.76];
+  // each tier steps in by a different amount round the rock, so the tiers are not rings of a cake
+  const inset = (i, cx, cz) => i ? 0.1 * fbm(cx * 2.4 + sd + i * 7.3, 1.1, cz * 2.4, 3) : 0;
+  const butte = (t, cx, cz) => {
+    if (t < LEDGE[0]) return 1 + 0.5 * Math.pow((LEDGE[0] - t) / LEDGE[0], 1.6);
+    for (let i = 1; i < LEDGE.length; i++) if (t < LEDGE[i]) return STEP[i - 1] - inset(i - 1, cx, cz) - 0.025 * (t - LEDGE[i - 1]) / (LEDGE[i] - LEDGE[i - 1]);
+    return STEP[3] - inset(3, cx, cz);
+  };
   for (let k = 0; k < P.count; k++) {
     const ux = P.getX(k), uz = P.getZ(k), t = P.getY(k) + 0.5, a = Math.atan2(uz, ux), r0 = Math.hypot(ux, uz);
     const cx = Math.cos(a), cz = Math.sin(a);
@@ -548,14 +559,15 @@ function rockFormation(d, g, id) {
       rr = R * Math.pow(1 - t, 1.15) * (0.55 + 0.8 * ridge) * (0.8 + 0.4 * fbm(cx * 5, t * 6 + sd, cz * 5, 3));
       y += (fbm(cx * 2 + sd, 0, cz * 2, 3) - 0.5) * H * 0.18 * t;
     } else {
-      // mesa: steep cliff, flat cap, talus at the foot, horizontal strata ledges
-      const cliff = t < 0.2 ? 1.45 - t * 2.25 : 1, ledge = 1 + 0.06 * (fbm(cx * 4 + sd, t * 9, cz * 4, 2) - 0.5);
-      rr = R * 0.7 * cliff * ledge * (0.55 + 0.9 * fbm(cx * 0.9 + sd, t * 0.35, cz * 0.9, 5)) * (1 - 0.25 * Math.max(0, t - 0.75));
-      if (t > 0.98) rr *= 0.9;
+      // footprint, the same at every height so the cliffs stay vertical: broad lobes plus a broken, angular edge
+      const plan = 0.5 + 0.95 * fbm(cx * 1.2 + sd, 0.3, cz * 1.2, 5) + 0.14 * (fbm(cx * 3.2 + sd, 0.7, cz * 3.2, 3) - 0.5);
+      const gully = 1 - 0.1 * (1 - Math.abs(fbm(cx * 7 + sd, t * 1.3, cz * 7, 3) * 2 - 1));   // ridged noise: vertical grooves down the cliffs
+      rr = R * 0.7 * plan * butte(t, cx, cz) * (t < LEDGE[0] ? 1 : gully);
     }
-    if (r0 < 0.01) rr = 0; // cap centres
     const top = r0 < 0.01 && t > 0.5;
-    P.setXYZ(k, cx * rr * (r0 < 0.01 ? 0 : 1), top ? (snowy ? H * 1.02 : H * 0.995) : y, cz * rr * (r0 < 0.01 ? 0 : 1));
+    P.setXYZ(k, cx * rr * (r0 < 0.01 ? 0 : 1), top ? (snowy ? H * 1.02 : H) : y, cz * rr * (r0 < 0.01 ? 0 : 1));
+    // texture coordinates in metres: around and up the cliffs, flat on the caps
+    if (k < torso) UV.setXY(k, UV.getX(k) * Math.PI * 2 * R * 0.7, y); else UV.setXY(k, P.getX(k), P.getZ(k));
   }
   geo.computeVertexNormals();
   const N = geo.attributes.normal;
@@ -563,11 +575,21 @@ function rockFormation(d, g, id) {
     const y = P.getY(k), t = y / H, ny = N.getY(k), n = fbm(P.getX(k) * 0.08 + sd, y * 0.08, P.getZ(k) * 0.08, 3);
     let c;
     if (snowy) { const sn = ny > 0.82 - n * 0.3 || t > 0.72 + n * 0.2 || t < 0.04; c = sn ? snow.clone().multiplyScalar(0.88 + n * 0.12) : rock.clone().multiplyScalar(0.6 + n * 0.7); }
-    else { const st = Math.sin(t * 46 + n * 5) > 0.2; c = (st ? sand : band).clone().multiplyScalar(0.82 + n * 0.35).lerp(sand, ny > 0.75 ? 0.7 : 0); }
+    else {
+      // strata: each cliff its own shade, thin darker beds, sand caught on the ledges, a paler caprock
+      const layer = t < LEDGE[0] ? 0 : t < LEDGE[1] ? 1 : t < LEDGE[2] ? 2 : t < LEDGE[3] ? 3 : 4;
+      const tint = [[0.88, 0.8, 0.72], [0.84, 0.68, 0.6], [0.95, 0.84, 0.76], [0.8, 0.64, 0.56], [0.92, 0.86, 0.8]][layer];
+      const bed = Math.sin(t * 70 + n * 4) > 0.55 ? 0.82 : 1;
+      c = new T.Color(tint[0], tint[1], tint[2]).multiplyScalar((0.6 + n * 0.32) * bed);
+      if (ny > 0.6) c.lerp(new T.Color(0.74, 0.64, 0.52), 0.55);
+    }
     C.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new T.Float32BufferAttribute(C, 3));
-  const rockMat = snowy ? new T.MeshLambertMaterial({ vertexColors: true }) : new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 });
+  let rockMat;
+  if (snowy) rockMat = new T.MeshLambertMaterial({ vertexColors: true });
+  else if (W.milMats && W.milMats.rockR) rockMat = ctx.rockMat || (ctx.rockMat = W.milMats.rockR());
+  else rockMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   const me = mesh(geo, rockMat, g, false); me.receiveShadow = false;
   me.position.set(d.x, -0.6, d.z); me.rotation.y = rand(0, 6);
   if (!snowy && !d.small) { // a couple of smaller buttes beside the main one
