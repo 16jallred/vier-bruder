@@ -108,9 +108,11 @@ claude-share{margin-left:auto}
 
 /* ---------- touch controls ---------- */
 #touch{position:absolute;inset:0;pointer-events:none}
-#touch.on .tb,#touch.on #stickZone{pointer-events:auto}
-#stickZone{position:absolute;left:0;bottom:0;width:42%;height:70%}
-#stick{position:absolute;width:130px;height:130px;margin:-65px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(0,0,0,.2);left:120px;bottom:auto;top:calc(100% - 130px);opacity:.55}
+#touch.on .tb,#touch.on #stickZone,#touch.on #lookZone{pointer-events:auto}
+#stickZone{position:absolute;left:0;bottom:0;width:44%;top:20%;touch-action:none}
+#lookZone{position:absolute;right:0;top:0;bottom:0;left:44%;touch-action:none}
+#stick{position:absolute;width:130px;height:130px;margin:-65px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(0,0,0,.22);left:110px;top:calc(100% - 100px);opacity:.45;pointer-events:none;transition:opacity .15s}
+#stick.active{opacity:.85}
 #knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(255,255,255,.35)}
 .tb{position:absolute;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(10,8,6,.45);display:grid;place-items:center;font-size:14px;color:#fff;touch-action:none}
 .tb.down{background:rgba(255,122,26,.55);border-color:var(--fire)}
@@ -196,10 +198,10 @@ tr.me td{color:var(--fire2)}
 </div>
 
 <div id="hud" class="hide">
+  <div id="scope"></div>
   <div id="hp"><div class="who" id="hpWho"></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
   <div id="top"><span id="scoreL" class="sA"></span><span class="t" id="timer">5:00</span><span id="scoreR" class="sB"></span></div>
   <div id="feed"></div>
-  <div id="scope"></div>
   <div id="xh"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><i class="dot"></i></div>
   <div id="hit"></div>
   <div id="dmg"></div><div id="lowhp"></div>
@@ -207,8 +209,9 @@ tr.me td{color:var(--fire2)}
   <div id="toast"></div>
   <div id="ammo"><b id="ammoN">30</b> <span id="ammoW">Rifle</span></div>
   <div id="touch">
+    <div id="lookZone"></div>
     <div id="stickZone"></div>
-    <div id="stick" class="hide"><div id="knob"></div></div>
+    <div id="stick"><div id="knob"></div></div>
     <div class="tb" id="bFire" data-b="fire">FIRE</div>
     <div class="tb" id="bFire2" data-b="fire">FIRE</div>
     <div class="tb" id="bAim" data-b="aim">AIM</div>

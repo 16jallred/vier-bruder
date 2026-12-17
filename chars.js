@@ -163,7 +163,7 @@ function frameQuat(f, n) {                           // rotation whose X axis is
 const POSE = {
   grip: [new V3(0, -0.22, -0.975), new V3(-1, 0, 0)],          // right hand on a pistol grip
   gripL: [new V3(0, -0.22, -0.975), new V3(1, 0, 0)],          // left hand on a pistol grip
-  under: [new V3(0.55, 0.12, -0.83), new V3(0.42, 0.9, 0.1)],  // support hand under a handguard
+  under: [new V3(0.8, 0.12, -0.58), new V3(0.35, 0.92, 0.15)],  // support hand under a handguard, fingers across it
   vert: [new V3(0, -0.25, -0.97), new V3(1, 0, 0)],            // support hand on a vertical grip
   cup: [new V3(0.25, -0.5, -0.83), new V3(0.95, 0.15, 0.25)],  // support hand wrapped round the pistol hand
 };
@@ -176,11 +176,24 @@ function cloneModel(chId, CH) {
   const bones = {};
   model.traverse(o => { if (o.isBone) bones[o.name.replace(/^Bip01_?/, '') || 'Root'] = o; });
   model.updateMatrixWorld(true);
-  const headTop = bones.Head ? bones.Head.getWorldPosition(new V3()).y + 0.22 : 1.84;
-  model.scale.setScalar(HEIGHT / headTop);
+  if (!P.top) P.top = headTop(model, bones);
+  const H = ((CH && CH.height) || HEIGHT - 0.02) + 0.02;   // real height + boot soles
+  model.scale.setScalar(H / P.top);
   const root = new T.Group(); root.rotation.order = 'YXZ';
   model.rotation.y = Math.PI; root.add(model); root.updateMatrixWorld(true);
   return { model, bones, root };
+}
+/* top of the scalp in the loaded (unscaled) model */
+function headTop(model, bones) {
+  let top = 0;
+  model.traverse(o => {
+    if (!o.isMesh || !/_head$/.test(o.material.name)) return;
+    const pos = o.geometry.attributes.position, v = new V3();
+    for (let i = 0; i < pos.count; i += 3) { v.fromBufferAttribute(pos, i); o.boneTransform ? o.boneTransform(i, v) : 0; v.applyMatrix4(o.matrixWorld); if (v.y > top) top = v.y; }
+  });
+  const fb = bones.Head ? bones.Head.getWorldPosition(new V3()).y + 0.22 : 1.84;
+  (API.tops = API.tops || []).push([+top.toFixed(3), +fb.toFixed(3)]);
+  return top > 1.3 && top < 2.3 ? top : fb;
 }
 /* finger grip + hand frames, computed once from the bind pose */
 function rigHands(bones) {
@@ -195,7 +208,14 @@ function rigHands(bones) {
     // palm normal (the rest pose's natural finger curl bends this way)
     const nW = (s === 'R' ? new V3().crossVectors(sW, fW) : new V3().crossVectors(fW, sW)).normalize();
     const hqi = hand.getWorldQuaternion(new Q()).invert();
-    const h = hands[s] = { hand, len: mid.getWorldPosition(new V3()).distanceTo(hw) };
+    const h = hands[s] = { hand, len: mid.getWorldPosition(new V3()).distanceTo(hw), fingers: [] };
+    h.nH = nW.clone().applyQuaternion(hqi); h.curlH = new V3().crossVectors(fW, nW).normalize().applyQuaternion(hqi);
+    for (let f = 0; f <= 4; f++) {
+      const ch = [bones[s + '_Finger' + f], bones[s + '_Finger' + f + '1'], bones[s + '_Finger' + f + '2']];
+      if (ch.some(b => !b)) continue;
+      const tl = ch[2].position.length() || 0.02;
+      h.fingers.push({ f, bones: ch, bind: ch.map(b => b.quaternion.clone()), tip: new V3(tl * 0.9, 0, 0) });
+    }
     h.localFrameInv = frameQuat(fW.clone().applyQuaternion(hqi), nW.clone().applyQuaternion(hqi)).invert();
     const curl = (bone, deg) => {
       if (!bone) return;
@@ -214,6 +234,49 @@ function rigHands(bones) {
   });
   return hands;
 }
+/* grip shapes in gun space: the axis direction and radius the fingers close around (c: centre if not the grip point) */
+const CAPS = {
+  rifle: { r: { d: [0, -0.94, 0.34], R: 0.016 }, l: { d: [0, 0, 1], R: 0.023 } },
+  smg: { r: { d: [0, -0.95, 0.31], R: 0.016 }, l: { d: [0, 0, 1], R: 0.021 } },
+  sniper: { r: { d: [0, -0.93, 0.36], R: 0.017 }, l: { d: [0, 0, 1], R: 0.026 } },
+  launcher: { r: { d: [0, -0.96, 0.28], R: 0.017 }, l: { c: [0, 0, -0.33], d: [0, 0, 1], R: 0.03 } },
+  pistol: { r: { d: [0, -0.97, 0.24], R: 0.015 }, l: { d: [0, -0.97, 0.24], R: 0.03 } },
+};
+const DEG = Math.PI / 180;
+function wrapFingers(h, s, C, D, R, trigger, fwd) {
+  const hq = h.hand.getWorldQuaternion(new Q()), nW = h.nH.clone().applyQuaternion(hq), axF = h.curlH.clone().applyQuaternion(hq);
+  const v = new V3(), dist = p => { v.copy(p).sub(C); return v.addScaledVector(D, -v.dot(D)).length(); };
+  const touch = R + 0.0085;
+  for (const F of h.fingers) {
+    F.bones.forEach((b, k) => b.quaternion.copy(F.bind[k])); F.bones[0].updateMatrixWorld(true);
+    const thumb = F.f === 0, trig = trigger && s === 'R' && F.f === 1;
+    if (thumb) {
+      // the thumb lies along the grip on its own side, pointing the way the hand points along the grip
+      const tipOf = () => F.bones[2].localToWorld(F.tip.clone());
+      rotateWorld(F.bones[1], axF, 12 * DEG); rotateWorld(F.bones[2], axF, 15 * DEG);
+      const base = F.bones[0].getWorldPosition(new V3());
+      const along = fwd.clone().addScaledVector(D, -fwd.dot(D) * 0.15).normalize();   // forward along the gun
+      const rel = base.clone().sub(C), out = rel.clone().addScaledVector(D, -rel.dot(D)).normalize();
+      const len = base.distanceTo(tipOf());
+      const T = C.clone().addScaledVector(D, rel.dot(D)).addScaledVector(out, touch).addScaledVector(along, len * 0.8);
+      aimBone(F.bones[0], tipOf(), T);
+      continue;
+    }
+    for (let k = 0; k < 3; k++) {
+      const b = F.bones[k];
+      const next = () => k < 2 ? F.bones[k + 1].getWorldPosition(new V3()) : b.localToWorld(F.tip.clone());
+      const ax = axF;
+      if (trig) { rotateWorld(b, ax, [18, 38, 22][k] * DEG); continue; }
+      const maxA = [88, 100, 75][k];
+      let a = 0;
+      if (dist(next()) < touch) { rotateWorld(b, ax, [25, 35, 20][k] * DEG); continue; }   // already on the grip: relaxed curl
+      while (a < maxA) {
+        rotateWorld(b, ax, 6 * DEG); a += 6;
+        if (dist(next()) < touch) { rotateWorld(b, ax, -3 * DEG); break; }
+      }
+    }
+  }
+}
 /* put both hands on the weapon: wrist placed back from the grip along the hand, palm facing the grip */
 function armsTo(bones, hands, g, right, down, ctx) {
   const u = g.userData, gr = u.grips || {}, ps = u.poses || {}, hd = u.hand || {};
@@ -221,16 +284,136 @@ function armsTo(bones, hands, g, right, down, ctx) {
   const sR = bones.R_UpperArm.getWorldPosition(new V3()), sL = bones.L_UpperArm.getWorldPosition(new V3());
   const pr = (ctx && ctx.poleR) || [0.45, 0.5], pl = (ctx && ctx.poleL) || [0.3, 0.6];
   const lg = (ctx && ctx.leftGrip) || gr.l;
-  if (gr.r) armTo(bones, hands, 'R', g.localToWorld(gr.r.clone()), POSE[ps.r] || POSE.grip, hd.r, gq, sR.addScaledVector(right, pr[0]).addScaledVector(down, pr[1]));
-  if (lg) armTo(bones, hands, 'L', g.localToWorld(lg.clone()), POSE[(ctx && ctx.leftPose) || ps.l] || POSE.under, hd.l, gq, sL.addScaledVector(right, -pl[0]).addScaledVector(down, pl[1]));
+  const cap = CAPS[u.model === 'twin' ? 'pistol' : u.model] || null, key = g.uuid + ((ctx && ctx.leftPose) || '');
+  const capOf = (c, gp) => c && { C: g.localToWorld(c.c ? new V3(...c.c) : gp.clone()), D: new V3(...c.d).normalize().applyQuaternion(gq), R: c.R };
+  if (gr.r) armTo(bones, hands, 'R', g.localToWorld(gr.r.clone()), POSE[ps.r] || POSE.grip, hd.r, gq, sR.addScaledVector(right, pr[0]).addScaledVector(down, pr[1]),
+    cap && capOf(u.model === 'twin' ? cap.r : cap.r, gr.r), key);
+  if (lg) armTo(bones, hands, 'L', g.localToWorld(lg.clone()), POSE[(ctx && ctx.leftPose) || ps.l] || POSE.under, hd.l, gq, sL.addScaledVector(right, -pl[0]).addScaledVector(down, pl[1]),
+    cap && capOf(u.model === 'twin' ? cap.r : (ctx && ctx.leftGrip) ? null : cap.l, lg), key);
 }
-function armTo(bones, hands, s, gripW, pose, off, gq, pole) {
+function armTo(bones, hands, s, gripW, pose, off, gq, pole, cap, key) {
   const h = hands[s]; if (!h) return;
   const fW = pose[0].clone().applyQuaternion(gq).normalize();
   const nW = pose[1].clone().applyQuaternion(gq); nW.addScaledVector(fW, -nW.dot(fW)).normalize();
   const tgt = gripW.addScaledVector(fW, -(off ? off[0] : 0.6 * h.len)).addScaledVector(nW, -(off ? off[1] : 0.03));
   ik(bones[s + '_UpperArm'], bones[s + '_Forearm'], h.hand, tgt, pole);
   setWorldQuat(h.hand, frameQuat(fW, nW).multiply(h.localFrameInv));
+  if (cap && h.wrapKey !== key) { wrapFingers(h, s, cap.C, cap.D, cap.R, s === 'R', new V3(0, 0, -1).applyQuaternion(gq)); h.wrapKey = key; }
+}
+
+/* ---------- ragdoll ----------
+   On death the skeleton becomes 16 linked points (hips, spine, head, shoulders, elbows, wrists, knees,
+   ankles) that fall under gravity, bounce off the ground and the map's boxes, and drive the bones. */
+const RAG = [
+  ['pel', 'Pelvis', 3], ['chest', 'Spine2', 3], ['neck', 'Neck', 1.2], ['head', null, 1.2],
+  ['lsh', 'L_UpperArm', 1.4], ['lel', 'L_Forearm', 1], ['lwr', 'L_Hand', 0.6],
+  ['rsh', 'R_UpperArm', 1.4], ['rel', 'R_Forearm', 1], ['rwr', 'R_Hand', 0.6],
+  ['lhp', 'L_Thigh', 2], ['lkn', 'L_Calf', 1.5], ['lft', 'L_Foot', 1],
+  ['rhp', 'R_Thigh', 2], ['rkn', 'R_Calf', 1.5], ['rft', 'R_Foot', 1],
+];
+const RI = {}; RAG.forEach((r, i) => { RI[r[0]] = i; });
+const LINKS = [  // [a, b, min factor, max factor] of the rest distance
+  ['pel', 'chest'], ['chest', 'neck'], ['neck', 'head'], ['neck', 'lsh'], ['neck', 'rsh'], ['lsh', 'rsh'],
+  ['lsh', 'lel'], ['lel', 'lwr'], ['rsh', 'rel'], ['rel', 'rwr'],
+  ['pel', 'lhp'], ['pel', 'rhp'], ['lhp', 'rhp'], ['lhp', 'lkn'], ['lkn', 'lft'], ['rhp', 'rkn'], ['rkn', 'rft'],
+  ['lsh', 'lhp'], ['rsh', 'rhp'], ['lsh', 'rhp'], ['rsh', 'lhp'], ['chest', 'lsh'], ['chest', 'rsh'], ['chest', 'lhp'], ['chest', 'rhp'], ['pel', 'neck'],
+  ['head', 'lsh', 0.85, 1.12], ['head', 'rsh', 0.85, 1.12], ['head', 'chest', 0.9, 1.1],
+  ['lsh', 'lwr', 0.4, 1], ['rsh', 'rwr', 0.4, 1], ['lhp', 'lft', 0.62, 1], ['rhp', 'rft', 0.62, 1],
+  ['chest', 'lkn', 0.72, 1.6], ['chest', 'rkn', 0.72, 1.6], ['lkn', 'rkn', 0.3, 3], ['lft', 'rft', 0.25, 4],
+];
+const SEGS = [  // bone driven by the line from one point to another (limbs)
+  ['L_UpperArm', 'lsh', 'lel'], ['L_Forearm', 'lel', 'lwr'], ['R_UpperArm', 'rsh', 'rel'], ['R_Forearm', 'rel', 'rwr'],
+  ['L_Thigh', 'lhp', 'lkn'], ['L_Calf', 'lkn', 'lft'], ['R_Thigh', 'rhp', 'rkn'], ['R_Calf', 'rkn', 'rft'],
+];
+function ragFrame(up, side) {            // rotation from an up vector and a side vector
+  const y = up.clone().normalize(), x = side.clone().addScaledVector(y, -side.dot(y)).normalize(), z = new V3().crossVectors(x, y);
+  return new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
+}
+function makeRagdoll(bones, model) {
+  const n = RAG.length, P = [], O = [], M = RAG.map(r => 1 / r[2]);
+  for (let i = 0; i < n; i++) { P.push(new V3()); O.push(new V3()); }
+  const rest = {};                      // local rotations of every bone we touch, to put back on revive
+  const touched = ['Root', 'Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', ...SEGS.map(s => s[0])].filter(b => bones[b]);
+  let links = [], q0 = {}, a0 = {}, f0 = {}, on = false, still = 0, age = 0, boxes = null, collide = null;
+  const p = k => P[RI[k]];
+  const frames = () => ({
+    low: ragFrame(p('chest').clone().sub(p('pel')), p('lhp').clone().sub(p('rhp'))),
+    up: ragFrame(p('neck').clone().sub(p('chest')), p('lsh').clone().sub(p('rsh'))),
+    head: ragFrame(p('head').clone().sub(p('neck')), p('lsh').clone().sub(p('rsh'))),
+  });
+  const rd = {
+    get on() { return on; },
+    get center() { return P[0]; },
+    start(o) {
+      model.updateMatrixWorld(true);
+      touched.forEach(b => { rest[b] = [bones[b].quaternion.clone(), bones[b].position.clone()]; });
+      RAG.forEach((r, i) => { if (r[1] && bones[r[1]]) bones[r[1]].getWorldPosition(P[i]); });
+      const hn = p('neck').clone(), hh = bones.Head.getWorldPosition(new V3());
+      p('head').copy(hh).addScaledVector(hh.clone().sub(hn).normalize(), 0.09);
+      links = LINKS.map(l => { const d = p(l[0]).distanceTo(p(l[1])); return [RI[l[0]], RI[l[1]], d * (l[2] || 1), d * (l[3] || 1)]; });
+      const F = frames(); f0 = { low: F.low.clone().invert(), up: F.up.clone().invert(), head: F.head.clone().invert() };
+      touched.forEach(b => { q0[b] = bones[b].getWorldQuaternion(new Q()); });
+      SEGS.forEach(([b, a, c]) => { a0[b] = p(c).clone().sub(p(a)).normalize(); });
+      // starting velocity: the body's own motion plus a push from the hit
+      const dt = 1 / 60, dir = (o.dir || new V3(0, 0, 1)).clone().normalize(), pow = o.power || 3, vel = o.vel || new V3();
+      const push = { pel: 0.55, chest: 1, neck: 1.05, head: o.head ? 1.6 : 1.1, lsh: 1, rsh: 1, lel: 0.9, rel: 0.9, lwr: 0.8, rwr: 0.8, lhp: 0.45, rhp: 0.45, lkn: 0.25, rkn: 0.25, lft: 0.1, rft: 0.1 };
+      const fwd = new V3(-dir.x, 0, -dir.z);
+      RAG.forEach((r, i) => {
+        const v = vel.clone().addScaledVector(dir, pow * push[r[0]]);
+        if (o.up) v.y += o.up * (0.6 + 0.4 * Math.random());
+        if (r[0] === 'lkn' || r[0] === 'rkn') v.addScaledVector(fwd, 0.9).y -= 0.6;   // knees buckle
+        v.x += (Math.random() - 0.5) * 0.4; v.z += (Math.random() - 0.5) * 0.4;
+        O[i].copy(P[i]).addScaledVector(v, -dt);
+      });
+      collide = o.collide || null; boxes = null; on = true; still = 0; age = 0;
+    },
+    stop() {
+      if (!on) return; on = false;
+      touched.forEach(b => { if (rest[b]) { bones[b].quaternion.copy(rest[b][0]); bones[b].position.copy(rest[b][1]); } });
+      model.updateMatrixWorld(true);
+    },
+    step(dt) {
+      if (!on) return;
+      age += dt;
+      if (still < 1.2) {
+        const h = Math.min(dt, 1 / 30) / 2, g = -11 * h * h;
+        for (let sub = 0; sub < 2; sub++) {
+          let moved = 0;
+          for (let i = 0; i < n; i++) {
+            const c = P[i], o = O[i], vx = (c.x - o.x) * 0.995, vy = (c.y - o.y) * 0.995, vz = (c.z - o.z) * 0.995;
+            o.copy(c); c.x += vx; c.y += vy + g; c.z += vz; moved += vx * vx + vy * vy + vz * vz;
+          }
+          for (let it = 0; it < 6; it++) {
+            for (const [a, b, lo, hi] of links) {
+              const A = P[a], B = P[b], dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+              const tgt = d < lo ? lo : d > hi ? hi : d; if (tgt === d) continue;
+              const k = (d - tgt) / d / (M[a] + M[b]);
+              A.x += dx * k * M[a]; A.y += dy * k * M[a]; A.z += dz * k * M[a];
+              B.x -= dx * k * M[b]; B.y -= dy * k * M[b]; B.z -= dz * k * M[b];
+            }
+            if (collide && (it & 1)) for (let i = 0; i < n; i++) collide(P[i], O[i], i === RI.head ? 0.11 : i === RI.pel || i === RI.chest ? 0.12 : 0.07);
+          }
+          still = moved < 4e-7 * n && age > 1 ? still + h : 0;
+        }
+      }
+      // drive the bones from the points
+      const F = frames(), lowQ = F.low.clone().multiply(f0.low), upQ = F.up.clone().multiply(f0.up), headQ = F.head.clone().multiply(f0.head);
+      const set = (b, dq) => { if (bones[b]) setWorldQuat(bones[b], dq.clone().multiply(q0[b])); };
+      const root = bones.Root || bones.Pelvis;
+      // hips: rotate, then move so the pelvis bone sits on its point
+      set('Pelvis', lowQ);
+      const pw = bones.Pelvis.getWorldPosition(new V3()), off = p('pel').clone().sub(pw);
+      const rp = root.getWorldPosition(new V3()).add(off); root.parent.worldToLocal(rp); root.position.copy(rp); root.updateMatrixWorld(true);
+      set('Spine', lowQ.clone().slerp(upQ, 0.33)); set('Spine1', lowQ.clone().slerp(upQ, 0.66)); set('Spine2', upQ);
+      set('Neck', upQ.clone().slerp(headQ, 0.5)); set('Head', headQ);
+      SEGS.forEach(([b, a, c]) => {
+        if (!bones[b]) return;
+        const now = p(c).clone().sub(p(a)).normalize();
+        set(b, new Q().setFromUnitVectors(a0[b], now));
+      });
+    },
+  };
+  return rd;
 }
 
 function make(chId, CH) {
@@ -250,10 +433,15 @@ function make(chId, CH) {
   mixer.update(Math.random() * 2);
 
   const up = new V3(0, 1, 0), down = new V3(0, -1, 0);
+  const ragdoll = makeRagdoll(bones, model);
   const soldier = {
+    ragdoll,
+    die(o) { root.updateMatrixWorld(true); ragdoll.start(o || {}); },
+    revive() { ragdoll.stop(); },
     dbg: { bones },
     root, aim, holder, head: headProxy, legs: [new T.Group(), new T.Group()], gun: null, gunId: null, real: true,
     animate(dt, speed, back, pitch) {
+      if (ragdoll.on) { ragdoll.step(dt); return; }
       const sp = Math.abs(speed || 0);
       const tgt = { idle: 0, walk: 0, jog: 0, run: 0 };
       if (sp < 0.3) tgt.idle = 1;
@@ -292,7 +480,7 @@ function make(chId, CH) {
 API.make = make;
 
 /* first-person arms: the same soldier, arms only, attached to the view-model group in front of the camera */
-const FP = { shoulder: [0.0, -0.19, -0.10], yaw: -0.45 };
+const FP = { shoulder: [0.0, -0.28, -0.02], yaw: -0.33 };
 API.makeArms = (chId, CH) => {
   if (!API.ok) return null;
   const { model, bones, root } = cloneModel(chId, CH);
@@ -300,18 +488,32 @@ API.makeArms = (chId, CH) => {
   model.traverse(o => {
     if (!o.isMesh) return;
     if (!o.isSkinnedMesh || !/_body$/.test(o.material.name)) { o.visible = false; return; }
-    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx = g.index.array, bl = o.skeleton.bones;
-    const arm = new Uint8Array(si.count);
+    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx = g.index.array, bl = o.skeleton.bones, pos = g.attributes.position;
+    // bind-space shoulder and elbow joints: the top of the upper arm is cut away, because in first person
+    // the shoulder skin stretches into a flat sheet right in front of the camera
+    const jp = name => { const k = bl.findIndex(b => b.name.replace(/^Bip01_?/, '') === name); return k < 0 ? null : new V3().setFromMatrixPosition(new T.Matrix4().copy(o.skeleton.boneInverses[k]).invert()); };
+    const cut = ['R', 'L'].map(sd => { const a = jp(sd + '_UpperArm'), b = jp(sd + '_Forearm'); return a && b ? { a, r: a.distanceTo(b) * 0.4 } : null; }).filter(Boolean);
+    const arm = new Uint8Array(si.count), pv = new V3();
     for (let v = 0; v < si.count; v++) {
       let wa = 0;
       const js = [si.getX(v), si.getY(v), si.getZ(v), si.getW(v)], ws = [sw.getX(v), sw.getY(v), sw.getZ(v), sw.getW(v)];
       for (let c = 0; c < 4; c++) { const b = bl[js[c]]; if (b && ARM.test(b.name)) wa += ws[c]; }
       arm[v] = wa > 0.5 ? 1 : 0;
+      if (arm[v]) { pv.fromBufferAttribute(pos, v); if (cut.some(c => pv.distanceTo(c.a) < c.r)) arm[v] = 0; }
     }
     const keep = [];
     for (let t = 0; t < idx.length; t += 3) if (arm[idx[t]] && arm[idx[t + 1]] && arm[idx[t + 2]]) keep.push(idx[t], idx[t + 1], idx[t + 2]);
     const ng = new T.BufferGeometry();
     for (const k in g.attributes) ng.setAttribute(k, g.attributes[k]);
+    // arm skin follows only the arm bones (a pull from the hidden chest stretches sleeves into spikes)
+    const nw = sw.clone();
+    for (let v = 0; v < si.count; v++) {
+      if (!arm[v]) continue;
+      const js = [si.getX(v), si.getY(v), si.getZ(v), si.getW(v)], ws = [sw.getX(v), sw.getY(v), sw.getZ(v), sw.getW(v)];
+      let t = 0; for (let c = 0; c < 4; c++) { if (!(bl[js[c]] && ARM.test(bl[js[c]].name))) ws[c] = 0; t += ws[c]; }
+      if (t > 0) nw.setXYZW(v, ws[0] / t, ws[1] / t, ws[2] / t, ws[3] / t);
+    }
+    ng.setAttribute('skinWeight', nw);
     ng.setIndex(keep);
     o.geometry = ng; o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
   });

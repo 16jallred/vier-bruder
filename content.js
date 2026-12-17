@@ -45,21 +45,26 @@ function stairs(x, z, dir, top, width, c, steps) {
 const deck = (x, z, w, d, y, c) => box(x, z, w, d, 0.3, c, y - 0.3);
 
 /* ---------- CHARACTERS ----------
-   Original stylised soldiers inspired by Joe's poster.
-   Call-signs are placeholders: rename them any time. */
+   The four soldiers from Joe's poster, left to right, shortest to tallest.
+   height = real height in metres (the 3D model is scaled to it; boots add 2 cm).
+   build = body type shown in the menu. id must stay the same (it names the model file). */
 const characters = [
-  { id: 'blitz', name: 'Blitz', role: 'Twin pistols', primary: 'twin', secondary: 'smg',
+  { id: 'blitz', name: 'Noello', role: 'Twin pistols', build: 'Marine', height: 1.778, heightLabel: '5\'10"',
+    primary: 'twin', secondary: 'smg',
     look: { skin: '#d9a585', hair: '#d8b25e', cap: null, beard: '#b8894a', beardSize: 0.5,
             glasses: null, bandana: '#1d1d1f', camo: ['#5a584e', '#3a3830', '#7a7563'], vest: '#34332d' } },
-  { id: 'boom', name: 'Boom', role: 'Rocket launcher', primary: 'launcher', secondary: 'smg',
+  { id: 'boom', name: 'Hunty Bundy', role: 'Rocket launcher', build: 'Heavy gunner', height: 1.803, heightLabel: '5\'11"',
+    primary: 'launcher', secondary: 'smg',
     look: { skin: '#c98f6c', hair: null, cap: '#6b5136', capBack: false, beard: '#5a3d26', beardSize: 1,
-            glasses: 'sun', bandana: '#1d1d1f', rolled: true, tattoo: true, camo: ['#5c5848', '#3b382c', '#7d7660'], vest: '#38362d' } },
-  { id: 'hawk', name: 'Hawk', role: 'Sniper', primary: 'sniper', secondary: 'pistol',
+            glasses: 'sun', bandana: '#1d1d1f', rolled: true, camo: ['#5c5848', '#3b382c', '#7d7660'], vest: '#38362d' } },
+  { id: 'hawk', name: 'Yosephine', role: 'Sniper', build: 'Special ops', height: 1.854, heightLabel: '6\'1"',
+    primary: 'sniper', secondary: 'pistol',
     look: { skin: '#cf9a78', hair: '#2a211b', cap: null, beard: '#3a2a1e', beardSize: 0.9,
             glasses: 'clear', bandana: '#1d1d1f', camo: ['#55554a', '#36362c', '#727060'], vest: '#303029' } },
-  { id: 'rust', name: 'Rust', role: 'Assault rifle', primary: 'rifle', secondary: 'pistol',
+  { id: 'rust', name: 'Jakobugath', role: 'Assault rifle', build: 'Assaulter', height: 1.905, heightLabel: '6\'3"',
+    primary: 'rifle', secondary: 'pistol',
     look: { skin: '#e0ae8c', hair: null, cap: '#141414', capBack: true, beard: '#b5562a', beardSize: 1.1,
-            glasses: null, bandana: '#1d1d1f', rolled: true, camo: ['#5a574c', '#39372d', '#7a7666'], vest: '#33322b' } },
+            glasses: null, bandana: '#1d1d1f', rolled: true, tattoo: true, camo: ['#5a574c', '#39372d', '#7a7666'], vest: '#33322b' } },
 ];
 
 /* ---------- WEAPONS ----------
