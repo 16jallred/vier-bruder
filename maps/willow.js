@@ -1,6 +1,8 @@
-/* Willow Run — a suburban neighbourhood map (1 unit = 1 m, +x east, +z south).
-   Playable area: the commons with the tennis court, the basketball pad behind its fence, the clubhouse,
-   pool, playground, parking lot, lawns and the townhomes around them. Buildings are solid, not enterable.
+/* Willow Run — Joe's neighbourhood (1 unit = 1 m, +x east, +z south), traced from satellite screenshots, aerial and listing photos.
+   Playable: the whole road loop and everything inside it — the commons with the tennis court, the hoop behind its fence,
+   clubhouse, pool (you can wade and swim in it), playground, lawns, and the townhomes and one-storey duplexes.
+   The houses across the road all the way round are the edge of the map: walls fill the gaps between them, and the
+   streets that leave the neighbourhood are closed with gates. Buildings are solid, not enterable.
    town.js draws every piece; game.js gets the colliders. To move something, change its numbers here. */
 (() => {
 'use strict';
@@ -8,30 +10,115 @@ const C = window.VB_CONTENT; if (!C) return;
 const D = [];
 // a point in a turned frame: origin o, angle a (degrees from +x toward +z), along s, across v
 const at = (o, a, s, v) => { const r = a * Math.PI / 180; return [o[0] + s * Math.cos(r) - v * Math.sin(r), o[1] + s * Math.sin(r) + v * Math.cos(r)]; };
-const ROOF = ['terra', 'terra', 'rose', 'clay', 'brown'];
+const deg = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI;
+// a polyline with its corners rounded (radius r); closed joins the last point back to the first
+function rounded(pts, r, closed) {
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    if (!closed && (i === 0 || i === n - 1)) { out.push(p); continue; }
+    const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n], la = Math.hypot(p[0] - a[0], p[1] - a[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const u = [(p[0] - a[0]) / la, (p[1] - a[1]) / la], w = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb], turn = Math.acos(Math.max(-1, Math.min(1, u[0] * w[0] + u[1] * w[1])));
+    if (turn < 0.03) { out.push(p); continue; }
+    const t = Math.min(r * Math.tan(turn / 2), la * 0.45, lb * 0.45), p0 = [p[0] - u[0] * t, p[1] - u[1] * t], p1 = [p[0] + w[0] * t, p[1] + w[1] * t];
+    for (let k = 0; k <= 6; k++) { const s = k / 6, m0 = (1 - s) * (1 - s), m1 = 2 * s * (1 - s), m2 = s * s; out.push([m0 * p0[0] + m1 * p[0] + m2 * p1[0], m0 * p0[1] + m1 * p[1] + m2 * p1[1]]); }
+  }
+  if (closed) out.push(out[0]);
+  return out;
+}
 
-/* ---------- townhome rows along the curved street (north-east) ---------- */
+/* ---------- the road loop and the streets that leave it ---------- */
+const LOOP = rounded([[-91.5, -108.5], [-4, -108.5], [6.5, -103.5], [12.2, -97.8], [46.5, -60.8], [55, -54], [76.5, -53], [76.5, 110], [-91.5, 110]], 9, true);
+D.push({ t: 'street', w: 9, pts: LOOP });
+const EXITS = [[[-74, -112], [-74, -165]], [[-16.5, -112], [-16.5, -165]], [[77.6, -57], [80, -120]], [[80, 110], [140, 108.5]]];
+EXITS.forEach(pts => D.push({ t: 'street', w: 9, pts }));
+
+/* ---------- the outer ring: the houses across the road all the way round are the edge of the map ---------- */
+// their front line, clockwise from the north-west corner; walls stand 1.6 m behind it in every gap between houses
+const RING = [[-97.5, -114.5], [2, -114.5], [12.5, -109.7], [51.3, -65.1], [56, -60], [85.5, -60], [85.5, 116], [-97.5, 116]];
+const norm = v => { const l = Math.hypot(v[0], v[1]); return [v[0] / l, v[1] / l]; };
+function offset(poly, d) {   // a closed outline pushed outward by d
+  const n = poly.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p = poly[i], a = poly[(i - 1 + n) % n], b = poly[(i + 1) % n];
+    const e1 = norm([p[0] - a[0], p[1] - a[1]]), e2 = norm([b[0] - p[0], b[1] - p[1]]), n1 = [e1[1], -e1[0]], n2 = [e2[1], -e2[0]];
+    const m = norm([n1[0] + n2[0], n1[1] + n2[1]]), k = d / (m[0] * n1[0] + m[1] * n1[1]);
+    out.push([p[0] + m[0] * k, p[1] + m[1] * k]);
+  }
+  return out;
+}
+// closed gates where the streets leave: [x, z, turn]
+const GATES = [[-74, -116.1, 0], [-16.5, -116.1, 0], [78.2, -61.6, 0], [87.1, 109.5, 90]];
+GATES.forEach(([x, z, a]) => D.push({ t: 'gate', x, z, a, w: 10 }));
+{
+  const W = offset(RING, 1.6); W.push(W[0]);
+  for (let i = 0; i + 1 < W.length; i++) {
+    const a = W[i], b = W[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], cuts = [];
+    GATES.forEach(([gx, gz]) => { const t = (gx - a[0]) * u[0] + (gz - a[1]) * u[1], off = Math.abs(-(gx - a[0]) * u[1] + (gz - a[1]) * u[0]); if (off < 0.8 && t > 0 && t < L) cuts.push([t - 5.75, t + 5.75]); });
+    cuts.sort((p, q) => p[0] - q[0]);
+    let t0 = 0;
+    const seg = (t1, t2) => D.push({ t: 'wall', h: 1.9, pts: [[a[0] + u[0] * t1, a[1] + u[1] * t1], [a[0] + u[0] * t2, a[1] + u[1] * t2]] });
+    cuts.forEach(([c0, c1]) => { if (c0 > t0 + 0.1) seg(t0, c0); t0 = c1; });
+    if (L > t0 + 0.1) seg(t0, L);
+  }
+}
+// one outer house: front centre on the front line, a = turn so the front (local +z) faces the road
+// kinds: d = one-storey duplex, s = one-storey single house, t = two-storey house
+const ringHouse = (fx, fz, a, w, dd, kind, i, drive) => {
+  const r = a * Math.PI / 180, x = fx + Math.sin(r) * dd / 2, z = fz - Math.cos(r) * dd / 2;
+  if (kind === 't') D.push({ t: 'house', x, z, a, w, d: dd, h: 5.6, front: 'z+', gw: 5, balc: i % 3 === 0 ? ['z+'] : undefined, chimney: i % 2 === 0, skip: 0.15 });
+  else D.push({ t: 'units', x, z, a, n: kind === 's' ? 1 : 2, uw: kind === 's' ? w : w / 2, ud: dd, patio: false, back: false, drive });
+};
+// north side (exits at x -74 and -16.5)
+[[-89.5, 15, 'd'], [-60.5, 13, 't'], [-46, 12, 'd'], [-31, 14, 't'], [-4, 12, 'd']].forEach(([x, w, k], i) => ringHouse(x, -114.5, 0, w, 12, k, i, 1.4));
+ringHouse(7.25, -112.1, 24.6, 9, 11, 's', 0, 1.4);
+// north-east, along the curved street: two-storey townhomes
 const RO = [-4, -86], RA = 49;
-const LOW = ['brown', 'dkbrown', 'terra', 'dkbrown', 'brown'];
-[-6, 6, 18, 30, 42, 54, 66].forEach((s, i) => { const [x, z] = at(RO, RA, s, 3); D.push({ t: 'house', x, z, a: RA, w: 9.5, d: 9, h: 3.4, front: 'z-', roof: LOW[i % 5], ac: 1 + (i % 2) }); });
-[0, 12, 24, 36, 48, 60, 72].forEach((s, i) => { const [x, z] = at(RO, RA, s, -9); D.push({ t: 'house', x, z, a: RA, w: 9.5, d: 9, h: 3.4, front: 'z-', roof: LOW[(i + 2) % 5], ac: 1 + ((i + 1) % 2) }); });
-[-2, 10, 22, 34, 46, 58].forEach((s, i) => { const [x, z] = at(RO, RA, s, -33); D.push({ t: 'house', x, z, a: RA, w: 10, d: 10, h: 5.6, front: 'z+', roof: ['terra', 'dkbrown', 'terra'][i % 3], gable: i % 3 === 1, chimney: i % 2 === 0 }); });
-{ const a = at(RO, RA, -24, -20), b = at(RO, RA, 86, -20); D.push({ t: 'street', w: 11, pts: [a, b] }); }
-{ const a = at(RO, RA, -24, -14.5), b = at(RO, RA, 86, -14.5); D.push({ t: 'path', k: 'walk', w: 1.6, pts: [a, b] }); }
-{ const a = at(RO, RA, -24, -25.5), b = at(RO, RA, 86, -25.5); D.push({ t: 'path', k: 'walk', w: 1.6, pts: [a, b] }); }
-{ const a = at(RO, RA, -16, -39.5), b = at(RO, RA, 70, -39.5); D.push({ t: 'wall', pts: [a, b], h: 1.9 }); }   // back yard wall behind the far row
-// back yard walls between the near-row units and the court walkway
-[0, 12, 24, 36, 48, 60].forEach(s => { const [x, z] = at(RO, RA, s, 5.6); D.push({ t: 'wall', x, z, w: 2.4, d: 0.2, h: 1.6, a: RA + 90 }); });
+[-2, 10, 22, 34, 46].forEach((s, i) => { const [x, z] = at(RO, RA, s, -28); ringHouse(x, z, RA, 10, 10, i % 2 ? 'd' : 't', i + 1, 2.4); });
+ringHouse(62.5, -60, 0, 12, 12, 'd', 0, 4);
+// east side
+[-48, -28, -8, 12, 32, 52, 72, 92].forEach((z, i) => ringHouse(85.5, z, 90, 14, 13, ['d', 't', 'd', 'd', 't', 'd', 's', 'd'][i], i, 4.4));
+// south side
+[78, 64, 50, 36, 22, 8, -6, -20, -34, -48, -62, -76, -90].forEach((x, i) => ringHouse(x, 116, 180, 12, 12, ['d', 'd', 't', 'd', 's', 'd', 'd', 't', 'd', 'd', 's', 'd', 't'][i], i, 1.4));
+// west side
+[108, 94, 80, 66, 52, 38, 24, 10, -4, -18, -32, -46, -60, -74, -88, -102].forEach((z, i) => ringHouse(-97.5, z, -90, 12, 12, ['t', 'd', 'd', 't', 'd', 's', 't', 'd', 'd', 't', 'd', 'd', 't', 'd', 's', 'd'][i], i, 1.4));
+// past the north-east gate: homes along the street that leaves
+[[67, -76, 90], [67, -92, 90], [91, -76, -90], [91, -92, -90], [67, -108, 90]].forEach(([x, z, a], i) => D.push({ t: 'house', x, z, a, w: 13, d: 11, h: i % 2 ? 3.4 : 5.6, front: 'z+', noCol: true, skip: 0.3 }));
+// beyond: the rest of town
+D.push({ t: 'sprawl', rect: [-216, -216, 216, 216], skipPoly: offset(RING.filter((p, i) => i !== 3), 21), lot: 24, r: 165,
+  clear: [[-80, -175, -68, -112], [-22.5, -175, -10.5, -112], [60, -125, 98, -57], [80, 102, 150, 116]] });
 
-/* ---------- north edge ---------- */
-D.push({ t: 'house', x: -55, z: -83, w: 10, d: 9, h: 5.6, front: 'z-', roof: 'terra', balc: ['z+'], chimney: true });
-D.push({ t: 'house', x: -40, z: -84.5, w: 9, d: 10, h: 5.6, front: 'z-', roof: 'terra', balc: ['x+'] });
-[-80, -66, -52, -38, -24, -10].forEach((x, i) => D.push({ t: 'house', x, z: -96, w: 11, d: 11, h: i % 2 ? 5.6 : 3.6, front: 'z-', roof: ROOF[i % 5], noCol: true }));
-D.push({ t: 'street', w: 10, pts: [[-110, -108], [22, -108]] });
+/* ---------- inside the loop: one-storey duplexes with walled patios (open gates at both ends) ---------- */
+// north row along the street, garages to the street, patios to the south
+[[-76, 8.4], [-57.5, 7.5], [-40, 7.5], [-14, 8]].forEach(([x, uw]) => D.push({ t: 'units', x, z: -92, a: 180, n: 2, uw, ud: 17, drive: 3.4 }));
+// north-east rows between the curved street and the tennis court: garages to the street, patios toward the court
+[8, 27, 46].forEach(s => { const [x, z] = at(RO, RA, s, -7); D.push({ t: 'units', x, z, a: RA + 180, n: 2, uw: 9, ud: 13, drive: 2 }); });
+D.push({ t: 'units', x: 44, z: -41, a: -135, n: 2, uw: 9, ud: 15, drive: 4 });
+D.push({ t: 'units', x: 61.5, z: -40, a: -90, n: 2, uw: 7, ud: 17, drive: 2 });
+// east band: pairs of rows back to back; the west row's patios face the lawns and pool, the east row's garages face the street
+[[-31, -11, 48, 59, 70, 2], [-9, 15, 41, 56, 70, 2], [17, 42, 40, 55, 70, 2], [44, 68, 37, 51, 65, 7]].forEach(([z0, z1, xa, xb, xc, dr]) => {
+  const z = (z0 + z1) / 2, uw = (z1 - z0) / 2;
+  D.push({ t: 'units', x: (xa + xb) / 2, z, a: -90, n: 2, uw, ud: xb - xa, front: false, garage: false });
+  D.push({ t: 'units', x: (xb + xc) / 2, z, a: -90, n: 2, uw, ud: xc - xb, patio: false, back: false, drive: dr });
+});
+// south band: north rows' patios face the lawns, south rows' garages face the street
+[[-81, -53], [-48, -24], [-20, 5], [8, 35], [38, 60]].forEach(([x0, x1]) => {
+  const x = (x0 + x1) / 2, uw = (x1 - x0) / 2;
+  D.push({ t: 'units', x, z: 76.25, a: 0, n: 2, uw, ud: 15.5, front: false, garage: false });
+  D.push({ t: 'units', x, z: 92.75, a: 0, n: 2, uw, ud: 17.5, patio: false, back: false, drive: 4 });
+});
+D.push({ t: 'pad', k: 'concrete', pts: [[63, 78], [71.6, 78], [71.6, 104], [63, 104]] });
+[[67.3, 84, 90, '#e9e9e6'], [67.3, 99.5, 90, '#26292d']].forEach(([x, z, a, c]) => D.push({ t: 'car', x, z, a, c }));
 
-/* ---------- north-west block of townhomes ---------- */
-[[-50, -66, 20, 10, 0, ['z+']], [-36, -56, 16, 12, 0, ['x+']], [-37, -66, 7, 7, 35], [-55, -58, 10, 6, 0], [-35.5, -40.5, 13, 15, 0, ['x+']], [-50.5, -29, 19, 10, 0, ['z+']], [-43, -34, 9, 9, 0]]
-  .forEach(([x, z, w, d, a, balc], i) => D.push({ t: 'house', x, z, w, d, a, h: 5.6, garage: false, roof: 'terra', balc, chimney: i % 2 === 1 }));
+/* ---------- north-west: two-storey townhomes with balconies, parking along the west street ---------- */
+[[-77.5, -71, 15, 15, 0, ['z+'], 'x-'], [-57.5, -65.5, 24, 12, 0, ['z+']], [-36, -56, 16, 12, 0, ['x+']], [-37, -66, 7, 7, 35], [-35.5, -40.5, 13, 15, 0, ['x+']], [-50.5, -29, 19, 10, 0, ['z+']], [-43, -34, 9, 9, 0], [-70, -33, 20, 18, 0, ['z-'], 'x-']]
+  .forEach(([x, z, w, d, a, balc, front], i) => D.push({ t: 'house', x, z, w, d, a, h: 5.6, garage: false, front, roof: 'terra', balc, chimney: i % 2 === 1 }));
+[[-62, -44], [46, 66]].forEach(([z0, z1]) => {
+  D.push({ t: 'pad', k: 'asphalt', pts: [[-86.6, z0], [-80, z0], [-80, z1], [-86.6, z1]] });
+  D.push({ t: 'stalls', x: -83.3, z: (z0 + z1) / 2, a: 90, n: Math.floor((z1 - z0) / 2.75) });
+});
+[[-83.3, -59.875, 0, '#e9e9e6'], [-83.3, -54.375, 180], [-83.3, -48.875, 0, '#8a1f1f'], [-83.3, 47.75, 0, '#1f3e6b'], [-83.3, 56, 180], [-83.3, 61.5, 0, '#c4c7cb']]
+  .forEach(([x, z, a, c]) => D.push({ t: 'car', x, z, a, c }));
 
 /* ---------- parking lot west of the clubhouse ---------- */
 D.push({ t: 'pad', k: 'asphalt', pts: [[-54, -23], [-26, -23], [-26, -12], [-12, 8], [-54, 8]] });
@@ -43,11 +130,12 @@ D.push({ t: 'car', x: -20, z: 1.5, a: 54, type: 'pickup', c: '#c4c7cb' });
 D.push({ t: 'lamp', x: -53.2, z: -5.1, h: 6.5 }, { t: 'lamp', x: -31, z: -5.1, h: 6.5 });
 D.push({ t: 'mail', x: -27.5, z: 10, a: 0 }, { t: 'hydrant', x: -25.5, z: 10.2 });
 
-/* ---------- south-west block ---------- */
-[[-50, 24, 20, 14, 0, ['z-']], [-34.5, 32.5, 15, 11, 0, ['x+']], [-38, 22, 8, 8, 45], [-35, 46.5, 16, 11, 0, ['x+']], [-50, 57.5, 20, 11, 0, ['z-']], [-36, 56, 10, 8, -30]]
-  .forEach(([x, z, w, d, a, balc], i) => D.push({ t: 'house', x, z, w, d, a, h: 5.6, garage: false, roof: 'terra', balc, chimney: i % 2 === 0 }));
+/* ---------- south-west block of two-storey townhomes ---------- */
+[[-64, 24.5, 32, 15, 0, ['z-']], [-34.5, 32.5, 15, 11, 0, ['x+']], [-38, 22, 8, 8, 45], [-35, 46.5, 16, 11, 0, ['x+']], [-50, 57.5, 20, 11, 0, ['z-']], [-36, 56, 10, 8, -30], [-70, 57, 18, 13, 0, ['z-'], 'x-']]
+  .forEach(([x, z, w, d, a, balc, front], i) => D.push({ t: 'house', x, z, w, d, a, h: 5.6, garage: false, front, roof: 'terra', balc, chimney: i % 2 === 0 }));
 D.push({ t: 'enclosure', x: -17.2, z: 35.5, w: 3.6, d: 3, a: 0 });
 
+const POOLS = [[0, 0, 24, 6.9, 1.8], [-8.79, -4.99, 6.42, 3.08, 1.0]];
 /* ---------- clubhouse, pool, BBQ and putting green, laid out in the pool's frame (s along the pool, v away from the clubhouse) ---------- */
 const PO = [16.7, 15.3], PA = -38, P = (s, v) => at(PO, PA, s, v);
 const inPool = (s, v, o) => { const [x, z] = P(s, v); return Object.assign({ x, z, a: PA }, o); };
@@ -61,7 +149,7 @@ D.push(inPool(0.5, -19.2, { t: 'sunroom', w: 11.6, d: 7.2, h: 3.0 }));
 D.push(inPool(-9.45, -12.05, { t: 'house', w: 3.9, d: 5.1, h: 3.0, pitch: 24, roof: 'red', tone: '#f3f0ea', garage: false, skip: 0.5, shrubs: false }));
 // pool: long pool with a small pool joined at its north-west corner, deck, raised patio, black iron fence with gates on both sides
 D.push(inPool(0, 0, { t: 'pool',
-  pools: [[0, 0, 24, 6.9], [-8.78, -5.0, 6.4, 3.06]],
+  pools: POOLS,
   decks: [[-18.2, 19.1, -8.5, 8.19], [-18.2, -7.4, -12.3, -8.5]],
   patio: [[-7.4, 16.4, -15.6, -8.5, 0.38], [16.4, 19.1, -14.6, -8.5, 0.38]], steps: [-2.95, 1.9],
   ladders: [[10.4, 3.45], [10.4, -3.45], [-6.3, -6.53]],
@@ -102,19 +190,6 @@ const ring = []; for (let g = -110; g <= 120; g += 10) { const r = g * Math.PI /
   [P(-18.7, -10.3), P(-24.3, -10.6)],
 ].forEach(pts => D.push({ t: 'path', k: 'walk', w: 1.8, pts }));
 
-/* ---------- east townhome blocks ---------- */
-[[49, -6, 12, 12], [49, 7, 12, 12], [62.5, -6, 13, 12], [62.5, 7, 13, 12], [60, -21.5, 18, 14], [47, 26, 14, 10], [47, 36, 14, 9], [62, 30, 14, 18], [45, 50, 12, 10], [45, 61, 12, 10], [57, 56, 10, 20]]
-  .forEach(([x, z, w, d], i) => D.push({ t: 'house', x, z, w, d, a: 0, h: 5.6, front: 'x+', roof: ['slate', 'dkbrown'][i % 2], gable: true, chimney: i % 4 === 1 }));
-D.push({ t: 'street', w: 10, pts: [[76, -40], [76, 125]] });
-
-/* ---------- south and west rows outside the wall ---------- */
-const MIX = ['terra', 'dkbrown', 'terra', 'slate', 'terra'];
-for (let x = -80; x <= 70; x += 12) { const i = (x + 80) / 12 | 0; D.push({ t: 'house', x, z: 74, w: 10, d: 11, h: 5.6, front: 'z+', roof: MIX[i % 5], gable: i % 3 === 1, noCol: true }); D.push({ t: 'house', x: x + 5, z: 92, w: 10, d: 11, h: x % 24 ? 5.6 : 3.6, front: 'z-', roof: MIX[(i + 2) % 5], gable: i % 4 === 2, noCol: true }); }
-D.push({ t: 'street', w: 6, pts: [[-95, 83], [85, 83]] }, { t: 'street', w: 10, pts: [[-110, 106], [100, 106]] });
-for (let z = -88; z <= 100; z += 14) D.push({ t: 'house', x: -76, z, w: 11, d: 12, h: 5.6, front: 'x-', roof: MIX[((z + 88) / 14 | 0) % 5], noCol: true });
-D.push({ t: 'street', w: 10, pts: [[-90, -120], [-90, 120]] });
-D.push({ t: 'sprawl', rect: [-200, -200, 200, 200], skip: [-110, -130, 90, 115], lot: 24, r: 160 });
-
 /* ---------- trees ---------- */
 [[-24, -80, 1.1], [-16, -76, 1.0], [-26, -68, 1.2], [-19, -63, 0.9], [-27, -54, 1.1], [-21, -47, 1.0], [-25, -37, 0.9], [-15, -31, 0.8], [-12, -79, 0.9],
  [-28.6, -5, 0.8], [-36, 12, 0.9], [-48, 12, 1.0], [31, -22, 1.0], [39, -17, 0.9], [34, -6, 0.9],
@@ -128,18 +203,33 @@ D.push({ t: 'sprawl', rect: [-200, -200, 200, 200], skip: [-110, -130, 90, 115],
 [[27.5, -9, 10]].forEach(([x, z, a]) => D.push({ t: 'picnic', x, z, a }));
 [[-5, -21], P(21.5, -13.0)].forEach(([x, z]) => D.push({ t: 'trash', x, z }));
 
+
+/* ---------- palms and trees in the front yards along the loop ---------- */
+[[-86, -100, 7.5], [-60, -102.5, 8], [-30, -102.5, 7], [22, -84, 8.2], [72, -40, 7.6], [71.5, 20, 8], [71.5, 70, 7.4], [40, 104, 8], [-10, 104, 7.8], [-60, 104, 7.2], [-85, 30, 8], [-85, -12, 7.6]]
+  .forEach(([x, z, h]) => D.push({ t: 'palm', x, z, h }));
+[[-85.5, 80, 1.0], [-85.5, -86, 0.9], [70.5, -24, 0.95], [70.5, 52, 1.05], [-38, 103.5, 0.9], [26, 103.5, 1.0]].forEach(([x, z, s]) => D.push({ t: 'bare', x, z, s }));
+
+/* ---------- the pool's water: where players wade and swim, and the hole it leaves in the ground ---------- */
+const water = POOLS.map(([s, v, L, Wd, depth]) => { const [x, z] = P(s, v); return { x, z, a: PA, w: L, d: Wd, floor: -depth, surf: -0.1 }; });
+const holes = [[[-12, 3.45], [12, 3.45], [12, -3.45], [-5.58, -3.45], [-5.58, -6.53], [-12, -6.53]].map(([s, v]) => P(s, v))];
+
+// nav points for bots: round the loop every ~25 m, then the commons
+const navLoop = []; { let need = 0; for (let i = 0; i + 1 < LOOP.length; i++) { const a = LOOP[i], b = LOOP[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); let t = need; for (; t < L; t += 25) navLoop.push([Math.round((a[0] + (b[0] - a[0]) * t / L) * 10) / 10, Math.round((a[1] + (b[1] - a[1]) * t / L) * 10) / 10]); need = t - L; } }
+
 const willow = {
-  id: 'willow', name: 'Willow Run', blurb: 'The neighborhood: tennis court, hoop, pool, playground, open lawns.',
-  size: 60, bounds: [-54, -88, 48, 66], center: [0, -10], wallH: 1.9, wallKind: 'cmu', wall: '#c9b694',
+  id: 'willow', name: 'Willow Run', blurb: 'The neighborhood: the full street loop, tennis court, hoop, pool you can swim in, playground and duplexes.',
+  size: 110, bounds: [-112, -130, 101, 131], center: [0, 0], wallH: 0,
   ground: '#878556', groundTex: { name: 'grass', tile: 5, lerp: 0.24, mul: 0.85, ns: 1.2 },
-  sky: ['#3f7cc4', '#8fbbe3', '#dfe9ef'], fog: ['#cdd9e3', 90, 480], cloud: '#ffffff',
+  sky: ['#3f7cc4', '#8fbbe3', '#dfe9ef'], fog: ['#cdd9e3', 110, 520], cloud: '#ffffff',
   sun: ['#fff3dc', 1.0, [-45, 38, 55]], hemi: ['#dfeaff', '#8a8060', 0.8],
   showcase: { x: 17, z: -30, yaw: Math.PI },
   boxes: [],
   decor: D,
-  spawns: [[-40, -14], [-22, -58], [-10, -32], [28, -26], [38, -4], [28, 36], [5, 46], [-20, 44], [-14, -84], [-7, 20], [22, 57], [30.8, -76.4]],
-  teamSpawns: { A: [[-22, -66], [-8, -34], [30.8, -76.4], [28, -26]], B: [[5, 48], [24, 58], [-18, 50], [36, 30]] },
-  nav: [[-30, -30], [-36, 4], [-18, -28], [0, -30], [12, -20], [25, -12], [40, 8], [30, 22], [6, 36], [-20, 20], [-28, 12], [-20, 62], [0, 62], [34, 62], [-2, -70], [15.3, -49.8], [40.6, -65.1], [-30, -86], [-10, -60], [44, -40]],
+  water, holes,
+  spawns: [[-40, -14], [-22, -58], [-10, -32], [28, -26], [38, -4], [28, 36], [5, 46], [-20, 44], [-14, -79], [-7, 20], [22, 57], [30.5, -77.6],
+    [-60, -108.5], [-91.5, -40], [-91.5, 40], [-40, 110], [30, 110], [76.5, 60], [76.5, -20], [10, -101]],
+  teamSpawns: { A: [[-40, -108.5], [-10, -60], [10, -101], [-60, -79]], B: [[-30, 110], [20, 110], [-10, 60], [30, 60]] },
+  nav: navLoop.concat([[-30, -30], [-36, 4], [-18, -28], [0, -30], [12, -20], [25, -12], [36, 8], [30, 22], [6, 36], [-20, 20], [-28, 12], [-20, 62], [0, 62], [34, 62], [-2, -70], [15.3, -49.8], [-30, -79], [-10, -60]]),
 };
 C.maps.push(willow);
 })();

@@ -176,13 +176,15 @@ function facadeTex() {
     x.fillStyle = '#3d3630'; x.fillRect(768, 0, 256, 256);
     glass(780, 12, 112, 232); glass(900, 12, 112, 232);
     // garage door (raised panels) at [0,512) x [256,512)
-    x.fillStyle = '#d3cdc0'; x.fillRect(0, 256, 512, 256);
+    x.fillStyle = '#c4bdaf'; x.fillRect(0, 256, 512, 256);
     for (let r = 0; r < 4; r++) {
-      x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, 256 + r * 64, 512, 3);
+      x.fillStyle = 'rgba(0,0,0,0.34)'; x.fillRect(0, 256 + r * 64, 512, 4);
+      x.fillStyle = 'rgba(255,255,255,0.25)'; x.fillRect(0, 256 + r * 64 + 4, 512, 2);
       for (let k = 0; k < 8; k++) {
-        const px = 10 + k * 62, py = 256 + r * 64 + 10;
-        x.fillStyle = 'rgba(0,0,0,0.10)'; x.fillRect(px, py, 54, 44);
-        x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(px, py, 54, 3); x.fillRect(px, py, 3, 44);
+        const px = 10 + k * 62, py = 256 + r * 64 + 12;
+        x.fillStyle = 'rgba(0,0,0,0.13)'; x.fillRect(px, py, 54, 42);
+        x.fillStyle = 'rgba(255,255,255,0.45)'; x.fillRect(px, py, 54, 3); x.fillRect(px, py, 3, 42);
+        x.fillStyle = 'rgba(0,0,0,0.26)'; x.fillRect(px, py + 39, 54, 3); x.fillRect(px + 51, py, 3, 42);
       }
     }
     // front door at [512,640) x [256,512)
@@ -206,7 +208,9 @@ function facade(f, kind, w, h, lx, y, lz, ry) {   // a flat facade piece (window
 const TONES = ['#ebe6dc', '#e6dfd2', '#eee9e1', '#e2dacc', '#f0ebe2', '#e8e1d5', '#ded5c6', '#eae4da'];
 // roof colours multiply the tile texture; the grey ones use a grey tile (rooftile_g)
 const ROOFS = { terra: '#f2e2d6', rose: '#d6bcbc', brown: '#aa968c', clay: '#f0cdb6', red: '#c88e7e', grey: '#d6d0ca', slate: '#a9a29b', dkbrown: '#bca494' };
-const GREY = { grey: 1, slate: 1, dkbrown: 1 };
+const GREY = {};
+const ROOF_ONE = '#ddeeff';   // every roof in Willow Run: the same terracotta tile (Joe, 2026-12-17)
+const roofCol = () => kc(ROOF_ONE, 0.84);
 const stuccoMat = () => texMat('stucco', 2, '#ffffff', { vc: true, ns: 1.3 });
 const roofMat = () => texMat('rooftile', 2, '#ffffff', { vc: true, rough: 0.75, ns: 1.4 });
 const trimMat = () => pm(kc('#e7e0d0', 0.6), 0.8);
@@ -235,7 +239,7 @@ function gableTri(S, hr, e = 0) {
 }
 function houseGeo(d, colf) {
   const f = frame(d.x, d.z, d.a || 0), w = d.w, dp = d.d, h = d.h || 5.6, two = h > 4.6;
-  const tone = kc(d.tone || pick(TONES), 0.6), grey = !!GREY[d.roof], roofC = kc(ROOFS[d.roof] || d.roof || ROOFS.terra, 0.78);
+  const tone = kc(d.tone || pick(TONES), 0.6), grey = false, roofC = roofCol();
   const rk = grey ? 'roofg' : 'roof', rm = grey ? roofMatG : roofMat, ck = grey ? 'capg' : 'cap', cm = grey ? capMatG : capMat;
   if (d.brick) {      // brick walls with a white stucco band under the eaves
     const bh = h - 0.55;
@@ -340,6 +344,111 @@ function houseGeo(d, colf) {
   return f;
 }
 W.kinds.house = (d, g, anim, col) => { houseGeo(d, col); return true; };
+// ridge and hip caps of a hip roof made by hipRoof(), centred at local (cx, cz) of frame f
+function hipCaps(f, u, cx, y0, cz, capC) {
+  const Pt = (lx, y, lz) => { const p = u.swap ? [lz, -lx] : [lx, lz]; const q = f.at(cx + p[0], cz + p[1]); return new V3(q[0], y, q[1]); };
+  const r1 = Pt(-u.rl, y0 + u.hr, 0), r2 = Pt(u.rl, y0 + u.hr, 0);
+  [[Pt(-u.L / 2, y0, -u.S / 2), r1], [Pt(-u.L / 2, y0, u.S / 2), r1], [Pt(u.L / 2, y0, -u.S / 2), r2], [Pt(u.L / 2, y0, u.S / 2), r2], [r1, r2]].forEach(([a, b]) => {
+    if (a.distanceTo(b) > 0.2) put('cap', capMat, cyl(5), between(a, b, 0.11), capC);
+  });
+}
+/* ---------- one-storey duplexes (Willow Run, from the listing photos): units side by side under one hip roof,
+   garages, doors and drives on the street side (+z); on the back (-z) each unit has a covered patio under its own
+   hip wing, with square posts, a low stucco wall and an open iron side gate at each end of the building.
+   { x, z, a, n, uw (unit width), ud (depth), h, pd (patio depth), patio, garage, drive, front, back, tone } ---------- */
+const gateM = () => { const m = picketMat(); m.userData.noShadow = true; return m; };
+W.kinds.units = (d, g, anim, col) => {
+  const f = frame(d.x, d.z, d.a || 0), n = d.n || 2, uw = d.uw || 9.6, ud = d.ud || 13, h = d.h || 2.8, pitch = d.pitch || 24, oh = 0.55;
+  const tp = Math.tan(pitch * D2R), L = n * uw, hasP = d.patio !== false, pd = hasP ? (d.pd || 3.3) : 0, zb = -ud / 2 + pd, bd = ud / 2 - zb, bc = (zb + ud / 2) / 2;
+  const tone = kc(d.tone || pick(TONES), 0.6), roofC = roofCol(), capC = roofC.clone().multiplyScalar(0.9), wallC = tone.clone().multiplyScalar(1.02);
+  const ux = i => (i - (n - 1) / 2) * uw, V = (lx, y, lz) => { const q = f.at(lx, lz); return new V3(q[0], y, q[1]); };
+  const cap = (a, b) => { if (a.distanceTo(b) > 0.2) put('cap', capMat, cyl(5), between(a, b, 0.11), capC); };
+  const y0 = h + 0.05;
+  // body: stucco walls with a darker base band
+  put('stucco', stuccoMat, box(L, h, bd), f.m(0, h / 2, bc), tone);
+  put('stucco', stuccoMat, box(L + 0.08, 0.3, bd + 0.08), f.m(0, 0.15, bc), tone.clone().multiplyScalar(0.8));
+  // main hip roof over the body
+  const RW = L + 2 * oh, RD = bd + 2 * oh, main = hipRoof(RW, RD, pitch), mu = main.userData;
+  put('roof', roofMat, main, f.m(0, y0, bc), roofC);
+  put('trim', trimMat, box(RW, 0.18, RD), f.m(0, h - 0.02, bc));
+  hipCaps(f, mu, 0, y0 + 0.05, bc, capC);
+  f.col(col, 0, bc, L, bd, h + mu.hr + 0.3);
+  // air conditioners on the back slope
+  for (let i = 0; i < n; i++) { const az = bc - RD / 2 + Math.min(1.7, RD / 2 - 0.6), ay = y0 + (az - (bc - RD / 2)) * tp; put('acunit', () => pm(kc('#bfc2c0', 0.7), 0.6, 0.3), box(1.0, 0.75, 1.0), f.m(ux(i) + rr(-1.5, 1.5), ay + 0.3, az)); }
+  // the street side: garage with a gable over it, front door, window, drive and a walk
+  const gw = d.gw || (uw < 9 ? 2.9 : 4.9), drive = d.drive != null ? d.drive : 5.5;
+  for (let i = 0; i < n; i++) {
+    const side = n === 1 ? 1 : (i < n / 2 ? -1 : 1), zf = ud / 2 + 0.025;
+    if (d.garage !== false) {
+      const gx = ux(i) + side * (uw / 2 - 0.5 - gw / 2), ex = gx - side * (gw / 2 + 0.9), dx = ux(i) - side * (uw / 2 - 1.4);
+      facade(f, 'garage', gw, 2.2, gx, 1.1, zf, 0); put('trim', trimMat, box(gw + 0.3, 0.16, 0.12), f.m(gx, 2.28, zf));
+      facade(f, 'door', 0.95, 2.1, ex, 1.05, zf, 0);
+      facade(f, pick(['winB', 'winA']), 1.25, 1.25, dx, 1.55, zf, 0); put('trim', trimMat, box(1.5, 0.08, 0.14), f.m(dx, 0.9, zf));
+      // gable over the garage: ridge runs back into the main roof, a stucco triangle closes the end
+      const S = gw + 1.5, lg = S / 2 + oh + 0.8, gr = gableRoof(lg, S, pitch); gr.rotateY(Math.PI / 2);
+      put('roof', roofMat, gr, f.m(gx, y0, ud / 2 + oh - lg / 2), roofC);
+      const Sw = gw + 0.5, tri = gableTri(Sw, Sw / 2 * tp + 0.05, 0.05); tri.rotateY(-Math.PI / 2);
+      put('stucco', stuccoMat, tri, f.m(gx, h, ud / 2 + 0.01), tone);
+      const ry = y0 + 0.05 + S / 2 * tp; cap(V(gx, ry, ud / 2 + oh), V(gx, ry, ud / 2 + oh - lg + 0.1));
+      if (drive > 0) {
+        put('padconcrete', padMat('concrete'), flatM(gw + 0.7, drive), f.m(gx, padY.concrete + 0.006, ud / 2 + drive / 2));
+        put('padwalk', padMat('walk'), flatM(1.2, 1.6), f.m(ex, padY.walk + 0.004, ud / 2 + 0.8));
+      }
+    } else if (d.front !== false) {
+      facade(f, 'door', 0.95, 2.1, ux(i) - side * 0.6, 1.05, zf, 0);
+      [ux(i) + side * 2.4, ux(i) - side * 3.2].forEach(wx => { facade(f, 'winB', 1.25, 1.25, wx, 1.55, zf, 0); put('trim', trimMat, box(1.5, 0.08, 0.14), f.m(wx, 0.9, zf)); });
+    }
+    if (d.front !== false && d.garage === false) for (let k = 0; k < 2; k++) { const q = f.at(ux(i) + rr(-uw / 2 + 1, uw / 2 - 1), ud / 2 + 0.7); shrub(q[0], q[1], rr(0.45, 0.75)); }
+    if (d.front !== false && d.garage !== false) { const q = f.at(ux(i) - side * (uw / 2 - 1.4), ud / 2 + 0.75); shrub(q[0], q[1], rr(0.5, 0.75)); }
+  }
+  // the back: covered patios (or plain wall with windows)
+  if (!hasP) {
+    if (d.back !== false) for (let i = 0; i < n; i++) [ux(i) - 2.2, ux(i) + 2.4].forEach(wx => { facade(f, 'winB', 1.25, 1.25, wx, 1.55, zb - 0.025, Math.PI); put('trim', trimMat, box(1.5, 0.08, 0.14), f.m(wx, 0.9, zb - 0.025)); });
+    return true;
+  }
+  const wh = 1.05, wt = 0.2, zo = -ud / 2 + wt / 2, zBack = -ud / 2 - oh;
+  for (let i = 0; i < n; i++) {
+    const xa = ux(i) - uw / 2, x0 = xa - (i === 0 ? oh : 0), x1 = ux(i) + uw / 2 + (i === n - 1 ? oh : 0), ww = x1 - x0, wx = (x0 + x1) / 2;
+    // a wing roof over the patio, its inner end hidden under the main roof: hip, or a gable with a white stucco end (mixed by default)
+    put('trim', trimMat, box(ww, 0.18, zb - zBack), f.m(wx, h - 0.02, (zb + zBack) / 2));
+    const hw = ww / 2 * tp, ym = y0 + 0.05;
+    if (d.wing === 'gable' || (d.wing !== 'hip' && i % 2 === 1)) {
+      const zF = zb - oh + ww / 2 + 0.4, gr = gableRoof(zF - zBack, ww, pitch); gr.rotateY(Math.PI / 2);
+      put('roof', roofMat, gr, f.m(wx, y0, (zBack + zF) / 2), roofC);
+      const Sw = ww - 0.3, tri = gableTri(Sw, Sw / 2 * tp + 0.02, 0.04); tri.rotateY(Math.PI / 2);
+      put('stucco', stuccoMat, tri, f.m(wx, h + 0.07, -ud / 2 + 0.02), tone);
+      cap(V(wx, ym + hw, zBack), V(wx, ym + hw, zF - 0.4));
+    } else {
+      const zFront = zb - oh + ww + 0.2, wing = hipRoof(ww, zFront - zBack, pitch), rb = zBack + ww / 2;
+      put('roof', roofMat, wing, f.m(wx, y0, (zBack + zFront) / 2), roofC);
+      cap(V(x0, ym, zBack), V(wx, ym + hw, rb)); cap(V(x1, ym, zBack), V(wx, ym + hw, rb)); cap(V(wx, ym + hw, rb), V(wx, ym + hw, zb - oh + ww / 2 - 0.1));
+    }
+    // patio floor, slider and window on the back wall
+    put('padconcrete', padMat('concrete'), flatM(uw - 0.1, pd - 0.1), f.m(ux(i), padY.concrete + 0.004, (-ud / 2 + zb) / 2));
+    facade(f, 'slider', 2.3, 2.1, ux(i) - 1.2, 1.05, zb - 0.025, Math.PI); facade(f, 'winC', 1.9, 1.5, ux(i) + 2.4, 1.55, zb - 0.025, Math.PI);
+    // square posts along the back edge and the low wall between them
+    const np = Math.max(2, Math.round(uw / 3.1) + 1);
+    for (let k = 0; k < np; k++) { const px = xa + 0.12 + k * (uw - 0.24) / (np - 1); put('trim', trimMat, box(0.22, h, 0.22), f.m(px, h / 2, -ud / 2 + 0.11)); f.col(col, px, -ud / 2 + 0.11, 0.24, 0.24, h); }
+    put('stucco', stuccoMat, box(uw, wh, wt), f.m(ux(i), wh / 2, zo), wallC);
+    put('trim', trimMat, box(uw + 0.04, 0.07, wt + 0.08), f.m(ux(i), wh + 0.035, zo));
+    f.col(col, ux(i), zo, uw, wt, wh);
+  }
+  // privacy walls between the patios
+  const za = -ud / 2 + wt, sd = zb - za, sz = (za + zb) / 2;
+  for (let k = 1; k < n; k++) { const x = ux(k) - uw / 2; put('stucco', stuccoMat, box(wt, 1.7, sd), f.m(x, 0.85, sz), wallC); put('trim', trimMat, box(wt + 0.08, 0.07, sd), f.m(x, 1.735, sz)); f.col(col, x, sz, wt, sd, 1.7); }
+  // the two end walls, each with an open gate next to the house
+  [-1, 1].forEach(sg => {
+    const x = sg * (L / 2 - wt / 2), gz1 = zb - 0.12, gz0 = gz1 - 1.1, segL = gz0 - 0.12 - za;
+    if (segL > 0.1) { put('stucco', stuccoMat, box(wt, wh, segL), f.m(x, wh / 2, za + segL / 2), wallC); put('trim', trimMat, box(wt + 0.08, 0.07, segL), f.m(x, wh + 0.035, za + segL / 2)); f.col(col, x, za + segL / 2, wt, segL, wh); }
+    put('trim', trimMat, box(0.24, wh + 0.2, 0.24), f.m(x, (wh + 0.2) / 2, gz0 - 0.12)); f.col(col, x, gz0 - 0.12, 0.24, 0.24, wh + 0.2);
+    // the leaf swings out, hinged on the house side
+    const lf = f.sub(x, zb - 0.04, sg > 0 ? -18 : -162), q = quadM(1.12, 0.95), uv = q.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 0.95);
+    put('picket', gateM, q, lf.m(0.6, 0.6, 0, Math.PI / 2 * 0));
+    put('iron', blackMetal, box(1.14, 0.05, 0.05), lf.m(0.6, 1.08, 0)); put('iron', blackMetal, box(1.14, 0.05, 0.05), lf.m(0.6, 0.05, 0));
+    put('iron', blackMetal, box(0.05, 1.08, 0.05), lf.m(0.04, 0.56, 0)); put('iron', blackMetal, box(0.05, 1.08, 0.05), lf.m(1.16, 0.56, 0));
+  });
+  return true;
+};
 // a row of townhome units along a line: { x, z, a, n, step, w, d, h, front, roof }
 W.kinds.row = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0);
@@ -358,7 +467,7 @@ W.kinds.porch = (d, g, anim, col) => {
     f.col(col, lx, lz, 0.36, 0.36, h);
   });
   put('trim', trimMat, box(d.w + 0.4, 0.3, d.d + 0.4), f.m(0, h + 0.1, 0));
-  put('roof', roofMat, hipRoof(d.w + 0.9, d.d + 0.9, 24), f.m(0, h + 0.25, 0), kc(ROOFS.terra, 0.78));
+  put('roof', roofMat, hipRoof(d.w + 0.9, d.d + 0.9, 24), f.m(0, h + 0.25, 0), roofCol());
   put('porchfloor', () => texMat('concrete', 2, kc('#c9bfae', 0.6), { layer: 3 }), flatM(d.w, d.d), f.m(0, 0.03, 0));
   return true;
 };
@@ -651,6 +760,19 @@ function waterTex(key, L, Wd, lanes) {
     }
   }, { wrap: false });
 }
+// gentle ripples for the pool water: a tileable height field from a few waves, turned into a normal map
+let _wnt = null;
+function waterNormalTex() {
+  if (_wnt) return _wnt;
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), im = x.createImageData(N, N);
+  const H = (u, v) => { let h = 0; [[1, 2, 0.3], [3, 1, 1.7], [2, 5, 4.1], [5, 3, 2.2], [7, 6, 0.9]].forEach(([a, b, ph], i) => { h += Math.sin(2 * Math.PI * (a * u + b * v) + ph) / (1 + i * 0.6); }); return h; };
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = i / N, v = j / N, e = 1 / N, dx = (H(u + e, v) - H(u - e, v)) * 0.9, dy = (H(u, v + e) - H(u, v - e)) * 0.9, L = Math.hypot(dx, dy, 1), k = (j * N + i) * 4;
+    im.data[k] = (-dx / L * 0.5 + 0.5) * 255; im.data[k + 1] = (-dy / L * 0.5 + 0.5) * 255; im.data[k + 2] = (1 / L * 0.5 + 0.5) * 255; im.data[k + 3] = 255;
+  }
+  x.putImageData(im, 0, 0);
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(5, 2); _wnt = t; return t;
+}
 function picketTex() {
   return ctex('picket', 64, 64, (x, w, h) => { x.clearRect(0, 0, w, h); x.fillStyle = '#1a1a1a'; x.fillRect(28, 0, 8, h); });
 }
@@ -714,28 +836,48 @@ W.kinds.pool = (d, g, anim, col) => {
       put('chrome', chromeMat, cyl(6), between(W3(sx, ph, z1 - 0.5), a, 0.024)); put('chrome', chromeMat, cyl(6), between(W3(sx, dh, z1 + 0.75), b, 0.024));
     });
   }
-  // the pools: water, a see-through block so nobody walks on it, coping on every edge the pools do not share
-  const cop = () => texMat('concrete', 2, kc('#efebe2', 0.66));
-  pools.forEach(([px, pz, L, Wd], k) => {
-    const wt = waterTex('water' + k, L, Wd, k === 0);
-    const wm = () => { const m = new T.MeshStandardMaterial({ map: wt, roughness: 0.14, metalness: 0, color: kc('#ffffff', 0.76) }); m.userData.env = true; m.envMapIntensity = 0.45; m.userData.noShadow = true; return m; };
-    const wg = new T.PlaneGeometry(L, Wd); wg.rotateX(-Math.PI / 2);
-    put('water' + k, wm, wg, f.m(px, 0.05, pz));
-    f.col(col, px, pz, L, Wd, 1.6, 0, true);
+  // the pools: a basin below the ground (game.js cuts the ground away where the map's holes say) with its painted floor
+  // and tiled walls, clear moving water on top, coping on every edge the pools do not share, and a wall just outside
+  // each edge from the floor up to the deck: swimmers climb out over it (game.js lets players in water step up 1.8 m)
+  const cop = () => texMat('concrete', 2, kc('#efebe2', 0.66)), surf = d.surf != null ? d.surf : -0.1;
+  const wallM = () => pm(kc('#bfe3ea', 0.72), 0.5, 0, {}), bandM = () => pm(kc('#2b6f8f', 0.8), 0.35, 0.1);
+  const nt = waterNormalTex(), waterM = () => {
+    const m = new T.MeshStandardMaterial({ color: kc('#8fdbe8', 0.8), roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.5, normalMap: nt, depthWrite: false });
+    m.normalScale.set(0.35, 0.35); m.userData.env = true; m.envMapIntensity = 1.0; m.userData.noShadow = true; m.userData.noRecv = true; return m;
+  };
+  if (anim) anim.push(t => { nt.offset.set(t * 0.012, t * 0.007); });
+  pools.forEach(([px, pz, L, Wd, dep], k) => {
+    const depth = dep || 1.6, wt = waterTex('water' + k, L, Wd, k === 0);
+    const fm = () => { const m = new T.MeshStandardMaterial({ map: wt, roughness: 0.55, metalness: 0, color: kc('#ffffff', 0.92) }); m.userData.noShadow = true; return m; };
+    const fg = new T.PlaneGeometry(L, Wd); fg.rotateX(-Math.PI / 2);
+    put('poolfloor' + k, fm, fg, f.m(px, -depth, pz));
+    const sg2 = new T.PlaneGeometry(L, Wd); sg2.rotateX(-Math.PI / 2);
+    put('poolwater', waterM, sg2, f.m(px, surf, pz));
     [['x', pz - Wd / 2, px - L / 2, px + L / 2, -1], ['x', pz + Wd / 2, px - L / 2, px + L / 2, 1], ['z', px - L / 2, pz - Wd / 2, pz + Wd / 2, -1], ['z', px + L / 2, pz - Wd / 2, pz + Wd / 2, 1]].forEach(([ax, c, a0, a1, sg]) => {
-      let segs = [[a0, a1]];
-      pools.forEach(([qx, qz, QL, QW], j) => {
+      let segs = [[a0, a1]]; const shared = [];
+      pools.forEach(([qx, qz, QL, QW, qd], j) => {
         if (j === k) return;
         const across = ax === 'x' ? (sg > 0 ? qz - QW / 2 : qz + QW / 2) : (sg > 0 ? qx - QL / 2 : qx + QL / 2);
         if (Math.abs(across - c) > 0.15) return;
         const b0 = ax === 'x' ? qx - QL / 2 : qz - QW / 2, b1 = ax === 'x' ? qx + QL / 2 : qz + QW / 2;
+        shared.push([Math.max(a0, b0), Math.min(a1, b1), qd || 1.6]);
         segs = segs.flatMap(([s0, s1]) => { const out = []; if (b0 > s0) out.push([s0, Math.min(s1, b0)]); if (b1 < s1) out.push([Math.max(s0, b1), s1]); return out.filter(([u, v]) => v - u > 0.05); });
       });
+      // basin wall facing into the water: plaster below, a dark tile band at the waterline
+      const wall = (s0, s1, y0, y1) => {
+        const len = s1 - s0, mid = (s0 + s1) / 2, hh = y1 - y0, ry = ax === 'x' ? (sg < 0 ? 0 : Math.PI) : (sg < 0 ? Math.PI / 2 : -Math.PI / 2);
+        const lx = ax === 'x' ? mid : c, lz = ax === 'x' ? c : mid;
+        put('poolwall', wallM, new T.PlaneGeometry(len, hh), f.m(lx, (y0 + y1) / 2, lz, ry));
+        if (y1 > surf - 0.3) put('poolband', bandM, new T.PlaneGeometry(len, 0.24), f.m(lx + (ax === 'z' ? -sg * 0.003 : 0), surf - 0.1, lz + (ax === 'x' ? -sg * 0.003 : 0), ry));
+      };
       segs.forEach(([s0, s1]) => {
+        wall(s0, s1, -depth, 0);
         const e0 = Math.abs(s0 - a0) < 1e-3 ? 0.36 : 0, e1 = Math.abs(s1 - a1) < 1e-3 ? 0.36 : 0, len = s1 - s0 + e0 + e1, mid = (s0 - e0 + s1 + e1) / 2;
-        if (ax === 'x') put('coping', cop, box(len, 0.16, 0.36), f.m(mid, 0.08, c + sg * 0.18));
-        else put('coping', cop, box(0.36, 0.16, len), f.m(c + sg * 0.18, 0.08, mid));
+        if (ax === 'x') { put('coping', cop, box(len, 0.16, 0.36), f.m(mid, 0.08, c + sg * 0.18)); f.col(col, mid, c + sg * 0.22, len, 0.44, depth + 0.52, -depth - 0.4); }
+        else { put('coping', cop, box(0.36, 0.16, len), f.m(c + sg * 0.18, 0.08, mid)); f.col(col, c + sg * 0.22, mid, 0.44, len, depth + 0.52, -depth - 0.4); }
       });
+      // where a shallower pool joins this one, the step down between their floors
+      shared.forEach(([s0, s1, qd]) => { if (qd < depth - 0.05) wall(s0, s1, -depth, -qd); });
     });
   });
   // ladders and handrails into the water
@@ -997,7 +1139,7 @@ W.kinds.sunroom = (d, g, anim, col) => {
   [kick + 0.04, 2.25, h - 0.1].forEach(y => { put('trim', trimMat, box(w, 0.08, 0.13), f.m(0, y, dp / 2 - 0.1)); [-1, 1].forEach(sx => put('trim', trimMat, box(0.13, 0.08, dp), f.m(sx * (w / 2 - 0.1), y, 0))); });
   put('sunin', () => pm(kc('#2b2723', 0.9), 0.95), box(w - 0.6, h - 0.2, dp - 0.6), f.m(0, (h - 0.2) / 2, -0.2));   // dim room behind the glass
   const roof = hipRoof(w + 1.0, dp + 1.0, d.pitch || 14);
-  put('roofg', roofMatG, roof, f.m(0, h + 0.05, 0), kc(ROOFS[d.roof || 'dkbrown'], 0.78));
+  put('roof', roofMat, roof, f.m(0, h + 0.05, 0), roofCol());
   put('trim', trimMat, box(w + 1.0, 0.2, dp + 1.0), f.m(0, h - 0.02, 0));
   f.col(col, 0, 0, w, dp, h + roof.userData.hr + 0.3);
   return true;
@@ -1011,7 +1153,7 @@ W.kinds.bbq = (d, g, anim, col) => {
   [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { put('trim', trimMat, box(0.15, H, 0.15), sf.m(a * (RW / 2 - 0.35), H / 2, b * (RD / 2 - 0.3))); sf.col(col, a * (RW / 2 - 0.35), b * (RD / 2 - 0.3), 0.18, 0.18, H); });
   [-1, 1].forEach(b => put('trim', trimMat, box(RW - 0.3, 0.22, 0.15), sf.m(0, H - 0.05, b * (RD / 2 - 0.3))));
   const roof = gableRoof(RW + 0.2, RD + 0.2, 24);
-  put('roof', roofMat, roof, sf.m(0, H + 0.08, 0), kc(ROOFS.terra, 0.78));
+  put('roof', roofMat, roof, sf.m(0, H + 0.08, 0), roofCol());
   [1, -1].forEach(sg => { const tri = gableTri(RD + 0.2, roof.userData.hr, 0); if (sg < 0) tri.rotateY(Math.PI); put('stucco', stuccoMat, tri, sf.m(sg * (RW / 2 - 0.1), H + 0.08, 0), white); });
   put('trim', trimMat, box(RW + 0.25, 0.14, RD + 0.25), sf.m(0, H + 0.06, 0));
   // grill cabinet: blue-grey body, black grill top with a steel hood
@@ -1054,22 +1196,41 @@ W.kinds.green = (d, g, anim, col) => {
 };
 
 /* ---------- distant neighbourhood (no colliders): simple houses on lots, streets ---------- */
+// point inside a polygon of [x, z] points
+const inPoly = (x, z, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+// houses beyond the map: one per lot, skipping the playable area (skip rectangle or skipPoly) and any clear rectangles (streets)
 W.kinds.sprawl = d => {
-  const [x0, z0, x1, z1] = d.rect, [ex0, ez0, ex1, ez1] = d.skip, lot = d.lot || 24;
+  const [x0, z0, x1, z1] = d.rect, lot = d.lot || 24;
   for (let x = x0; x < x1; x += lot) for (let z = z0; z < z1; z += lot) {
     const cx = x + lot / 2, cz = z + lot / 2;
-    if (cx > ex0 && cx < ex1 && cz > ez0 && cz < ez1) continue;
+    if (d.skip) { const [ex0, ez0, ex1, ez1] = d.skip; if (cx > ex0 && cx < ex1 && cz > ez0 && cz < ez1) continue; }
+    if (d.skipPoly && inPoly(cx, cz, d.skipPoly)) continue;
+    if (d.clear && d.clear.some(([a0, b0, a1, b1]) => cx + 9 > a0 && cx - 9 < a1 && cz + 9 > b0 && cz - 9 < b1)) continue;
     if (Math.hypot(cx, cz) > d.r) continue;
     if (rnd() < 0.12) { if (rnd() < 0.5) W.kinds.bare({ x: cx + rr(-5, 5), z: cz + rr(-5, 5), s: rr(0.8, 1.1) }, null, null, () => {}); continue; }
     const w = rr(10, 14), dd = rr(10, 13), f = frame(cx + rr(-2, 2), cz + rr(-2, 2), pick([0, 0, 90]) + rr(-3, 3));
     const tone = kc(pick(TONES), 0.6), h = rnd() < 0.6 ? 5.4 : 3.4;
     put('stucco', stuccoMat, box(w, h, dd), f.m(0, h / 2, 0), tone);
-    put('roof', roofMat, hipRoof(w + 1, dd + 1, 22), f.m(0, h - 0.02, 0), kc(ROOFS[pick(['terra', 'terra', 'rose', 'brown', 'clay'])], 0.78));
+    put('roof', roofMat, hipRoof(w + 1, dd + 1, 22), f.m(0, h - 0.02, 0), roofCol());
   }
   return true;
 };
-W.kinds.street = d => {   // asphalt road with sidewalks along pts
-  W.kinds.path({ k: 'asphalt', w: d.w || 10, pts: d.pts });
+W.kinds.street = d => {   // asphalt road along pts with concrete gutters along both edges
+  const w = d.w || 10;
+  W.kinds.path({ k: 'asphalt', w, pts: d.pts });
+  if (d.gutter !== false) for (let i = 0; i + 1 < d.pts.length; i++) {
+    const [x0, z0] = d.pts[i], [x1, z1] = d.pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(z1 - z0, x1 - x0) / D2R, f = frame((x0 + x1) / 2, (z0 + z1) / 2, a);
+    [-1, 1].forEach(sg => put('gutter', () => texMat('concrete', 2, kc('#d6d0c4', 0.62), { layer: 2 }), flatM(L + 0.3, 0.55), f.m(0, 0.017, sg * (w / 2 - 0.27))));
+  }
+  return true;
+};
+/* ---------- a closed community gate across a road: block pillars with caps and an iron gate ---------- */
+W.kinds.gate = (d, g, anim, col) => {
+  const f = frame(d.x, d.z, d.a || 0), w = d.w || 10, h = d.h || 1.8;
+  [-1, 1].forEach(sg => { const p = f.at(sg * (w / 2 + 0.35), 0); cmuWall(p[0], p[1], 0.7, 0.7, h + 0.45, d.a || 0); f.col(col, sg * (w / 2 + 0.35), 0, 0.7, 0.7, h + 0.5);
+    put('lampglass', () => pm(kc('#f3e6c4', 0.45), 0.6, 0), box(0.3, 0.4, 0.3), f.m(sg * (w / 2 + 0.35), h + 0.75, 0)); });
+  const a = f.at(-w / 2, 0), b = f.at(w / 2, 0); ironRun(col, a[0], a[1], b[0], b[1], h);
+  put('iron', blackMetal, box(0.08, h + 0.1, 0.1), f.m(0, (h + 0.1) / 2, 0));   // the meeting stiles of the two leaves
   return true;
 };
 

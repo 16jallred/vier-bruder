@@ -136,7 +136,7 @@ function boxGeo(w, h, d) {
 const glowMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 
 /* ---------------- world / map ---------------- */
-const world = { map: null, group: null, boxes: [], anim: [] };
+const world = { map: null, group: null, boxes: [], anim: [], water: [] };
 /* a collider: an upright box {x, z, w, d, h, y}, optionally turned by a degrees (from +x toward +z).
    see: bullets and sight pass through it (chain-link fences, nets, the pool's water) but players can't. */
 function addCol(b) {
@@ -206,6 +206,8 @@ function buildMap(id) {
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
   const m = MAPS[id] || C.maps[0];
   world.map = m; world.boxes = []; world.anim = []; world.skyDome = null;
+  // pools: oriented rectangles with a floor and a water surface (players can wade and swim in them)
+  world.water = (m.water || []).map(w => { const a = (w.a || 0) * Math.PI / 180; return { x: w.x, z: w.z, c: Math.cos(a), s: Math.sin(a), hx: w.w / 2, hz: w.d / 2, floor: w.floor, surf: w.surf }; });
   const g = new THREE.Group(); world.group = g;
   if (window.VB_WORLD) VB_WORLD.begin(m, g);
   const photoSky = window.VB_PHOTO && VB_PHOTO.sky && VB_PHOTO.sky[m.id];   // Poly Haven sky (maps/photo.js)
@@ -228,7 +230,7 @@ function buildMap(id) {
   const cloudT = new THREE.CanvasTexture(cloudC);
   for (let i = 0; i < (photoSky ? 0 : 10); i++) { const a = Math.random() * Math.PI * 2, r = 220 + Math.random() * 120; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudT, fog: false, depthWrite: false, transparent: true, opacity: 0.55, color: m.cloud || m.sky[1] })); sp.position.set(Math.cos(a) * r, 60 + Math.random() * 60, Math.sin(a) * r); sp.scale.set(180, 90, 1); g.add(sp); }
   const gt = noiseCanvas(128, '#ededed', 3000, 170, 255); gt.repeat.set(120, 120);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), window.VB_WORLD ? VB_WORLD.ground(m) : new THREE.MeshLambertMaterial({ color: m.ground, map: gt }));
+  const ground = new THREE.Mesh(groundGeo(m.holes), window.VB_WORLD ? VB_WORLD.ground(m) : new THREE.MeshLambertMaterial({ color: m.ground, map: gt }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; g.add(ground);
   // boundary walls (visible low wall + tall invisible blocker); a map can give its own rectangle and wall height
   const [bx0, bz0, bx1, bz1] = m.bounds || [-m.size, -m.size, m.size, m.size], wh = m.wallH != null ? m.wallH : 3;
@@ -241,6 +243,15 @@ function buildMap(id) {
   (m.decor || []).forEach(d => addDecor(d, g));
   if (window.VB_WORLD) VB_WORLD.end(m, g);
   scene.add(g);
+}
+// the ground: a 500 m square, with holes where the map has pools (outlines in x, z)
+function groundGeo(holes) {
+  if (!holes || !holes.length) return new THREE.PlaneGeometry(500, 500);
+  const V2 = THREE.Vector2, sh = new THREE.Shape([new V2(-250, -250), new V2(250, -250), new V2(250, 250), new V2(-250, 250)]);
+  holes.forEach(pl => sh.holes.push(new THREE.Path(pl.map(([x, z]) => new V2(x, -z)))));
+  const g = new THREE.ShapeGeometry(sh), p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 500 + 0.5, p.getY(i) / 500 + 0.5);
+  return g;
 }
 function addDecor(d, g) {
   if (window.VB_WORLD && VB_WORLD.decor(d, g, world.anim, addCol)) {
@@ -300,6 +311,14 @@ function pushOut(p, o, r, x0, z0) {
   else lz = Math.sign(lz || 1) * (ez + 0.001);
   p.x = o.x + lx * o.c - lz * o.s; p.z = o.z + lx * o.s + lz * o.c;
 }
+// the pool (if any) whose water covers x, z
+function waterAt(x, z) {
+  const ws = world.water; if (!ws || !ws.length) return null;
+  for (const w of ws) { const dx = x - w.x, dz = z - w.z; if (Math.abs(dx * w.c + dz * w.s) < w.hx && Math.abs(-dx * w.s + dz * w.c) < w.hz) return w; }
+  return null;
+}
+// how low someone stands in a pool: on its floor, or treading water with the head out where it is deep
+const waterBase = (w, e) => Math.max(w.floor, w.surf - ((e.h || 1.82) - 0.42));
 function moveAxis(e, ax, d) {
   if (!d) return;
   const i = ax === 'x' ? 0 : 2, x0 = e.pos.x, z0 = e.pos.z;
@@ -307,7 +326,7 @@ function moveAxis(e, ax, d) {
   for (const b of world.boxes) {
     if (!overlap(e, b)) continue;
     const rise = b.mx[1] - e.pos.y;
-    if (rise > 0 && rise <= STEP && (e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])) { e.pos.y = b.mx[1]; continue; }
+    if (rise > 0 && rise <= (e.inWater ? 1.8 : STEP) && (e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])) { e.pos.y = b.mx[1]; continue; }
     if (b.o) { pushOut(e.pos, b.o, RAD, x0, z0); continue; }
     e.pos[ax] = d > 0 ? b.mn[i] - RAD - 0.001 : b.mx[i] + RAD + 0.001;
   }
@@ -318,15 +337,18 @@ function blockedAt(e, y) {
   e.pos.y = oy; return hit;
 }
 function physics(e, wx, wz, speed, jump, dt) {
+  const w0 = waterAt(e.pos.x, e.pos.z); e.inWater = !!w0 && e.pos.y < w0.surf - 0.05;
+  if (e.inWater) speed *= 0.48;   // wading and swimming
   const k = 1 - Math.exp(-(e.onGround ? 14 : 3) * dt);
   e.vel.x = lerp(e.vel.x, wx * speed, k); e.vel.z = lerp(e.vel.z, wz * speed, k);
-  if (jump && e.onGround) { e.vel.y = 7.4; e.onGround = false; }
-  e.vel.y -= 22 * dt; if (e.vel.y < -40) e.vel.y = -40;
+  if (jump && e.onGround) { e.vel.y = e.inWater ? 4.4 : 7.4; e.onGround = false; }
+  e.vel.y -= (e.inWater ? 11 : 22) * dt; if (e.vel.y < -40) e.vel.y = -40;
   // small steps so a slow frame can't carry anyone through a thin fence
   const nst = Math.min(4, Math.ceil(Math.hypot(e.vel.x, e.vel.z) * dt / 0.22) || 1);
   for (let k = 0; k < nst; k++) { moveAxis(e, 'x', e.vel.x * dt / nst); moveAxis(e, 'z', e.vel.z * dt / nst); }
   const py = e.pos.y; e.pos.y += e.vel.y * dt; e.onGround = false;
-  if (e.pos.y <= 0) { e.pos.y = 0; e.vel.y = 0; e.onGround = true; }
+  const wf = waterAt(e.pos.x, e.pos.z), gy = wf ? waterBase(wf, e) : 0;
+  if (e.pos.y <= gy) { e.pos.y = gy; e.vel.y = 0; e.onGround = true; }
   for (const b of world.boxes) {
     if (!inFoot(e.pos.x, e.pos.z, b, RAD)) continue;
     if (e.vel.y <= 0 && py >= b.mx[1] - 0.06 && e.pos.y < b.mx[1]) { e.pos.y = b.mx[1]; e.vel.y = 0; e.onGround = true; }
@@ -353,7 +375,12 @@ function rayCol(o, d, b, maxT) {
 // first thing a ray hits (bullets and sight pass through see-through colliders unless all is set)
 function rayWorld(o, d, maxT, all) {
   let t = maxT;
-  if (d[1] < 0) { const tg = -o[1] / d[1]; if (tg < t) t = tg; }
+  if (d[1] < 0) {
+    let tg = -o[1] / d[1];
+    const w = tg < t && world.water.length ? waterAt(o[0] + d[0] * tg, o[2] + d[2] * tg) : null;
+    if (w) tg = (w.floor - o[1]) / d[1];
+    if (tg < t) t = tg;
+  }
   for (const b of world.boxes) { if (b.see && !all) continue; const h = rayCol(o, d, b, t); if (h >= 0 && h < t) t = h; }
   return t;
 }
@@ -543,6 +570,14 @@ function sfxTone(freq, dur, vol, type = 'sine', to) {
 }
 const distVol = p => 1 / (1 + camera.position.distanceTo(p) * 0.07);
 function sfxShot(w, pos) { const v = (pos ? distVol(pos) : 1) * w.sound.v; sfxNoise(w.sound.f, w.sound.d, v); sfxTone(150, 0.08, v * 0.6, 'sine', 50); }
+// water: a plunge (low thump), the crash of water and the spray falling back; quieter swishes while wading
+function sfxSplash(pos, k = 1) {
+  const v = distVol(pos) * Math.min(1.3, k);
+  sfxNoise(850, 0.6, v * 0.95, 0.7); sfxTone(150, 0.22, v * 0.4, 'sine', 55);
+  setTimeout(() => sfxNoise(1700, 0.45, v * 0.38, 0.5), 90);
+}
+function sfxWade(pos) { sfxNoise(520 + Math.random() * 200, 0.32, distVol(pos) * 0.16, 0.6); }
+function sfxPlip(pos) { sfxNoise(2400, 0.12, distVol(pos) * 0.25, 1.2); }
 function sfxBoom(pos) { const v = distVol(pos); sfxNoise(300, 0.9, v * 1.2, 0.5); sfxTone(90, 0.6, v, 'sine', 30); }
 
 /* ---------------- effects ---------------- */
@@ -566,6 +601,52 @@ function boom(p) {
   for (let i = 0; i < 6; i++) puff(p.clone().add(new V3(rnd(-1, 1), rnd(0, 1.5), rnd(-1, 1))), '#4a4440', 0.6, 0.9);
   sfxBoom(p);
 }
+// splashes: droplets thrown up and out, a foam ring spreading on the surface, a little mist
+const dropGeo = new THREE.SphereGeometry(0.045, 5, 4), ringGeo = new THREE.RingGeometry(0.82, 1, 36), mistGeo = new THREE.SphereGeometry(1, 12, 8);
+function waterRing(p, r0, r1, life, op = 0.65) {
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#f4fbff', transparent: true, opacity: op, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.copy(p); m.scale.setScalar(r0); scene.add(m);
+  fx.push({ m, life, max: life, ring: { r0, r1, op }, keepGeo: true });
+}
+function splash(p, k = 1, quiet = false) {
+  if (!quiet) sfxSplash(p, k);
+  const n = Math.round(16 * k);
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(dropGeo, new THREE.MeshBasicMaterial({ color: i % 3 ? '#eef9ff' : '#bde6f2', transparent: true }));
+    const a = Math.random() * Math.PI * 2, r = Math.random() * 0.3 * k, sp = (0.8 + Math.random() * 2.2) * k;
+    m.position.set(p.x + Math.cos(a) * r, p.y + 0.05, p.z + Math.sin(a) * r); m.scale.setScalar((0.6 + Math.random() * 1.4) * Math.min(1.3, k)); scene.add(m);
+    fx.push({ m, life: 1.1, max: 1.1, drop: { vx: Math.cos(a) * sp, vy: (2.2 + Math.random() * 3.8) * k, vz: Math.sin(a) * sp, y0: p.y }, keepGeo: true });
+  }
+  waterRing(p, 0.25 * k, 2.0 * k, 1.1); waterRing(p, 0.1, 1.1 * k, 0.7, 0.5);
+  if (k > 0.7) {   // a soft column of spray over the splash
+    const m = new THREE.Mesh(mistGeo, new THREE.MeshBasicMaterial({ color: '#f4fbff', transparent: true, opacity: 0.3, depthWrite: false }));
+    m.position.set(p.x, p.y + 0.45 * k, p.z); m.scale.set(0.35 * k, 0.55 * k, 0.35 * k); scene.add(m);
+    fx.push({ m, life: 0.55, max: 0.55, mist: { s: 0.35 * k }, keepGeo: true });
+  }
+}
+// where a shot crosses a pool's surface (from a to b), a small splash
+function waterHit(a, b) {
+  if (!world.water.length || b.y >= a.y) return;
+  for (const w of world.water) {
+    if (a.y < w.surf || b.y > w.surf) continue;
+    const t = (a.y - w.surf) / (a.y - b.y), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+    if (waterAt(x, z) === w) { const p = new V3(x, w.surf + 0.02, z); splash(p, 0.32, true); sfxPlip(p); return; }
+  }
+}
+// someone going into the water splashes; moving through it leaves ripples and swishes
+function waterFx(e, dt) {
+  if (!world.water.length) return;
+  const w = e.dead ? null : waterAt(e.pos.x, e.pos.z), under = !!w && e.pos.y < w.surf - 0.12;
+  if (under && e.wet === false) {
+    const vy = e.kind === 'remote' ? (e.vyS || 0) : e.vel.y;
+    splash(new V3(e.pos.x, w.surf + 0.02, e.pos.z), clamp(0.55 + Math.abs(vy) * 0.13, 0.55, 1.5));
+  }
+  e.wet = under;
+  if (under && (e.spd || 0) > 0.7) {
+    e.wadeT = (e.wadeT || 0) - dt;
+    if (e.wadeT <= 0) { e.wadeT = 0.5 + Math.random() * 0.15; const p = new V3(e.pos.x, w.surf + 0.02, e.pos.z); waterRing(p, 0.35, 1.3, 0.9, 0.45); sfxWade(p); }
+  }
+}
 function updateFx(dt) {
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i]; f.life -= dt; const k = f.life / f.max;
@@ -573,10 +654,15 @@ function updateFx(dt) {
       const q = f.tr; q.t += dt; const head = Math.min(q.len, q.t * q.speed), tail = Math.max(0, head - Math.min(4, 0.25 + q.t * q.speed * 0.5));
       f.m.position.copy(q.a).addScaledVector(q.dir, tail); f.m.scale.z = Math.max(0.01, head - tail);
       f.m.material.opacity = head >= q.len ? Math.max(0, f.life / 0.03) : 1;
-    } else if (f.boom) { f.m.scale.setScalar(1 + (1 - k) * 4); f.m.material.opacity = k; }
+    } else if (f.drop) {
+      const q = f.drop; q.vy -= 9.8 * dt; f.m.position.x += q.vx * dt; f.m.position.y += q.vy * dt; f.m.position.z += q.vz * dt;
+      if (f.m.position.y < q.y0 && q.vy < 0) f.life = 0; f.m.material.opacity = Math.min(1, k * 2);
+    } else if (f.ring) { const q = f.ring; f.m.scale.setScalar(q.r0 + (q.r1 - q.r0) * (1 - k * k)); f.m.material.opacity = q.op * k; }
+    else if (f.boom) { f.m.scale.setScalar(1 + (1 - k) * 4); f.m.material.opacity = k; }
+    else if (f.mist) { const s2 = f.mist.s * (1 + (1 - k) * 1.6); f.m.scale.set(s2, s2 * 1.5, s2); f.m.material.opacity = 0.3 * k; f.m.position.y += dt * 0.5; }
     else if (f.grow) { f.m.scale.setScalar(1 + (1 - k) * f.grow); f.m.material.opacity = k; f.m.position.y += dt * 0.6; }
     else f.m.material.opacity = k;
-    if (f.life <= 0) { scene.remove(f.m); if (f.m.geometry !== tracerGeo) f.m.geometry.dispose(); f.m.material.dispose(); fx.splice(i, 1); }
+    if (f.life <= 0) { scene.remove(f.m); if (f.m.geometry !== tracerGeo && !f.keepGeo) f.m.geometry.dispose(); f.m.material.dispose(); fx.splice(i, 1); }
   }
 }
 const rockets = [];
@@ -762,6 +848,7 @@ function fireWeapon(e, origin, dir, tMin = 0) {
       puff(pe, '#8a1010', 0.12, 0.25);
     } else if (tw < w.range && (k < 3 || Math.random() < 0.4)) puff(pe, '#c8c0b0', pellets > 1 ? 0.1 : 0.16, 0.35);
     if (k < 4) tracer(mz, pe);
+    if (k < 2) waterHit(origin, pe);
   }
   dmgTo.forEach((q, ent) => damageEnt(ent, q.d, e, q.head));
   if (e === me) {
@@ -1113,7 +1200,7 @@ function syncRemotes() {
       const w = WEAP[pr.sh[1]], a = new V3(+pr.sh[2], +pr.sh[3], +pr.sh[4]), b = new V3(+pr.sh[5], +pr.sh[6], +pr.sh[7]);
       if (w && [a.x, a.y, a.z, b.x, b.y, b.z].every(Number.isFinite)) {
         if (w.rocket) { const d = b.clone().sub(a); if (d.lengthSq() > 0.01) spawnRocket(e, w, a, d.normalize(), b, false); }
-        else tracer(a, b);
+        else { tracer(a, b); waterHit(a, b); }
         sfxShot(w, a); e.flashT = 0.05; e.kick = 1;
       }
     }
@@ -1357,7 +1444,7 @@ function menuFrame(t, dt) {
   const cx = sc.x + (fx * Math.cos(a) - fz * Math.sin(a)) * 6.2, cz = sc.z + (fz * Math.cos(a) + fx * Math.sin(a)) * 6.2;
   camera.position.set(cx, 1.75, cz); camera.lookAt(sc.x, 1.15, sc.z);
   if (window.VB_CAM) { camera.position.set(...window.VB_CAM[0]); camera.lookAt(...window.VB_CAM[1]); }
-  camera.fov = 55; camera.updateProjectionMatrix();
+  camera.fov = window.VB_FOV || 55; camera.updateProjectionMatrix();
   menuModels.forEach((m, i) => {
     const tz = sc.z + (m.sel ? fz * 0.6 : 0), tx = sc.x + (1.5 - i) * 1.3 + (m.sel ? fx * 0.6 : 0);
     m.root.position.x = lerp(m.root.position.x, tx, 0.1); m.root.position.z = lerp(m.root.position.z, tz, 0.1);
@@ -1442,6 +1529,7 @@ function gameFrame(t, dt) {
       e.yaw += angDiff(e.yaw, e.tyaw) * k;
     }
     const m = e.model;
+    waterFx(e, dt);
     if (m.real && m.die) { if (e.dead && !m.down) startDeath(e); else if (!e.dead && m.down) endDeath(e); }
     if (!m.down) { m.root.position.copy(e.pos); m.root.rotation.y = e.yaw; }
     m.aim.rotation.x = e.pitch;
