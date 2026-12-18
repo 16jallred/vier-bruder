@@ -117,7 +117,8 @@ API.gun = model => {
     g.userData = { model, grips: { r: V(ex.grips.r), l: V(ex.grips.l) }, poses: ex.poses || {}, hand: ex.hand || {}, muzzles: (ex.muzzles || [[0, 0, -0.5]]).map(V),
       sight: ex.sight ? V(ex.sight) : null, ads: ex.ads ? V(ex.ads) : null, eye: ex.eye || 0.2, len: P.box.max.z - P.box.min.z, butt: P.box.max.z };
     if (ex.hold) g.userData.hold = V(ex.hold);
-    else if (model !== 'pistol') g.userData.hold = new V3(0, 0, 0.35 - P.box.max.z);   // stock butt in the shoulder pocket
+    else if (model === 'pistol') g.userData.hold = new V3(-0.1, 0.045, -0.2);   // pistol held out in front of the face, arms nearly straight
+    else g.userData.hold = new V3(0, 0, 0.35 - P.box.max.z);   // stock butt in the shoulder pocket
   }
   return g;
 };
@@ -441,12 +442,17 @@ function make(chId, CH) {
   Object.keys(w).forEach(k => { if (!clips[k]) return; const a = mixer.clipAction(clips[k]); a.play(); a.setEffectiveWeight(w[k]); if (k !== 'idle') a.timeScale = 0; act[k] = a; });
   let phase = Math.random();
   mixer.update(Math.random() * 2);
+  // standing reference: lowest foot and pelvis height (for crouching and lying down)
+  model.updateMatrixWorld(true);
+  const foot0 = bones.L_Foot && bones.R_Foot ? Math.min(bones.L_Foot.getWorldPosition(new V3()).y, bones.R_Foot.getWorldPosition(new V3()).y) : 0.08;
+  const pel0 = bones.Pelvis ? bones.Pelvis.getWorldPosition(new V3()).y : 0.95;
 
   const up = new V3(0, 1, 0), down = new V3(0, -1, 0);
   const ragdoll = makeRagdoll(bones, model);
   // procedural layers on top of the motion capture
   const HB = holder.position.clone();
-  let hipYaw = 0, legLag = 0, prevYaw = null, airW = 0, sprW = 0, rlW = 0;
+  let hipYaw = 0, legLag = 0, prevYaw = null, airW = 0, sprW = 0, rlW = 0, dropS = 0, crawlP = 0, shS = null;
+  const aimBase = aim.position.clone();
   /* reloads: the support hand goes to the magazine, out to the belt for a fresh one, back in, then onto the handguard */
   const MAGS = { rifle: [0, -0.15, -0.045], smg: [0, -0.14, -0.05], dmr: [0, -0.15, -0.05], lmg: [0, -0.13, -0.07], sniper: [0, -0.13, -0.01], shotgun: [0, -0.075, -0.06], launcher: [0, -0.02, -0.74] };
   const POUCH = new V3(-0.15, shoulderY * 0.7, -0.17);
@@ -469,6 +475,9 @@ function make(chId, CH) {
       if (ragdoll.on) { ragdoll.step(dt); return; }
       o = o || {};
       const sp = Math.abs(speed || 0), moving = sp > 0.45, mv = o.mv != null ? o.mv : (back ? Math.PI : 0);
+      // stance 0 standing .. 1 crouched .. 2 lying down: the whole body tips forward onto the ground around the hips
+      const stv = Math.max(0, Math.min(2, o.stance || 0)), pr = Math.max(0, stv - 1), cr = Math.min(1, stv) - pr;
+      model.rotation.x = -pr * Math.PI / 2; model.position.set(0, pr * 0.13, pr * pel0);
       // forward clips with the hips turned toward the move, or the clips run backwards for moves behind
       const rev = moving && Math.abs(mv) > 1.92;
       const hipT = !moving ? 0 : Math.max(-1.1, Math.min(1.1, rev ? mv - Math.sign(mv) * Math.PI : mv));
@@ -491,6 +500,7 @@ function make(chId, CH) {
       else if (sp < 5.0) { const t = (sp - 2.9) / 2.1; tgt.jog = 1 - t; tgt.run = t; }
       else tgt.run = 1;
       if (!moving && stepping > 0) { tgt.walk = 0.5 * stepping; tgt.idle = 1 - tgt.walk; tgt.jog = tgt.run = 0; }
+      if (pr > 0.5) { tgt.idle = 1; tgt.walk = tgt.jog = tgt.run = 0; }   // lying down: a crawl instead of steps
       airW += ((o.air ? 1 : 0) - airW) * Math.min(1, dt * 9);
       const k = Math.min(1, dt * 10);
       let rate = 0, tot = 0;
@@ -518,6 +528,39 @@ function make(chId, CH) {
         const rl = right.clone().applyAxisAngle(up, -legYaw);
         rotateWorld(bones.L_Thigh, rl, 0.62 * airW); rotateWorld(bones.L_Calf, rl, -1.1 * airW);
         rotateWorld(bones.R_Thigh, rl, 0.22 * airW); rotateWorld(bones.R_Calf, rl, -0.6 * airW);
+      }
+      if (cr > 0.01 || pr > 0.01) {
+        const rl = right.clone().applyAxisAngle(up, -legYaw);
+        if (cr > 0.01) {        // crouch: knees bent (one lower), feet flat, a slight lean over the knees
+          rotateWorld(bones.L_Thigh, rl, 1.3 * cr); rotateWorld(bones.L_Calf, rl, -2.05 * cr); rotateWorld(bones.L_Foot, rl, 0.72 * cr);
+          rotateWorld(bones.R_Thigh, rl, 0.95 * cr); rotateWorld(bones.R_Calf, rl, -1.6 * cr); rotateWorld(bones.R_Foot, rl, 0.62 * cr);
+          rotateWorld(bones.Spine, right, -0.22 * cr);
+        }
+        if (pr > 0.01) {        // prone: legs straight and apart, chest up on the elbows, head up to look ahead
+          rotateWorld(bones.L_Thigh, up, -0.14 * pr); rotateWorld(bones.R_Thigh, up, 0.14 * pr);
+          rotateWorld(bones.Spine1, right, 0.24 * pr); rotateWorld(bones.Spine2, right, 0.2 * pr);
+          rotateWorld(bones.Neck, right, 0.45 * pr); rotateWorld(bones.Head, right, 0.5 * pr);
+          if (moving && pr > 0.5) {   // crawl: knees drawn up to the side in turn, hips rocking
+            crawlP += dt * Math.min(3, sp) * 3.2;
+            const a = Math.sin(crawlP), b = Math.max(0, a), c = Math.max(0, -a);
+            rotateWorld(bones.L_Thigh, up, -0.5 * b * pr); rotateWorld(bones.L_Calf, up, 1.0 * b * pr);
+            rotateWorld(bones.R_Thigh, up, 0.5 * c * pr); rotateWorld(bones.R_Calf, up, -1.0 * c * pr);
+            rotateWorld(bones.Pelvis, up, 0.08 * a * pr);
+          }
+        }
+      }
+      // keep the lowest foot on the ground when crouched; the aim pivot follows the shoulders down
+      {
+        const ry = root.getWorldPosition(new V3()).y;
+        const want = cr > 0.01 && bones.L_Foot ? (Math.min(bones.L_Foot.getWorldPosition(new V3()).y, bones.R_Foot.getWorldPosition(new V3()).y) - ry - foot0) * (1 - pr) : 0;
+        dropS += (want - dropS) * Math.min(1, dt * 18);
+        model.position.y = pr * 0.13 - dropS; model.updateMatrixWorld(true);
+        const k2 = Math.max(cr, pr);
+        if (k2 > 0.001 && bones.L_UpperArm) {
+          const sm = bones.L_UpperArm.getWorldPosition(new V3()).add(bones.R_UpperArm.getWorldPosition(new V3())).multiplyScalar(0.5); root.worldToLocal(sm);
+          if (!shS) shS = sm.clone(); else shS.lerp(sm, Math.min(1, dt * 10));
+          aim.position.set(aimBase.x, aimBase.y + (shS.y - 0.02 - aimBase.y) * k2, aimBase.z + shS.z * k2);
+        } else { aim.position.copy(aimBase); shS = null; }
       }
       // upper body and head follow the aim
       rotateWorld(bones.Spine1, right, pitch * 0.25);

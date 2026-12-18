@@ -72,35 +72,36 @@ const characters = [
    rate = seconds between shots, mag = bullets per magazine
    reload = seconds, spread = inaccuracy (radians) hip / aimed
    range = metres, head = headshot multiplier, zoom = aim zoom
-   pellets = bullets per shot, recoil = kick upward (radians)
+   pellets = bullets per shot, recoil = kick upward (radians), settles back when you stop firing
+   bloom = extra spread each shot adds while firing (default spread x 0.2); crouching and lying down tighten aim
    rocket weapons: speed (m/s), splash (metres)                     */
 const weapons = [
   { id: 'twin', name: 'Twin Pistols', model: 'twin', dmg: 19, rate: 0.13, mag: 24, reload: 1.7,
-    spread: 0.035, adsSpread: 0.018, range: 55, head: 1.6, zoom: 1.25, recoil: 0.012,
+    spread: 0.028, adsSpread: 0.012, range: 55, head: 1.6, zoom: 1.25, recoil: 0.012,
     sound: { f: 1500, d: 0.09, v: 0.55 } },
   { id: 'launcher', name: 'Launcher', model: 'launcher', dmg: 120, rate: 1.1, mag: 1, reload: 2.4,
     spread: 0.01, adsSpread: 0.0, range: 120, head: 1, zoom: 1.4, recoil: 0.05,
     rocket: true, speed: 38, splash: 4.5, sound: { f: 260, d: 0.35, v: 0.8 } },
   { id: 'sniper', name: 'Sniper Rifle', model: 'sniper', dmg: 90, rate: 1.0, mag: 5, reload: 2.5,
-    spread: 0.07, adsSpread: 0.0, range: 250, head: 2, zoom: 4.5, recoil: 0.06, scope: true,
+    spread: 0.06, adsSpread: 0.0, range: 250, head: 2, zoom: 4.5, recoil: 0.06, scope: true,
     sound: { f: 700, d: 0.28, v: 0.9 } },
   { id: 'rifle', name: 'Assault Rifle', model: 'rifle', dmg: 22, rate: 0.1, mag: 30, reload: 2.0,
-    spread: 0.03, adsSpread: 0.008, range: 110, head: 1.5, zoom: 1.7, recoil: 0.01,
+    spread: 0.02, adsSpread: 0.0035, range: 110, head: 1.5, zoom: 1.7, recoil: 0.01,
     sound: { f: 1000, d: 0.12, v: 0.6 } },
   { id: 'smg', name: 'SMG', model: 'smg', dmg: 15, rate: 0.07, mag: 32, reload: 1.8,
-    spread: 0.045, adsSpread: 0.025, range: 45, head: 1.4, zoom: 1.3, recoil: 0.008,
+    spread: 0.03, adsSpread: 0.012, range: 45, head: 1.4, zoom: 1.3, recoil: 0.008,
     sound: { f: 1300, d: 0.08, v: 0.5 } },
   { id: 'pistol', name: 'Pistol', model: 'pistol', dmg: 28, rate: 0.22, mag: 12, reload: 1.4,
-    spread: 0.025, adsSpread: 0.01, range: 60, head: 1.6, zoom: 1.3, recoil: 0.02,
+    spread: 0.017, adsSpread: 0.005, range: 60, head: 1.6, zoom: 1.3, recoil: 0.02,
     sound: { f: 1200, d: 0.1, v: 0.55 } },
   { id: 'shotgun', name: 'Pump Shotgun', model: 'shotgun', dmg: 12, pellets: 9, rate: 0.85, mag: 6, reload: 2.8,
-    spread: 0.075, adsSpread: 0.055, range: 32, head: 1.25, zoom: 1.2, recoil: 0.07,
+    spread: 0.065, adsSpread: 0.045, range: 32, head: 1.25, zoom: 1.2, recoil: 0.07,
     sound: { f: 480, d: 0.24, v: 0.95 } },
   { id: 'lmg', name: 'Light Machine Gun', model: 'lmg', dmg: 20, rate: 0.085, mag: 100, reload: 4.6,
-    spread: 0.05, adsSpread: 0.014, range: 110, head: 1.4, zoom: 1.6, recoil: 0.011, slow: 0.88,
+    spread: 0.034, adsSpread: 0.007, range: 110, head: 1.4, zoom: 1.6, recoil: 0.011, slow: 0.88,
     sound: { f: 820, d: 0.14, v: 0.7 } },
   { id: 'dmr', name: 'Marksman Rifle', model: 'dmr', dmg: 46, rate: 0.3, mag: 15, reload: 2.3,
-    spread: 0.035, adsSpread: 0.002, range: 170, head: 1.9, zoom: 3.0, recoil: 0.035, scope: true,
+    spread: 0.025, adsSpread: 0.001, range: 170, head: 1.9, zoom: 3.0, recoil: 0.035, scope: true,
     sound: { f: 780, d: 0.18, v: 0.8 } },
 ];
 

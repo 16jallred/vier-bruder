@@ -537,6 +537,15 @@ W.kinds.net = (d) => {
 };
 
 /* ---------- military truck (canvas-covered cargo) ---------- */
+const LUG = new T.BoxGeometry(0.06, 0.035, 0.17), BOLT = new T.CylinderGeometry(0.025, 0.025, 0.04, 6);
+let _tyre = null;
+function truckTyre() {   // tread 0.5 m radius, 0.38 m wide, axle along z
+  if (_tyre) return _tyre;
+  const R = 0.5, h = 0.19, rr = 0.3;
+  const prof = [[rr, -h + 0.02], [R - 0.07, -h], [R - 0.02, -h + 0.03], [R, -h + 0.07], [R, h - 0.07], [R - 0.02, h - 0.03], [R - 0.07, h], [rr, h - 0.02]];
+  _tyre = new T.LatheGeometry(prof.map(([r, y]) => new T.Vector2(r, y)), 22); _tyre.rotateX(Math.PI / 2);
+  return _tyre;
+}
 W.kinds.truck = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0), P = 'oliveT';
   // chassis rails, bumper, hood, grille, fenders and lights
@@ -582,11 +591,30 @@ W.kinds.truck = (d, g, anim, col) => {
   const capR = new T.CircleGeometry(R - 0.04, 12, 0, Math.PI); capR.scale(1, sy, 1); capR.rotateY(-Math.PI / 2); put('dark', capR, f.m(cx - L / 2 + 0.07, yb, 0));
   const roll = new T.CylinderGeometry(0.12, 0.12, 2.2, 8); roll.rotateX(Math.PI / 2); put('canvasT', roll, f.m(cx - L / 2 + 0.02, yb + 0.25, 0));
   // wheels (front single, rear tandem), fuel tank, exhaust stack
+  // off-road tyres: rounded shoulders, chevron tread lugs, olive steel wheels with bolts; arched front fenders
   for (const [x, z] of [[2.55, -1.0], [2.55, 1.0], [-1.3, -0.98], [-1.3, 0.98], [-2.45, -0.98], [-2.45, 0.98]]) {
-    const wg = new T.CylinderGeometry(0.5, 0.5, 0.4, 16); put('rubber', wg, f.m(x, 0.5, z, 0, Math.PI / 2, 0));
-    put('steelDk', new T.CylinderGeometry(0.27, 0.27, 0.42, 10), f.m(x, 0.5, z, 0, Math.PI / 2, 0));
-    put('oliveT', new T.CylinderGeometry(0.12, 0.12, 0.44, 8), f.m(x, 0.5, z, 0, Math.PI / 2, 0));
+    const sd = Math.sign(z), wf = f.m(x, 0.5, z);
+    put('rubber', truckTyre(), wf);
+    for (let k = 0; k < 18; k++) {
+      const a = k / 18 * Math.PI * 2, off = (k % 2 ? 0.08 : -0.08);
+      put('rubber', LUG, f.m(x + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5, z + off, 0, 0, a, 1, 1, 1));
+    }
+    put('oliveT', new T.CylinderGeometry(0.3, 0.3, 0.3, 16), f.m(x, 0.5, z + sd * 0.04, 0, Math.PI / 2, 0));
+    put('steelDk', new T.CylinderGeometry(0.13, 0.15, 0.36, 10), f.m(x, 0.5, z + sd * 0.05, 0, Math.PI / 2, 0));
+    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; put('steelDk', BOLT, f.m(x + Math.cos(a) * 0.21, 0.5 + Math.sin(a) * 0.21, z + sd * 0.19, 0, Math.PI / 2, 0)); }
   }
+  for (const z of [-1, 1]) {
+    const arc = new T.CylinderGeometry(0.62, 0.62, 0.48, 14, 1, true, -Math.PI / 2, Math.PI); arc.rotateX(Math.PI / 2);
+    put(P, arc, f.m(2.55, 0.5, z * 1.0, 0, 0, 0));
+    put('steelDk', new T.BoxGeometry(0.03, 0.42, 0.44), f.m(1.62, 0.55, z * 0.98));   // mud flaps behind the front wheels
+    put('steelDk', new T.BoxGeometry(0.03, 0.42, 0.44), f.m(-3.05, 0.55, z * 0.98));
+  }
+  // spare wheel behind the cab, jerrycans, headlight guards, winch, antenna
+  put('rubber', truckTyre(), f.m(0.3, 1.62, 0, 0, 0, Math.PI / 2));
+  for (const z of [-0.5, -0.25]) put('oliveT', new T.BoxGeometry(0.18, 0.46, 0.34), f.m(-3.36, 1.0, z));
+  for (const z of [-1, 1]) for (const dy of [-0.08, 0, 0.08]) put('steelDk', new T.BoxGeometry(0.02, 0.012, 0.24), f.m(3.27, 1.31 + dy, z * 0.97));
+  put('steelDk', new T.CylinderGeometry(0.12, 0.12, 0.9, 10), f.m(3.33, 0.66, 0, 0, Math.PI / 2, 0));
+  put('steelDk', new T.CylinderGeometry(0.012, 0.012, 2.4, 5), f.m(0.62, 3.6, -1.08, 0, 0, -0.08));
   const tank = new T.CylinderGeometry(0.25, 0.25, 0.95, 12); tank.rotateZ(Math.PI / 2); put('steelDk', tank, f.m(0.0, 0.78, -0.92));
   put('steelDk', new T.CylinderGeometry(0.055, 0.055, 2.1, 8), f.m(0.5, 1.85, 1.08)); put('steelDk', new T.CylinderGeometry(0.075, 0.06, 0.12, 8), f.m(0.5, 2.95, 1.08));
   colBox(col, f, 0.05, 0, 6.7, 2.4, 2.9, 0);
