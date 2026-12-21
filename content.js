@@ -323,6 +323,8 @@ const rules = {
   respawnSeconds: 3,
   regenDelay: 4,       // seconds without damage before health refills
   regenPerSecond: 30,
+  voiceNear: 4,        // free for all with nearby voices: full volume up to this many metres
+  voiceFar: 30,        // ... fading to silence at this distance
 };
 
 window.VB_CONTENT = { characters, weapons, classes, maps: [ruins, dust, frost], rules };
