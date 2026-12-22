@@ -129,8 +129,9 @@ function flushTrees(g) {
   if (t.snow.length) mesh(merge(t.snow), snowCap, g, false);
   ctx.trees = null;
 }
-W.end = (m, g) => {
+W.end = (m, g, world) => {
   if (!ctx) return;
+  W.world = world;
   flushBags(g); flushChunks(g); flushTrees(g);
   W.hooks.end.forEach(f => f(m, g));
   backdrop(m, g);
@@ -631,14 +632,6 @@ function backdrop(m, g) {
       const mesa = t > 0.6 ? 26 * Math.pow(Math.max(0, Math.sin(a * 2 + ph[3])), 6) * (t - 0.6) / 0.4 : 0;
       return (dune + mesa) * Math.sin(Math.min(1, t * 3) * Math.PI / 2) - 0.05;
     }, (y, t) => one.clone().multiplyScalar(0.97 + Math.min(y, 8) * 0.006).lerp(mesaC, Math.max(0, Math.min(1, (y - 9) / 8))));
-    mesh(geo, gmat(), g, false).receiveShadow = false;
-  } else if (id === 'frost') {
-    const rock = new T.Color(0.42, 0.46, 0.51);
-    const geo = ring(S2 + 6, 320, 120, 12, (a, t) => {
-      const hill = 4 * ns(a, 6, ph[0]) * Math.min(1, t * 4);
-      const peaks = t > 0.35 ? (40 + 50 * ns(a, 3, ph[1])) * Math.pow(ns(a, 11, ph[2]) * 0.6 + ns(a, 23, ph[3]) * 0.4, 1.6) * Math.min(1, (t - 0.35) / 0.4) : 0;
-      return hill + peaks - 0.05;
-    }, (y, t, a) => (y > 28 + 10 * Math.sin(a * 17) || y < 6) ? one.clone() : rock.clone().lerp(one, Math.max(0, (y - 18) / 30)));
     mesh(geo, gmat(), g, false).receiveShadow = false;
   } else if (id === 'ruins') {
     const geo = ring(S2 + 6, 120, 64, 4, (a, t) => 1.5 * ns(a, 9, ph[0]) * Math.min(1, t * 3) - 0.05, (y) => one.clone().multiplyScalar(0.9 + y * 0.05));

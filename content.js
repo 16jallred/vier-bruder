@@ -259,63 +259,7 @@ const dust = {
   nav: [[0, 11], [0, -10], [10, 0], [-10, 0], [-22, 24], [21, -21], [-18, 8], [18, -8], [8, 25], [-8, -25], [25, 8], [-25, -8], [-3, 0]],
 };
 
-/* Frost Base: a snowed-in mountain base. A command building with a door on every side, two concrete bunkers with
-   firing slits, a radar hut you can climb onto, prefab cabins along the edges, a generator shelter, fuel tanks,
-   snow banks and pine trees. */
-const BK = '#7d8a8f', DK = '#4a5458', RS = '#9a3a32', WO = '#5b4636', SN = '#dfe6ec', IC = '#a9c3d2';
-const SLIT = (off, w = 1.6) => [off, w, 1.2, 1.6, 'slit'];
-const frost = {
-  id: 'frost', name: 'Frost Base', blurb: 'Snowed-in mountain base. Command post, bunkers, a radar hut and pine trees.',
-  size: 33, step: 'snow', ground: '#e6ecf1', sky: ['#5e7390', '#9fb2c6', '#dfe7ee'], fog: ['#cfd9e2', 22, 125],
-  sun: ['#eef4ff', 0.85, [20, 50, -40]], hemi: ['#e8f0ff', '#8090a0', 0.85], wall: DK,
-  showcase: { x: 0, z: 13, yaw: 0 },
-  mats: { [DK]: 'metal', [RS]: 'tank', [WO]: 'wood', [SN]: 'snowbank', [IC]: 'ice', '#c7c9c4': 'tank', '#5b6b3a': 'barrel' },
-  boxes: [
-    // command post furniture
-    box(-3, -6, 2.4, 1, 1, WO), box(3, -2, 1, 2.4, 1, WO),
-    // fuel tanks
-    box(20, -18, 3.2, 3.2, 3.2, RS), box(24, -18, 3.2, 3.2, 3.2, '#c7c9c4'), box(-20, 18, 3.2, 3.2, 3.2, '#c7c9c4'), box(-24, 18, 3.2, 3.2, 3.2, RS),
-    // snow banks
-    box(-10, 12, 5, 1.2, 1, SN), box(10, 14, 1.2, 5, 1, SN), box(-12, -14, 1.2, 5, 1, SN), box(12, -12, 5, 1.2, 1, SN),
-    // crates, ice, fuel drums by the generator
-    box(-16, 2, 1.3, 1.3, 1.3, WO), box(16, -2, 1.3, 1.3, 1.3, WO), box(-15.7, 3.3, 1.3, 1.3, 1.3, WO), box(15.7, -3.3, 1.3, 1.3, 1.3, WO),
-    box(6, 8, 2, 2, 0.8, IC), box(-6, -16, 2, 2, 0.8, IC), box(26, 26, 2, 2, 1.4, WO), box(-26, -26, 2, 2, 1.4, WO),
-    box(4.6, 25.4, 1, 1, 0.9, '#5b6b3a'), box(-4.4, 25.6, 1, 1, 0.9, '#5b6b3a'),
-  ],
-  decor: [
-    // command post
-    { t: 'bldg', x: 0, z: -4, w: 12, d: 10, h: 3.6, wall: 'cinderF', snow: true, parapet: 0.35, frameMat: 'steelDk',
-      open: { n: [DOOR(0, 2.2, 2.6), WIN(-3.6), WIN(3.6)], s: [DOOR(0, 2.2, 2.6), WIN(-3.6), WIN(3.6)], w: [DOOR(0, 2.2, 2.6), WIN(-3)], e: [DOOR(0, 2.2, 2.6), WIN(3)] },
-      signs: [['s', 0, 3.0, 'COMMAND', 2.0, 0.42]], lamps: [['s', -1.7, 2.75], ['n', 1.7, 2.75], ['e', -1.7, 2.75], ['w', 1.7, 2.75]],
-      mast: [4, -3, 5], dish: [-4, 2.5], vents: [[-1.5, -2.5], [2, 2.5]], inside: { lights: 3 } },
-    // bunkers
-    { t: 'bldg', x: -21, z: -19, w: 8, d: 7, h: 3.0, th: 0.6, wall: 'concreteF', snow: true, frameMat: 'steelDk',
-      open: { s: [DOOR(0, 2.2, 2.4)], e: [DOOR(0, 2.2, 2.4)], n: [SLIT(-2), SLIT(2)], w: [SLIT(0)] },
-      signs: [['s', 2.6, 2.45, 'BUNKER 1', 1.4, 0.3]], lamps: [['e', 1.9, 2.5]], vents: [[-2, -1.5]], inside: { lights: 1 } },
-    { t: 'bldg', x: 21, z: 19, w: 8, d: 7, h: 3.0, th: 0.6, wall: 'concreteF', snow: true, frameMat: 'steelDk',
-      open: { n: [DOOR(0, 2.2, 2.4)], w: [DOOR(0, 2.2, 2.4)], s: [SLIT(-2), SLIT(2)], e: [SLIT(0)] },
-      signs: [['n', -2.6, 2.45, 'BUNKER 2', 1.4, 0.3]], lamps: [['w', -1.9, 2.5]], vents: [[2, 1.5]], inside: { lights: 1 } },
-    // radar hut with a roof deck
-    { t: 'bldg', x: -6, z: 22, w: 5, d: 5, h: 2.15, wall: 'concreteF', snow: true, frameMat: 'steelDk',
-      open: { s: [DOOR(0, 1.2, 2.0)], n: [WIN(0, 1.2, 0.95, 1.7)] }, inside: { lights: 1 } },
-    { t: 'stairs', x: -0.08, z: 22, dir: 'w', top: 2.4, w: 1.5, steps: 6 },
-    { t: 'rail', pts: [[-3.62, 19.62], [-8.38, 19.62], [-8.38, 24.38], [-3.62, 24.38]], y: 2.56 },
-    { t: 'radar', x: -6, z: 22, y: 2.56 },
-    // prefab cabins on the edges and the generator shelter
-    { t: 'cabin', x: -28, z: 0, a: 90, w: 6, d: 2.6, face: 'n', snow: true, ac: true, sign: 'STORES' },
-    { t: 'cabin', x: 28, z: 0, a: 90, w: 6, d: 2.6, face: 's', snow: true, ac: true, sign: 'MEDICAL' },
-    { t: 'canopy', x: 0, z: 27, w: 6, d: 3, h: 2.6, snow: true }, { t: 'genset', x: 0, z: 27, snow: true },
-    // trees
-    { t: 'tree', x: -9, z: 3, s: 1 }, { t: 'tree', x: 9, z: 4, s: 1.2 }, { t: 'tree', x: -14, z: -6, s: 0.9 }, { t: 'tree', x: 14, z: 7, s: 1.1 },
-    { t: 'tree', x: -4, z: 16, s: 1 }, { t: 'tree', x: 5, z: -17, s: 1.1 }, { t: 'tree', x: -26, z: 8, s: 1.3 }, { t: 'tree', x: 26, z: -8, s: 1.2 },
-    { t: 'tree', x: -18, z: 28, s: 1 }, { t: 'tree', x: 18, z: -28, s: 1 },
-    { t: 'tower', x: -70, z: -60, h: 40, c: '#e9eef3' }, { t: 'tower', x: 60, z: -80, h: 55, c: '#e9eef3' }, { t: 'tower', x: 80, z: 50, h: 35, c: '#e9eef3' },
-    { t: 'heli', r: 60, h: 38, speed: 0.09 },
-  ],
-  spawns: [[-29, -29], [29, 29], [-29, 29], [29, -29], [0, -28], [0, 30], [-29, -5], [29, 5], [-14, 9], [14, -9]],
-  teamSpawns: { A: [[-29, -8], [-29, 8], [-29, -20], [-29, 20]], B: [[29, 8], [29, -8], [29, 20], [29, -20]] },
-  nav: [[0, -4], [-21, -19], [21, 19], [0, 10], [-12, 0], [12, 0], [0, -18], [-18, 10], [18, -10], [10, 24], [-10, -26], [-6, 28]],
-};
+/* Frost Base lives in its own file, maps/frost.js, and Willow Run in maps/willow.js. */
 
 /* ---------- MATCH RULES ---------- */
 const rules = {
@@ -330,5 +274,5 @@ const rules = {
   voiceFar: 30,        // ... fading to silence at this distance
 };
 
-window.VB_CONTENT = { characters, weapons, classes, maps: [ruins, dust, frost], rules };
+window.VB_CONTENT = { characters, weapons, classes, maps: [ruins, dust], rules };
 })();
