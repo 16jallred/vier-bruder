@@ -66,9 +66,11 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--fire);outline-o
 .maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
 .classes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .clsc{background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:10px;padding:6px 4px;text-align:center;min-height:44px}
-.clsc b{display:block;font-family:"Black Ops One";font-weight:400;font-size:16px}
+.clsc b{display:block;font-family:"Black Ops One";font-weight:400;font-size:15px;line-height:1.15}
 .clsc span{display:block;color:var(--dim);font-size:12px;line-height:1.15}
+.clsc img{display:block;width:100%;aspect-ratio:400/112;object-fit:contain;margin:2px 0 3px;pointer-events:none;filter:drop-shadow(0 1px 2px #000)}
 .clsc[aria-pressed=true]{border-color:var(--fire);background:rgba(255,122,26,.18);box-shadow:inset 0 0 0 1px var(--fire)}
+@media (max-width:480px){.clsc b{font-size:12px}}
 .sec .blurb{color:#cfc6b8;font-size:13px;margin-left:6px}
 .mapc{border-radius:12px;border:1px solid var(--line);padding:8px 9px 8px;text-align:left;min-height:96px;background:#222 center/cover no-repeat;display:flex;flex-direction:column;justify-content:flex-end;position:relative;overflow:hidden;transition:transform .12s}
 .mapc b{font-family:"Black Ops One";font-weight:400;font-size:17px;display:block;text-shadow:0 1px 3px #000;position:relative}
@@ -170,6 +172,28 @@ svg .slash{display:none}
 #center p{margin:4px 0 0;font-size:19px;letter-spacing:.06em;text-transform:uppercase;color:#efe5d6}
 #toast{position:absolute;left:50%;top:62%;transform:translateX(-50%);font-family:"Black Ops One";font-size:22px;letter-spacing:.05em;color:var(--fire2);text-shadow:0 2px 6px #000;opacity:0;transition:opacity .4s;white-space:nowrap}
 #toast.on{opacity:1;transition:none}
+/* death screen: pick a weapon class for the next life */
+#dead{position:absolute;left:50%;bottom:max(10px,env(safe-area-inset-bottom),min(9vh,70px));transform:translateX(-50%);width:min(580px,calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));pointer-events:auto;background:linear-gradient(180deg,rgba(24,18,15,.9),rgba(12,9,7,.9));border:1px solid var(--line);border-top:3px solid var(--red);border-radius:12px;padding:8px 12px 10px;box-shadow:0 10px 34px rgba(0,0,0,.5);animation:deadIn .3s ease-out}
+@keyframes deadIn{from{opacity:0;transform:translate(-50%,18px)}to{opacity:1;transform:translate(-50%,0)}}
+#dead .dhead{display:flex;align-items:baseline;gap:10px;margin-bottom:6px;white-space:nowrap}
+#dead h2{margin:0;font-size:25px;line-height:1.1;letter-spacing:.03em}
+#deadBy{font-size:16px;color:#ff9a8c;overflow:hidden;text-overflow:ellipsis}
+#dead .dpick{margin-left:auto;color:var(--dim);font-size:15px}
+#dead .clsc{min-height:48px}
+#dead .clsc b{font-size:16px}
+@media (max-width:600px){#dead .clsc b{font-size:14px}}
+#dead .dfoot{display:flex;align-items:center;gap:12px;margin-top:8px}
+#dead .dinfo{flex:1;line-height:1.2;font-size:15px}
+#deadKeys{display:block;color:var(--dim);font-size:13px}
+#deploy{padding:4px 18px;min-height:46px;min-width:190px;line-height:1.05;font-size:21px}
+#deploy.wait{filter:saturate(.45) brightness(.75);box-shadow:none}
+#deployS{display:block;font:600 13px/1.1 "Barlow Condensed",system-ui,sans-serif}
+#deployS:empty{display:none}
+@media (max-height:430px){#dead{bottom:max(8px,env(safe-area-inset-bottom));padding:6px 10px 8px}#dead .dhead{margin-bottom:4px}#dead h2{font-size:22px}#dead .clsc{padding:3px 4px 4px}#dead .clsc img{height:30px;aspect-ratio:auto;margin:1px 0 2px}#dead .dfoot{margin-top:6px}#deploy{min-height:44px}}
+#hud.dead #touch{opacity:0}
+#hud.dead #touch .tb,#hud.dead #touch #lookZone{pointer-events:none}
+#hud.dead #ammo{visibility:hidden}
+#hud.dead #toast{top:24%}
 #pauseBtn{position:absolute;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));pointer-events:auto;width:46px;height:42px;border-radius:10px;border:1px solid var(--edge);background:var(--glass);display:grid;place-items:center;padding:0}
 #pauseBtn svg{width:20px;height:20px}
 #micBtn{position:absolute;right:calc(max(12px,env(safe-area-inset-right)) + 54px);top:max(8px,env(safe-area-inset-top));pointer-events:auto;width:46px;height:42px;border-radius:10px;border:1px solid var(--edge);background:var(--glass);display:grid;place-items:center;padding:0;color:#d8cfc3}
@@ -308,6 +332,7 @@ tr.me td{color:var(--fire2)}
         <li>Phone: left thumb moves, swipe the right side to look, red button fires (you can drag while firing). The person button crouches: tap it twice quickly to lie down, and jump to get back up. The microphone button next to pause turns your mic on and off.</li>
         <li>Xbox controller: left stick move, right stick look, RT fire, LT aim, A jump, B crouch (twice to lie down), X reload, Y swap weapon, R3 first or third person, D-pad down mic on or off, Menu pause.</li>
         <li>Computer: WASD move, mouse look (click to lock), left click fire, right click aim, Space jump, C or Ctrl crouch (twice to lie down), R reload, Q or 1/2 swap, V camera, M mic on or off, Esc pause.</li>
+        <li>When you are eliminated: pick any weapon class for your next life, then press Deploy (A on a controller, Space on a computer). You go back in on your own after a few seconds.</li>
       </ul>
       <p>Voice: your mic is off every time the game opens, until you turn it on. It goes quiet while the game is in the background. Headphones stop the others hearing your game sounds.</p>
       <p style="font-size:14px;color:var(--dim)">Credits: soldiers, motion-capture animations and the pistol come from the Microsoft Rocketbox avatar library (MIT licence), recoloured and fitted with gear for this game. Other weapons were modelled for this game. 3D engine three.js (MIT).</p>
@@ -338,6 +363,11 @@ tr.me td{color:var(--fire2)}
     <div class="tb" id="bReload" data-b="reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 12.6A7.2 7.2 0 1 1 17 7.1"/><path d="M19.6 3.6v4.6H15"/></svg></div>
     <div class="tb" id="bSwap" data-b="swap" aria-label="Swap weapon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5h15l-4-4M20 15.5H5l4 4"/></svg></div>
     <div class="tb" id="bCam" data-b="cam" aria-label="First or third person"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.7-6.4 10-6.4S22 12 22 12s-3.7 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg><em>1P/3P</em></div>
+  </div>
+  <div id="dead" class="hide" role="dialog" aria-label="Eliminated. Choose your weapon class">
+    <div class="dhead"><h2>Eliminated</h2><span id="deadBy"></span><span class="dpick">Choose your class</span></div>
+    <div class="classes" id="deadCls"></div>
+    <div class="dfoot"><div class="dinfo"><span id="deadBlurb"></span><span id="deadKeys"></span></div><button class="btn main" id="deploy"><span id="deployT">Deploy</span><span id="deployS"></span></button></div>
   </div>
   <div id="talk"></div>
   <button id="micBtn" class="hide" data-s="off" aria-label="Microphone on or off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.8" y="2.6" width="6.4" height="11.4" rx="3.2" fill="currentColor" stroke="none"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8"/><path class="slash" d="M4 3.6 20 20.4"/></svg></button>
