@@ -356,9 +356,14 @@ function moveAxis(e, ax, d) {
   for (const b of world.boxes) {
     if (!overlap(e, b)) continue;
     const rise = b.mx[1] - e.pos.y;
-    if (rise > 0 && rise <= (e.inWater ? 1.8 : STEP) && (e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])) { e.pos.y = b.mx[1]; continue; }
+    if (rise > 0 && rise <= (e.inWater ? 1.8 : STEP) && ((rise <= STEP && inFoot(x0, z0, b, RAD)) || ((e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])))) { e.pos.y = b.mx[1]; continue; }   // low enough to step on, or already standing over it
     if (b.o) { pushOut(e.pos, b.o, RAD, x0, z0); continue; }
-    e.pos[ax] = d > 0 ? b.mn[i] - RAD - 0.001 : b.mx[i] + RAD + 0.001;
+    const lo = b.mn[i] - RAD, hi = b.mx[i] + RAD, from = i ? z0 : x0;
+    if (d > 0 ? from <= lo + 0.002 : from >= hi - 0.002) { e.pos[ax] = d > 0 ? lo - 0.001 : hi + 0.001; continue; }
+    // already inside before this move (another object pushed them in): leave by the nearest side, never through to the far one
+    const xl = b.mn[0] - RAD, xh = b.mx[0] + RAD, zl = b.mn[2] - RAD, zh = b.mx[2] + RAD, px = e.pos.x, pz = e.pos.z;
+    const m = Math.min(px - xl, xh - px, pz - zl, zh - pz);
+    if (m === px - xl) e.pos.x = xl - 0.001; else if (m === xh - px) e.pos.x = xh + 0.001; else if (m === pz - zl) e.pos.z = zl - 0.001; else e.pos.z = zh + 0.001;
   }
 }
 // getting up needs room above the head
@@ -389,6 +394,7 @@ function physics(e, wx, wz, speed, jump, dt) {
   // small steps so a slow frame can't carry anyone through a thin fence
   const nst = Math.min(4, Math.ceil(Math.hypot(e.vel.x, e.vel.z) * dt / 0.22) || 1);
   for (let k = 0; k < nst; k++) { moveAxis(e, 'x', e.vel.x * dt / nst); moveAxis(e, 'z', e.vel.z * dt / nst); }
+  if (!world.terr && world.map) { const m = world.map, B = m.bounds || [-m.size, -m.size, m.size, m.size]; e.pos.x = clamp(e.pos.x, B[0] + RAD, B[2] - RAD); e.pos.z = clamp(e.pos.z, B[1] + RAD, B[3] - RAD); }   // whatever happens, nobody leaves the map
   const py = e.pos.y, was = e.onGround; e.pos.y += e.vel.y * dt; e.onGround = false;
   const wf = waterAt(e.pos.x, e.pos.z), gy = wf ? waterBase(wf, e) : groundY(e.pos.x, e.pos.z);
   if (e.pos.y <= gy || (world.terr && was && e.vel.y <= 0 && e.onTerr && py - gy < 0.4)) {   // feet stay on the snow going downhill
@@ -1087,6 +1093,14 @@ function botWaypoint(b) {
   if (m.graph) return graphWaypoint(b);
   if (!m.nav) return Math.random() < 0.5 ? sp[(Math.random() * sp.length) | 0] : [rnd(-20, 20), rnd(-20, 20)];
   const pool = m.nav.concat(sp); let best = null;
+  if (m.room && b.ai.stuck > 1.2) {   // wedged between toys: go to one of the nearest points with a clear path as wide as a soldier
+    const open = (x, z, dx, dz, L) => rayWorld([x, b.pos.y + STEP + 0.05, z], [dx, 0, dz], L, true) >= L - 0.05, free = [];
+    for (const p of pool) {
+      const L = Math.hypot(p[0] - b.pos.x, p[1] - b.pos.z), dx = (p[0] - b.pos.x) / L, dz = (p[1] - b.pos.z) / L, w = RAD - 0.02;
+      if (L > 2.5 && L < 30 && open(b.pos.x - dz * w, b.pos.z + dx * w, dx, dz, L) && open(b.pos.x + dz * w, b.pos.z - dx * w, dx, dz, L)) free.push([L, p]);
+    }
+    if (free.length) { free.sort((p, q) => p[0] - q[0]); return free[(Math.random() * Math.min(free.length, 4)) | 0][1]; }
+  }
   for (let k = 0; k < 8; k++) {
     const p = pool[(Math.random() * pool.length) | 0], dx = p[0] - b.pos.x, dz = p[1] - b.pos.z, L = Math.hypot(dx, dz);
     if (L < 6) continue;
