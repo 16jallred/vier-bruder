@@ -190,7 +190,7 @@ const GRAPH = {
 
 const frost = {
   id: 'frost', name: 'Frost Base', blurb: 'A listening station on a mountain top. Cable car, helipad, a drill station over an ice crevasse, and a long way down.',
-  size: 40, center: [0, 0], wallH: 0, terrain, lightmap: true,
+  size: 40, center: [0, 0], wallH: 0, step: 'snow', terrain, lightmap: true,
   ground: '#dfe6ef', sky: ['#2a5796', '#7fa8d0', '#efd3b4'], fog: ['#d3cad0', 70, 430], skyPhoto: { src: 'maps/sky/summit.jpg', fog: '#d6cbcc' },
   sun: ['#ffd7a3', 1.2, [-38, 40, 80]], hemi: ['#b4c9f2', '#8b93ae', 0.72], wall: '#4a5458',
   showcase: { x: -7.0, z: 12.6, yaw: Math.PI * 0.94 },
