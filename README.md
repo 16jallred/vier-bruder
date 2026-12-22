@@ -6,4 +6,4 @@ A private 4-player military shooter for phones and computers. You can play free-
 - Content (maps, weapons, soldiers, rules): `content.js`
 - Engine: `game.js`. Soldiers, first-person arms and weapon models: `chars.js`, with the files in `soldiers/` and `guns/`
 
-Credits: soldiers, motion-capture animations and the pistol come from the [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar library (MIT licence), recoloured and fitted with gear for this game. The other weapons were modelled for this game. three.js (MIT). Online play uses a free public MQTT relay.
+Credits: soldiers and motion-capture animations come from the [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar library (MIT licence), recoloured and fitted with gear for this game. The weapons are adapted from openly licensed models (CC BY 4.0 and CC0); authors and links are in [guns/CREDITS-guns.txt](guns/CREDITS-guns.txt). three.js (MIT). Online play uses a free public MQTT relay.
