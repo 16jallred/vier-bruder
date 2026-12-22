@@ -887,7 +887,13 @@ function jitter(d, s) {
   const x = new V3().crossVectors(d, up).normalize(), y = new V3().crossVectors(x, d).normalize();
   return d.clone().addScaledVector(x, Math.cos(a) * r).addScaledVector(y, Math.sin(a) * r).normalize();
 }
+// fill the magazine once the reload time is up. Checked before every shot and reload too: with the trigger still held,
+// an empty magazine would otherwise start the reload over each time it was about to finish
+function finishReload(e) {
+  if (e.reloadUntil && now() >= e.reloadUntil) { e.ammo[e.reloadW] = WEAP[e.weps[e.reloadW]].mag; e.reloadUntil = 0; }
+}
 function startReload(e) {
+  finishReload(e);
   const w = e.wep; if (e.reloadUntil > now() || e.ammo[e.w] >= w.mag) return;
   e.reloadUntil = now() + w.reload; e.reloadW = e.w;
   if (e === me) { sfxTone(900, 0.05, 0.25, 'square'); setTimeout(() => sfxTone(700, 0.06, 0.25, 'square'), w.reload * 700); }
@@ -898,6 +904,7 @@ function spreadOf(e) {
   return (e.ads ? w.adsSpread : w.spread) * STANCE_SPREAD[e.stance || 0] * (e.moving ? (e.ads ? 1.15 : 1.35) : 1) * (e.onGround || e.inWater ? 1 : 1.8) + (e.bloom || 0);
 }
 function fireWeapon(e, origin, dir, tMin = 0) {
+  finishReload(e);
   const w = e.wep, t = now();
   if (t < e.nextFire || t < e.reloadUntil) return false;
   if (e.ammo[e.w] <= 0) { startReload(e); return false; }
@@ -1733,12 +1740,12 @@ function gameFrame(t, dt) {
       }
       if (t - me.lastHurt > R.regenDelay) me.hp = Math.min(100, me.hp + R.regenPerSecond * simDt);
     } else if (t > me.respawnAt && (dk.go || t > me.autoAt) && !match.over) respawn(me);
-    if (me.reloadUntil && t >= me.reloadUntil) { me.ammo[me.reloadW] = WEAP[me.weps[me.reloadW]].mag; me.reloadUntil = 0; }
+    finishReload(me);
     for (const e of ents) {
       if (e.kind === 'bot') {
         if (e.dead) { if (t > e.respawnAt && !match.over) respawn(e); }
         else if (started && !match.over) botThink(e, simDt);
-        if (e.reloadUntil && t >= e.reloadUntil) { e.ammo[e.reloadW] = WEAP[e.weps[e.reloadW]].mag; e.reloadUntil = 0; }
+        finishReload(e);
         if (!e.dead && t - e.lastHurt > R.regenDelay) e.hp = Math.min(100, e.hp + R.regenPerSecond * simDt);
       }
     }
