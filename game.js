@@ -27,6 +27,7 @@ const S = {
   sens: store.get('sens', 1), padSens: store.get('padSens', 1), invert: store.get('invert', false),
   tp: store.get('tp', false), hq: store.get('hq', true), mode: store.get('mode', 'ffa'), map: MAPS[store.get('map', '')] ? store.get('map') : C.maps[0].id,
   cls: store.get('cls', {}) || {}, vr: store.get('vr', 'near') === 'all' ? 'all' : 'near',
+  vol: clamp(+store.get('vol', 1), 0, 1.5) || 0,
 };
 // the weapon class a soldier plays with: the player's pick for that soldier, else the soldier's own class
 const clsOf = (ch, pick) => CLASS[pick] || CLASS[S.cls && S.cls[ch]] || CLASS[CHAR[ch] && CHAR[ch].cls] || null;
@@ -616,48 +617,37 @@ function setViewGun(wid) {
 }
 
 /* ---------------- audio ---------------- */
-let AC = null, master = null, noiseBuf = null;
+// all sounds are recordings played by sfx.js; volumes and timing live there
+let AC = null;
+const SFX = window.VB_SFX;
 function audioInit() {
   try {
-    if (!AC) {
-      AC = new (window.AudioContext || window.webkitAudioContext)();
-      master = AC.createGain(); master.gain.value = 0.55; master.connect(AC.destination);
-      noiseBuf = AC.createBuffer(1, AC.sampleRate * 1.2, AC.sampleRate);
-      const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    }
-    if (AC.state === 'suspended') AC.resume();
+    if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); SFX.setVolume(S.vol); SFX.use(camera); SFX.attach(AC); }
+    if (AC.state !== 'running') { const p = AC.resume(); if (p && p.catch) p.catch(() => {}); }
   } catch (e) { AC = null; }
 }
-function sfxNoise(freq, dur, vol, q = 0.8) {
-  if (!AC || vol < 0.01) return; const t = AC.currentTime;
-  const s = AC.createBufferSource(); s.buffer = noiseBuf;
-  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(freq * 3, t); f.frequency.exponentialRampToValueAtTime(Math.max(60, freq * 0.4), t + dur); f.Q.value = q;
-  const g = AC.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.05);
+function sfxShot(w, pos) { SFX.shot(w, pos); }
+// water: the crash of someone going in, quieter swishes while wading, a slap where a bullet hits
+function sfxSplash(pos, k = 1) { SFX.at('splash', pos, 0.75 * Math.min(1.3, k)); }
+function sfxWade(pos) { SFX.at('wade', pos, 0.3); }
+function sfxPlip(pos) { SFX.at('plip', pos, 0.45, { jit: 0.12 }); }
+function sfxBoom(pos) { SFX.boom(pos); }
+// gear and boots when changing stance; lying down lands with the whole kit
+function sfxStance(s) { SFX.play('crouch', { v: 0.4 }); if (s === 2) SFX.play('fall', { v: 0.35, in: 0.14 }); }
+// what boots walk on: standing on something built is hard ground, else the map's ground (map.step, or grass where the ground is grass)
+const onPath = (x, z) => (world.map.decor || []).some(d => {
+  if (d.t !== 'street' && d.t !== 'path') return false;
+  for (let i = 1; i < d.pts.length; i++) {
+    const [ax, az] = d.pts[i - 1], bx = d.pts[i][0] - ax, bz = d.pts[i][1] - az, u = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1), 0, 1);
+    if (Math.hypot(x - ax - bx * u, z - az - bz * u) < d.w / 2) return true;
+  }
+  return false;
+});
+function groundOf(e, dt) {
+  e.gndT = (e.gndT || 0) - dt;
+  if (e.gndT <= 0) { e.gndT = 0.25; const m = world.map, g = m.step || (m.groundTex && m.groundTex.name === 'grass' ? 'grass' : 'hard'); e.gnd = g !== 'hard' && (e.pos.y > groundY(e.pos.x, e.pos.z) + 0.12 || (g === 'grass' && onPath(e.pos.x, e.pos.z))) ? 'hard' : g; }
+  return e.gnd;
 }
-function sfxTone(freq, dur, vol, type = 'sine', to) {
-  if (!AC || vol < 0.01) return; const t = AC.currentTime;
-  const o = AC.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  const g = AC.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
-}
-const distVol = p => 1 / (1 + camera.position.distanceTo(p) * 0.07);
-function sfxShot(w, pos) {
-  const v = (pos ? distVol(pos) : 1) * w.sound.v;
-  sfxNoise(w.sound.f * 2.6, 0.035, v * 0.7, 0.4); sfxNoise(w.sound.f, w.sound.d, v); sfxTone(150, 0.08, v * 0.6, 'sine', 50);
-  if (AC && v > 0.05) { const e = v * 0.22; setTimeout(() => sfxNoise(380, 0.38, e, 0.5), 70 + (pos ? Math.min(250, camera.position.distanceTo(pos) * 3) : 0)); }
-}
-// water: a plunge (low thump), the crash of water and the spray falling back; quieter swishes while wading
-function sfxSplash(pos, k = 1) {
-  const v = distVol(pos) * Math.min(1.3, k);
-  sfxNoise(850, 0.6, v * 0.95, 0.7); sfxTone(150, 0.22, v * 0.4, 'sine', 55);
-  setTimeout(() => sfxNoise(1700, 0.45, v * 0.38, 0.5), 90);
-}
-function sfxWade(pos) { sfxNoise(520 + Math.random() * 200, 0.32, distVol(pos) * 0.16, 0.6); }
-function sfxPlip(pos) { sfxNoise(2400, 0.12, distVol(pos) * 0.25, 1.2); }
-function sfxBoom(pos) { const v = distVol(pos); sfxNoise(300, 0.9, v * 1.2, 0.5); sfxTone(90, 0.6, v, 'sine', 30); }
-// gear rustle when changing stance (softer and longer going down to the ground)
-function sfxStance(s) { sfxNoise(s === 2 ? 600 : 900, s === 2 ? 0.28 : 0.16, s === 2 ? 0.22 : 0.14, 0.6); if (s === 2) setTimeout(() => sfxTone(110, 0.12, 0.16, 'sine', 60), 170); }
 
 /* ---------------- effects ---------------- */
 const fx = [];
@@ -844,6 +834,8 @@ function startDeath(e) {
   dropGun(e, dir, boxes);
   m.die({ dir, power, up: h.blast ? 3.2 : 0.3, head: !!h.head, vel: e.vel ? new V3(e.vel.x, 0, e.vel.z) : null,
     collide: (p, o, r) => ragCollide(p, o, r, boxes) });
+  if (e === me) SFX.cancel();
+  SFX.at('fall', e.pos, e === me ? 0.6 : 0.8, { in: 0.32 });
   e.deathHit = null;
 }
 function endDeath(e) {
@@ -939,7 +931,7 @@ function startReload(e) {
   finishReload(e);
   const w = e.wep; if (e.reloadUntil > now() || e.ammo[e.w] >= w.mag) return;
   e.reloadUntil = now() + w.reload; e.reloadW = e.w;
-  if (e === me) { sfxTone(900, 0.05, 0.25, 'square'); setTimeout(() => sfxTone(700, 0.06, 0.25, 'square'), w.reload * 700); }
+  if (e === me) SFX.reload(w, w.mag - e.ammo[e.w]);
 }
 // how far shots can stray right now (radians): weapon, aiming, stance, moving, in the air, and bloom from firing
 function spreadOf(e) {
@@ -969,9 +961,11 @@ function fireWeapon(e, origin, dir, tMin = 0) {
       puff(pe, '#7a0c0c', 0.16, 0.3, 0.85);
     } else if (tw < w.range && (k < 3 || Math.random() < 0.4)) {
       puff(pe, '#c8c0b0', pellets > 1 ? 0.12 : 0.2, 0.45, 0.75);
+      if (k < 2 && !underWater(pe)) SFX.chip(pe);
       if (k === 0 && !underWater(pe)) sparks(pe.clone().addScaledVector(d, -0.04), d.clone().negate(), pellets > 1 ? 1 : 2);
     }
     if (k < 4) tracer(mz, pe);
+    if (k === 0 && e !== me) SFX.bullet(mz, pe);
     if (k < 2) waterHit(origin, pe);
   }
   dmgTo.forEach((q, ent) => damageEnt(ent, q.d, e, q.head));
@@ -982,12 +976,12 @@ function fireWeapon(e, origin, dir, tMin = 0) {
     vm.kick = Math.min(1, vm.kick + 0.6); vm.flashT = 0.05; me.flashT = 0.05; me.kick = 1;
     sfxShot(w, null);
   } else { sfxShot(w, e.pos); e.flashT = 0.05; e.kick = 1; }
-  if (e.ammo[e.w] <= 0) startReload(e);
+  if (e.ammo[e.w] <= 0) startReload(e); else SFX.cycle(w, e === me ? null : e.pos);
   return true;
 }
 function swapWeapon(e) {
   e.w = 1 - e.w; e.reloadUntil = 0; e.nextFire = now() + 0.35;
-  setModelGun(e.model, e.weps[e.w]); if (e === me) { setViewGun(e.weps[e.w]); sfxTone(500, 0.05, 0.2, 'square'); }
+  setModelGun(e.model, e.weps[e.w]); if (e === me) { setViewGun(e.weps[e.w]); SFX.cancel(); SFX.play('swap', { v: 0.5, own: true }); }
 }
 function damageEnt(target, dmg, attacker, head, from, blast) {
   if (!target || target.dead || !match) return;
@@ -1003,7 +997,7 @@ function damageEnt(target, dmg, attacker, head, from, blast) {
 function applyDamage(t, dmg, byId, fromPos, head, blast) {
   if (t.dead || now() - (t.spawnAt || 0) < 2) return;
   t.hp -= dmg; t.lastHurt = now();
-  if (t === me) { const d = $('dmg'); d.style.transition = 'none'; d.style.opacity = '1'; requestAnimationFrame(() => { d.style.transition = ''; d.style.opacity = '0'; }); sfxTone(200, 0.12, 0.3, 'sawtooth', 80); }
+  if (t === me) { const d = $('dmg'); d.style.transition = 'none'; d.style.opacity = '1'; requestAnimationFrame(() => { d.style.transition = ''; d.style.opacity = '0'; }); SFX.play('hurt', { v: 0.7, own: true }); }
   if (t.hp <= 0) {
     t.hp = 0; t.dead = true; t.respawnAt = now() + R.respawnSeconds;
     t.deathHit = { from: fromPos ? fromPos.clone() : null, head: !!head, blast: !!blast, dmg };
@@ -1040,7 +1034,7 @@ function respawn(e) {
   e.ammo = e.weps.map(id => WEAP[id].mag); e.reloadUntil = 0; e.lastHurt = -99;
   if (e.w !== 0) swapWeapon(e);
   e.model.root.rotation.x = 0; e.stance = 0; e.stF = 0; e.bloom = 0; e.rcP = 0; e.rcY = 0;
-  if (e === me) hideCenter();
+  if (e === me) { hideCenter(); SFX.play('swap', { v: 0.5, own: true }); }   // gun up, back in the fight
 }
 
 /* ---------------- bots (practice only) ---------------- */
@@ -1399,8 +1393,8 @@ function syncRemotes() {
       const w = WEAP[pr.sh[1]], a = new V3(+pr.sh[2], +pr.sh[3], +pr.sh[4]), b = new V3(+pr.sh[5], +pr.sh[6], +pr.sh[7]);
       if (w && [a.x, a.y, a.z, b.x, b.y, b.z].every(Number.isFinite)) {
         if (w.rocket) { const d = b.clone().sub(a); if (d.lengthSq() > 0.01) spawnRocket(e, w, a, d.normalize(), b, false); }
-        else { tracer(a, b); waterHit(a, b); }
-        sfxShot(w, a); e.flashT = 0.05; e.kick = 1;
+        else { tracer(a, b); waterHit(a, b); SFX.bullet(a, b, !underWater(b) && !ents.some(o => o !== e && !o.dead && Math.hypot(o.pos.x - b.x, o.pos.z - b.z) < 0.8)); }
+        sfxShot(w, a); SFX.cycle(w, a); e.flashT = 0.05; e.kick = 1;
       }
     }
     if (Array.isArray(pr.hits) && me && Net.me) {
@@ -1485,7 +1479,7 @@ function scoreTable(sc) {
 }
 function endMatch() {
   if (match.over) return;
-  match.over = true;
+  match.over = true; SFX.cancel(); SFX.play('end', { v: 0.6, own: true, jit: 0 });
   const sc = scores(), isTeam = match.def.mode === 'team';
   let title;
   if (isTeam) title = sc.team.A === sc.team.B ? 'Draw' : ((sc.team.A > sc.team.B) === (me.team === 'A') ? 'Victory' : 'Defeat');
@@ -1497,7 +1491,7 @@ function endMatch() {
   sendPresence(true);
 }
 function toMenu() {
-  state = 'menu'; match = null; paused = false; if (touchState.reset) touchState.reset();
+  state = 'menu'; match = null; paused = false; SFX.cancel(); SFX.talk(false); if (touchState.reset) touchState.reset();
   clearEnts();
   closeDeath(); renderMenu();   // the class may have changed during the match
   $('hud').classList.add('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide'); $('rotate').classList.add('hide');
@@ -1518,7 +1512,7 @@ function togglePause() {
 let hitT = 0, toastT = 0;
 function hitMarker(head, kill) {
   const h = $('hit'); h.className = 'on' + (kill ? ' kill' : ''); hitT = 0.12;
-  sfxTone(head ? 1800 : 1300, 0.05, 0.25, 'square');
+  SFX.play(head ? 'head' : 'hit', { v: head ? 0.6 : 0.42, own: true });   // my bullet landing
 }
 function toast(t) { const el = $('toast'); el.textContent = t; el.className = 'on'; toastT = 1.4; }
 function showCenter(h, p) { $('center').innerHTML = `<h2>${esc(h)}</h2><p>${esc(p || '')}</p>`; }
@@ -1537,7 +1531,7 @@ function checkFeed() {
       if (n > s) {
         const killer = k === '_' ? null : ents.find(e => e.id === k);
         feed(killer, v);
-        if (killer === me && v !== me) { toast('Eliminated ' + v.name); sfxTone(600, 0.25, 0.3, 'triangle', 1200); }
+        if (killer === me && v !== me) { toast('Eliminated ' + v.name); SFX.play('kill', { v: 0.75, own: true }); }
       }
     }
     v.seen = { ...v.dby };
@@ -1582,7 +1576,7 @@ function updateHud(dt) {
   updateDeath(t);
   if (pre > 0) showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre));
   else if ($('center').innerHTML) hideCenter();
-  if (pre <= 0 && pre > -1.2 && !match.goShown) { match.goShown = true; toast('Fight!'); sfxTone(440, 0.15, 0.3, 'square', 880); }
+  if (pre <= 0 && pre > -1.2 && !match.goShown) { match.goShown = true; toast('Fight!'); SFX.play('go', { v: 0.6, own: true, jit: 0 }); }
 }
 
 /* ---------------- death screen: pick a weapon class for the next life ----------------
@@ -1670,7 +1664,7 @@ function renderMenu() {
   $('teamPick').classList.toggle('hide', S.mode !== 'team');
   ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode === 'team'); });
   $('vrTeam').classList.toggle('hide', S.mode !== 'team');
-  $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
+  $('sfxVol').value = S.vol; $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
 }
 function renderLobby() {
   if (state !== 'menu') return;
@@ -1711,6 +1705,8 @@ function setupMenu() {
   ['mFfa', 'mTeam'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); renderMenu(); renderLobby(); }));
   ['vrNear', 'vrAll'].forEach(id => $(id).addEventListener('click', () => { S.vr = $(id).dataset.vr; save('vr'); renderMenu(); }));
   ['tA', 'tB'].forEach(id => $(id).addEventListener('click', () => { S.tm = $(id).dataset.team; save('tm'); renderMenu(); sendPresence(true); renderLobby(); }));
+  $('sfxVol').addEventListener('input', e => { S.vol = +e.target.value; save('vol'); SFX.setVolume(S.vol); });
+  $('sfxVol').addEventListener('change', () => SFX.play('shot_rifle', { v: 0.7, own: true }));
   $('sens').addEventListener('input', e => { S.sens = +e.target.value; save('sens'); });
   $('padSens').addEventListener('input', e => { S.padSens = +e.target.value; save('padSens'); });
   $('invert').addEventListener('change', e => { S.invert = e.target.checked; save('invert'); });
@@ -1847,6 +1843,7 @@ function gameFrame(t, dt) {
     updateRockets(simDt);
   }
   syncRemotes();
+  { const h = !!(window.VB_VOICE && VB_VOICE.heard && VB_VOICE.heard()); if (h !== match.heard) { match.heard = h; SFX.talk(h); } }
   // animate models
   for (const e of ents) {
     if (e.kind === 'remote') {
@@ -1858,6 +1855,7 @@ function gameFrame(t, dt) {
     { const gap = (e.stance || 0) - (e.stF || 0); e.stF = (e.stF || 0) + gap * (1 - Math.exp(-(Math.abs(gap) > 0.9 ? 4.5 : 9) * dt)); }
     if (e !== me) e.bloom = (e.bloom || 0) * Math.exp(-4 * dt);
     waterFx(e, dt);
+    if (!e.dead) SFX.walk(e, dt, { me: e === me, stance: e.stance || 0, ground: groundOf(e, dt), air: e.kind === 'remote' ? Math.abs(e.vyS || 0) > 1.5 : !e.onGround, wet: e.wet });
     if (m.real && m.die) { if (e.dead && !m.down) startDeath(e); else if (!e.dead && m.down) endDeath(e); }
     if (!m.down) { m.root.position.copy(e.pos); m.root.rotation.y = e.yaw; }
     m.aim.rotation.x = e.pitch;
@@ -1995,7 +1993,7 @@ Promise.resolve(window.VB_CHARS ? window.VB_CHARS.ready : false).then(() => {
   $('bootFill').style.width = '100%'; $('bootProg').classList.add('hide'); $('bootMsg').classList.add('hide'); $('bootGo').classList.remove('hide');
   let gone = false;
   const go = () => {
-    if (gone) return; gone = true; audioInit();
+    if (gone) return; gone = true; audioInit(); SFX.play('ui_go', { v: 0.45, wait: true, own: true, jit: 0 });
     removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true);
     const b = $('boot'); b.classList.add('out'); setTimeout(() => b.remove(), 480);
   };
