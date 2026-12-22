@@ -1,0 +1,32 @@
+VIER BRÜDER: where the sounds come from
+
+Every sound is built from real recordings that their makers gave to the public domain under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/): free for any use, no credit needed. Thank you anyway to:
+
+Guns, magazines, bolts, slides, shells, menu clicks (shot_*, *_out, *_in, *_bolt, *_cycle, *_open, *_close, *_belt, shell_*, swap_*, ui_*, go, end)
+  "The Free Firearm Sound Library" by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney
+  https://www.kickstarter.com/projects/bjjaszcz/the-firearm-sound-library
+  copies used: https://github.com/buddingmonkey/freefirearmssfxlibrary and https://github.com/blkpanfa/sidekick-sounds
+Bullets flying past (snap_*)
+  also "Medieval Sound Effects" by Ben Jaszczak and Brian Nelson (Still North Media), same copy
+Explosions, launcher (boom_*, shot_launcher_*)
+  "Cannon fire" by Thimras, https://opengameart.org/content/cannon-fire
+  "Chunky Explosion" by Joth, https://opengameart.org/content/chunky-explosion
+  "Tiny Naval Battle Sounds Set" by qubodup, https://opengameart.org/content/tiny-naval-battle-sounds-set
+  "Flare ignition" by qubodup, https://opengameart.org/content/flare-ignition
+  "Missile sound" by mikeask, https://opengameart.org/content/missile-sound
+Boots, gear, bodies (step_*, land_*, crouch_*, pouch_*, fall_*)
+  "Fantozzi's Footsteps (Grass/Sand & Stone)" by qubodup, https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+  "42 Snow and Gravel Footsteps" by qubodup, https://opengameart.org/content/42-snow-and-gravel-footsteps
+  "Different steps on wood, stone, leaves, gravel and mud" by TinyWorlds, https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+  "Fantasy Weapons and Apparel SFX Library" by Vehicle, https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library
+  "12 wet towel hitting/falling/punching floor sounds" by qubodup, https://opengameart.org/content/12-wet-towel-hittingfallingpunching-floor-sounds
+Hits and bullet strikes (hit_*, head_*, kill_*, hurt_*, chip_*)
+  "Impact", "Punch" and "37 hits/punches" by qubodup, https://opengameart.org/content/impact, /content/punch, /content/37-hitspunches
+  "Breaking Rock" by themightyglider, https://opengameart.org/content/breaking-rock
+  "75 CC0 breaking / falling / hit sfx" by rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
+Water (splash_*, wade_*, plip_*)
+  "Ocean splash" by Thimras, https://opengameart.org/content/ocean-splash
+  "40 CC0 water / splash / slime SFX" by rubberduck, https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+
+The recordings were cut, layered and mixed for this game.

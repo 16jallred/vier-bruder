@@ -453,6 +453,7 @@ function init(h) {
 }
 window.VB_VOICE = {
   init, toggle, badge, selfBadge, route,
+  heard: () => { const t = now(); for (const L of links.values()) if (L.talkT > t && !muted.has(L.id)) return true; return false; },   // is anyone talking to me right now
   setNet(n) { net = n; if (n) n.onMessage = onMessage; },
   presence: () => ({ vc: !supported || !key || !net ? 0 : micLive() ? 2 : 1, vk: key && net ? tag : null }),
   debug: { get links() { return links; }, get scene() { return scene; }, get mic() { return mic; }, get code() { return code; }, get err() { return err; }, get tap() { return !!tapNode; }, level, setCode, setMic, adpcmEncode, adpcmDecode, cleanCode, newCode, toggleMute, fail: id => linkFailed(links.get(id)) },
