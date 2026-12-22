@@ -76,20 +76,22 @@ function bar(r) {
   let el = document.getElementById('roomLoad');
   if (!el) { el = document.createElement('div'); el.id = 'roomLoad'; el.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;padding:14px 22px;border-radius:12px;background:rgba(12,14,10,.86);color:#e9e4d2;font:600 17px "Barlow Condensed",sans-serif;letter-spacing:.04em;pointer-events:none;text-align:center'; document.body.appendChild(el); }
   el.style.display = r && !r.ready && active === r ? 'block' : 'none';
-  if (r) el.textContent = r.failed ? 'The toy room could not load. Check your connection.' : 'Opening the toy box ' + Math.round(r.got * 100) + '%';
+  if (r) el.textContent = r.failed ? 'The toy room could not load. Trying again…' : 'Opening the toy box ' + Math.round(r.got * 100) + '%';
 }
 function load(dir) {
   if (rooms[dir]) return rooms[dir];
-  const r = rooms[dir] = { dir, got: 0, ready: false, wait: [] }, n = 10; let done = 0; const tick = () => { done++; r.got = done / (n + 1); bar(r); };
+  const r = rooms[dir] = { dir, got: 0, ready: false, wait: [], tries: 0 }; fill(r); return r;
+}
+function fill(r) {
+  const dir = r.dir, n = 10; let done = 0; r.failed = false; const tick = () => { done++; r.got = done / (n + 1); bar(r); };
   const tex = (name, rep) => new Promise((ok, no) => new T.TextureLoader().load(dir + name + '.jpg', t => { t.flipY = false; t.needsUpdate = true; if (rep) t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; tick(); ok(t); }, undefined, no));
   const names = ['floor', 'oak', 'pale', 'rug', 'plaid', 'art', 'scan', 'detail'];
-  r.p = Promise.all([
+  Promise.all([
     fetch(dir + 'room.json').then(x => { if (!x.ok) throw new Error('room ' + x.status); return x.json(); }).then(j => { tick(); return parse(j); }),
     new Promise((ok, no) => { const im = new Image(); im.onload = () => { tick(); ok(im); }; im.onerror = no; im.src = dir + 'env.jpg'; }),
     ...names.map(k => tex(k, k !== 'art' && k !== 'scan')),
-  ]).then(([data, env, ...t]) => { r.data = data; r.env = env; r.tex = {}; names.forEach((k, i) => { r.tex[k] = t[i]; }); r.ready = true; r.got = 1; bar(r); r.wait.splice(0).forEach(f => f()); return r; })
-    .catch(e => { console.warn('room', e); r.failed = true; bar(r); delete rooms[dir]; });
-  return r;
+  ]).then(([data, env, ...t]) => { r.data = data; r.env = env; r.tex = {}; names.forEach((k, i) => { r.tex[k] = t[i]; }); r.ready = true; r.got = 1; bar(r); r.wait.splice(0).forEach(f => f()); })
+    .catch(e => { console.warn('room', e); r.failed = true; bar(r); setTimeout(() => fill(r), Math.min(2000 * ++r.tries, 10000)); });   // keep trying: a phone that lost its signal gets the room later
 }
 let active = null;
 
@@ -160,8 +162,8 @@ const LIGHT = `
 `;
 const FLOORREF = `
   if(rHQ>0.5){   // the varnish mirrors what stands on the floor: walk the reflected ray through the height map
-    float t=0.10; float cov=0.0; vec3 hc=vec3(0.0); float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); t*=1.0+0.16*j;
-    for(int i=0;i<13;i++){ vec3 q=vRW+rRf*t; if(q.y>8.0||cov>0.98) break; vec4 h=texture2D(rHF,vec2((q.x+50.0)/100.0,(q.z+44.0)/88.0)); float hh=h.a*h.a*9.0; float c=smoothstep(q.y-0.20-0.05*t,q.y+0.16+0.05*t,hh)*step(0.03,hh); hc+=(1.0-cov)*c*h.rgb*h.rgb*2.0; cov+=(1.0-cov)*c; t*=1.36; }
+    float t=0.10; float cov=0.0; vec3 hc=vec3(0.0); float j=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715)))); t*=1.0+0.10*j;
+    for(int i=0;i<16;i++){ vec3 q=vRW+rRf*t; if(q.y>8.0||cov>0.98) break; vec4 h=texture2D(rHF,vec2((q.x+50.0)/100.0,(q.z+44.0)/88.0)); float hh=h.a*h.a*9.0; float c=smoothstep(q.y-0.20-0.05*t,q.y+0.16+0.05*t,hh)*step(0.03,hh); hc+=(1.0-cov)*c*h.rgb*h.rgb*2.0; cov+=(1.0-cov)*c; t*=1.28; }
     vec2 rd=rRf.xz; float rl=max(dot(rd,rd),1e-4);
     for(int i=0;i<4;i++){ vec4 f=rFeet[i]; if(f.w<0.01) continue; vec2 d=f.xz-vRW.xz; float s=dot(d,rd)/rl; if(s<0.0) continue; float y=vRW.y+rRf.y*s-f.y, m=length(d-rd*s); float k=smoothstep(0.40,0.16,m)*step(-0.05,y)*smoothstep(1.86,1.6,y)*smoothstep(0.0,0.25,s); hc=mix(hc,rLin(rPl)*(rE*1.2+0.05),k); cov=mix(cov,1.0,k); }
     rL=mix(rL*rO,hc/max(cov,0.001),cov); rO=1.0;
@@ -320,5 +322,9 @@ W.frame = (list, menu) => {
   });
   for (let i = 0; i < 4; i++) { const e = list[i] && (list[i].model || list[i]), f = U.rFeet.value[i]; if (!e || list[i].dead || !e.root || !e.root.visible) { f.set(0, -99, 0, 0); continue; } const p = e.root.position; f.set(p.x, p.y, p.z, 1); }
 };
-W.roomPreload = dir => load(dir);
+// fetch the files quietly while people sit in the menu, so a friend who picks this map does not keep the others waiting
+addEventListener('load', () => setTimeout(async () => {
+  const c = navigator.connection; if (c && (c.saveData || /2g/.test(c.effectiveType || ''))) return;
+  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.room && !rooms[m.room]) for (const f of ['room.json', 'floor.jpg', 'oak.jpg', 'pale.jpg', 'rug.jpg', 'plaid.jpg', 'art.jpg', 'scan.jpg', 'detail.jpg', 'env.jpg']) { try { await (await fetch(m.room + f)).arrayBuffer(); } catch (e) { return; } }
+}, 9000));
 })();
