@@ -237,6 +237,20 @@ function gableTri(S, hr, e = 0) {
   g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
   g.computeVertexNormals(); return g;
 }
+// the underside and edges of a roof from gableRoof(): a soffit t below the tiles and a fascia board round every open
+// edge (eaves and rakes), so a roof never looks paper-thin or vanishes when it is seen from below or edge-on
+function roofShell(geo, t = 0.16) {
+  const p = geo.attributes.position.array, P = [], edges = new Map(), K3 = v => v.map(c => Math.round(c * 1000)).join(',');
+  const V = i => [p[i], p[i + 1], p[i + 2]], dn = v => [v[0], v[1] - t, v[2]];
+  for (let k = 0; k < p.length; k += 9) {
+    const a = V(k), b = V(k + 3), c = V(k + 6);
+    P.push(...dn(a), ...dn(c), ...dn(b));
+    [[a, b], [b, c], [c, a]].forEach(([u, v]) => { const ku = K3(u), kv = K3(v), id = ku < kv ? ku + '|' + kv : kv + '|' + ku, e = edges.get(id); if (e) e.n++; else edges.set(id, { u, v, n: 1 }); });
+  }
+  edges.forEach(({ u, v, n }) => { if (n === 1) { const u2 = dn(u), v2 = dn(v); P.push(...v, ...u, ...u2, ...v, ...u2, ...v2); } });
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  return g;
+}
 function houseGeo(d, colf) {
   const f = frame(d.x, d.z, d.a || 0), w = d.w, dp = d.d, h = d.h || 5.6, two = h > 4.6;
   const tone = kc(d.tone || pick(TONES), 0.6), grey = false, roofC = roofCol();
@@ -256,7 +270,7 @@ function houseGeo(d, colf) {
   if (d.gable) {
     const alongX = d.ridge ? d.ridge === 'x' : w >= dp, L = alongX ? rw : rd, S = alongX ? rd : rw;
     const roof = gableRoof(L, S, pitch); if (!alongX) roof.rotateY(Math.PI / 2);
-    put(rk, rm, roof, f.m(0, h + 0.05, 0), roofC);
+    put(rk, rm, roof, f.m(0, h + 0.05, 0), roofC); put('trim', trimMat, roofShell(roof), f.m(0, h + 0.05, 0));
     const Sw = alongX ? dp : w, tp = Math.tan(pitch * D2R), hrw = Sw / 2 * tp + 0.05 + oh * tp;
     [1, -1].forEach(sg => {
       const tri = gableTri(Sw, hrw, 0.05 + oh * tp); if (sg < 0) tri.rotateY(Math.PI);
@@ -357,6 +371,8 @@ function hipCaps(f, u, cx, y0, cz, capC) {
    hip wing, with square posts, a low stucco wall and an open iron side gate at each end of the building.
    { x, z, a, n, uw (unit width), ud (depth), h, pd (patio depth), patio, garage, drive, front, back, tone } ---------- */
 const gateM = () => { const m = picketMat(); m.userData.noShadow = true; return m; };
+const ventMat = () => pm(kc('#a39a8b', 0.62), 0.9);
+const lampBronze = () => pm(kc('#3a2f26', 0.8), 0.5, 0.4);
 W.kinds.units = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0), n = d.n || 2, uw = d.uw || 9.6, ud = d.ud || 13, h = d.h || 2.8, pitch = d.pitch || 24, oh = 0.55;
   const tp = Math.tan(pitch * D2R), L = n * uw, hasP = d.patio !== false, pd = hasP ? (d.pd || 3.3) : 0, zb = -ud / 2 + pd, bd = ud / 2 - zb, bc = (zb + ud / 2) / 2;
@@ -373,6 +389,8 @@ W.kinds.units = (d, g, anim, col) => {
   put('trim', trimMat, box(RW, 0.18, RD), f.m(0, h - 0.02, bc));
   hipCaps(f, mu, 0, y0 + 0.05, bc, capC);
   f.col(col, 0, bc, L, bd, h + mu.hr + 0.3);
+  // a white stucco chimney through the back slope, just behind the ridge
+  if (d.chimney) { const cx = d.chimney * L / 2, cz = bc - 0.9, ch = mu.hr + 0.95; put('stucco', stuccoMat, box(0.95, ch, 0.95), f.m(cx, y0 + ch / 2, cz), tone); put('trim', trimMat, box(1.1, 0.12, 1.1), f.m(cx, y0 + ch + 0.06, cz)); }
   // air conditioners on the back slope
   for (let i = 0; i < n; i++) { const az = bc - RD / 2 + Math.min(1.7, RD / 2 - 0.6), ay = y0 + (az - (bc - RD / 2)) * tp; put('acunit', () => pm(kc('#bfc2c0', 0.7), 0.6, 0.3), box(1.0, 0.75, 1.0), f.m(ux(i) + rr(-1.5, 1.5), ay + 0.3, az)); }
   // the street side: garage with a gable over it, front door, window, drive and a walk
@@ -388,9 +406,13 @@ W.kinds.units = (d, g, anim, col) => {
       if (wo) { facade(f, pick(['winB', 'winA']), wo[1], 1.25, dx, 1.55, zf, 0); put('trim', trimMat, box(wo[1] + 0.25, 0.08, 0.14), f.m(dx, 0.9, zf)); }
       // gable over the garage: ridge runs back into the main roof, a stucco triangle closes the end
       const S = gw + 1.5, lg = S / 2 + oh + 0.8, gr = gableRoof(lg, S, pitch); gr.rotateY(Math.PI / 2);
-      put('roof', roofMat, gr, f.m(gx, y0, ud / 2 + oh - lg / 2), roofC);
-      const Sw = gw + 0.5, tri = gableTri(Sw, Sw / 2 * tp + 0.05, 0.05); tri.rotateY(-Math.PI / 2);
+      put('roof', roofMat, gr, f.m(gx, y0, ud / 2 + oh - lg / 2), roofC); put('trim', trimMat, roofShell(gr), f.m(gx, y0, ud / 2 + oh - lg / 2));
+      // the stucco triangle fills the gable right up into the roof; a louvred vent under the peak
+      const Sw = gw + 0.5, tri = gableTri(Sw, 0.05 + S / 2 * tp, 0.05 + (S - Sw) / 2 * tp); tri.rotateY(-Math.PI / 2);
       put('stucco', stuccoMat, tri, f.m(gx, h, ud / 2 + 0.01), tone);
+      put('vent', ventMat, box(0.56, 0.34, 0.05), f.m(gx, h + S / 2 * tp - 0.6, ud / 2 + 0.03));
+      // coach lights either side of the garage door
+      [-1, 1].forEach(sg => put('lampb', lampBronze, box(0.15, 0.3, 0.12), f.m(gx + sg * (gw / 2 + 0.3), 1.8, zf + 0.06)));
       const ry = y0 + 0.05 + S / 2 * tp; cap(V(gx, ry, ud / 2 + oh), V(gx, ry, ud / 2 + oh - lg + 0.1));
       if (dl > 0) {
         put('padconcrete', padMat('concrete'), flatM(gw + 0.7, dl), f.m(gx, padY.concrete + 0.006, ud / 2 + dl / 2));
@@ -420,7 +442,7 @@ W.kinds.units = (d, g, anim, col) => {
     const hw = ww / 2 * tp, ym = y0 + 0.05;
     if (d.wing === 'gable' || (d.wing !== 'hip' && i % 2 === 1)) {
       const zF = zb - oh + ww / 2 + 0.4, gr = gableRoof(zF - zBack, ww, pitch); gr.rotateY(Math.PI / 2);
-      put('roof', roofMat, gr, f.m(wx, y0, (zBack + zF) / 2), roofC);
+      put('roof', roofMat, gr, f.m(wx, y0, (zBack + zF) / 2), roofC); put('trim', trimMat, roofShell(gr), f.m(wx, y0, (zBack + zF) / 2));
       const Sw = ww - 0.3, tri = gableTri(Sw, Sw / 2 * tp + 0.02, 0.04); tri.rotateY(Math.PI / 2);
       put('stucco', stuccoMat, tri, f.m(wx, h + 0.07, -ud / 2 + 0.02), tone);
       cap(V(wx, ym + hw, zBack), V(wx, ym + hw, zF - 0.4));
@@ -432,13 +454,15 @@ W.kinds.units = (d, g, anim, col) => {
     // patio floor, slider and window on the back wall
     put('padconcrete', padMat('concrete'), flatM(uw - 0.1, pd - 0.1), f.m(ux(i), padY.concrete + 0.004, (-ud / 2 + zb) / 2));
     facade(f, 'slider', 2.3, 2.1, ux(i) - 1.2, 1.05, zb - 0.025, Math.PI); facade(f, 'winC', 1.9, 1.5, ux(i) + 2.4, 1.55, zb - 0.025, Math.PI);
-    // square posts along the back edge and the low wall between them
-    const np = Math.max(2, Math.round(uw / 3.1) + 1);
+    // square posts along the back edge and the low wall between them (a walk-out patio has no wall, and fewer posts)
+    const np = Math.max(2, Math.round(uw / (d.open ? 4.2 : 3.1)) + 1);
     for (let k = 0; k < np; k++) { const px = xa + 0.12 + k * (uw - 0.24) / (np - 1); put('trim', trimMat, box(0.22, h, 0.22), f.m(px, h / 2, -ud / 2 + 0.11)); f.col(col, px, -ud / 2 + 0.11, 0.24, 0.24, h); }
+    if (d.open) continue;
     put('stucco', stuccoMat, box(uw, wh, wt), f.m(ux(i), wh / 2, zo), wallC);
     put('trim', trimMat, box(uw + 0.04, 0.07, wt + 0.08), f.m(ux(i), wh + 0.035, zo));
     f.col(col, ux(i), zo, uw, wt, wh);
   }
+  if (d.open) return true;
   // privacy walls between the patios
   const za = -ud / 2 + wt, sd = zb - za, sz = (za + zb) / 2;
   for (let k = 1; k < n; k++) { const x = ux(k) - uw / 2; put('stucco', stuccoMat, box(wt, 1.7, sd), f.m(x, 0.85, sz), wallC); put('trim', trimMat, box(wt + 0.08, 0.07, sd), f.m(x, 1.735, sz)); f.col(col, x, sz, wt, sd, 1.7); }
@@ -509,10 +533,13 @@ W.kinds.enclosure = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0), w = d.w || 3.6, dp = d.d || 3, h = 1.8, t = 0.2;
   [[0, -dp / 2, w, t], [-w / 2, 0, t, dp], [w / 2, 0, t, dp]].forEach(([lx, lz, ww, dd]) => { const p = f.at(lx, lz); cmuWall(p[0], p[1], ww, dd, h, d.a || 0); f.col(col, lx, lz, ww, dd, h); });
   // steel gates on the open side
-  put('steel', () => pm(kc('#4a4f55', 0.8), 0.5, 0.5), box(w - 0.3, 1.6, 0.06), f.m(0, 0.9, dp / 2));
+  const steel = () => pm(kc('#4a4f55', 0.8), 0.5, 0.5);
+  put('steel', steel, box(w - 0.3, 1.6, 0.06), f.m(0, 0.9, dp / 2));
+  [-1, 1].forEach(sg => put('steel', steel, box(0.07, 1.8, 0.09), f.m(sg * (w / 2 - 0.16), 0.9, dp / 2)));   // the gate posts it hangs from
   f.col(col, 0, dp / 2, w, 0.1, 1.7);
-  // dumpster inside
+  // dumpster inside, on four casters
   put('dumpster', () => pm(kc('#2f5d3c', 0.8), 0.6, 0.3), box(1.9, 1.2, 1.2), f.m(0, 0.75, -0.2));
+  [[-0.8, -0.65], [0.8, -0.65], [-0.8, 0.25], [0.8, 0.25]].forEach(([lx, lz]) => put('iron', blackMetal, cyl(8), f.m(lx, 0.08, lz, 0, 0, 0, 0.07, 0.16, 0.07)));
   return true;
 };
 
@@ -1161,6 +1188,51 @@ W.kinds.bare = (d, g, anim, col) => {
   col({ x: d.x, z: d.z, w: 0.75 * s, d: 0.75 * s, h: 4 });
   return true;
 };
+// big leafy shade tree (like the one behind the corner duplex): a thick trunk that forks low into a few big limbs, and a
+// broad, dense dome of leaves. The crown is clumps of leaf cards; each card is drawn both ways round with normals that
+// point out of the crown, so it lights like one soft mass instead of flat cards.
+function leafTex() {
+  return ctex('leafy', 256, 256, (x, w, h) => {
+    x.clearRect(0, 0, w, h);
+    for (let i = 0; i < 520; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.pow(Math.random(), 0.6) * 116, cx = 128 + Math.cos(a) * r, cy = 128 + Math.sin(a) * r * 0.9;
+      const lit = Math.max(0, Math.min(1, 0.75 - (cy - 128) / 200 + (Math.random() - 0.5) * 0.45)), gg = Math.floor(56 + 66 * lit);
+      x.fillStyle = `rgb(${Math.floor(gg * (0.46 + Math.random() * 0.14))},${gg},${Math.floor(gg * (0.3 + Math.random() * 0.12))})`;
+      x.save(); x.translate(cx, cy); x.rotate(Math.random() * Math.PI); x.beginPath(); x.ellipse(0, 0, 8 + Math.random() * 6, 3.6 + Math.random() * 2.4, 0, 0, Math.PI * 2); x.fill(); x.restore();
+    }
+  }, { wrap: false });
+}
+const leafMat = () => new T.MeshStandardMaterial({ map: leafTex(), alphaTest: 0.5, roughness: 0.9, color: kc('#ffffff', 0.8) });
+W.kinds.shade = (d, g, anim, col) => {
+  const s = d.s || 1, base = new V3(d.x, 0, d.z), lean = new V3(rr(-0.05, 0.05), 1, rr(-0.05, 0.05)).normalize();
+  const fork = limb(base, lean, rr(2.0, 2.4) * s, 0.44 * s, 0.34 * s), ends = [], az0 = rr(0, 6.3), nl = 5;
+  for (let i = 0; i < nl; i++) {
+    const az = az0 + i / nl * Math.PI * 2 + rr(-0.3, 0.3), el = rr(0.6, 0.95);
+    const d1 = new V3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    const e1 = limb(fork, d1, rr(3.2, 4.0) * s, 0.25 * s, 0.15 * s);
+    for (let j = 0; j < 3; j++) { const d2 = bend(d1, 0.5, 0.2), e2 = limb(e1, d2, rr(1.8, 2.8) * s, 0.13 * s, 0.05 * s); ends.push(e2); }
+  }
+  // the crown: an even spread of clumps over a broad dome with a flatter underside, and one more at each branch end
+  const C0 = new V3(d.x, 6.4 * s, d.z), RX = (d.r || 7) * s, RY = 3.7 * s, P = [], N = [], U = [], up = new V3(0, 1.6, 0);
+  const card = (c, size, yaw, tilt) => {
+    const q = new T.Quaternion().setFromEuler(new T.Euler(tilt, yaw, rr(-0.4, 0.4), 'YXZ')), ax = new V3(size / 2, 0, 0).applyQuaternion(q), ay = new V3(0, size / 2, 0).applyQuaternion(q);
+    const v = [c.clone().sub(ax).sub(ay), c.clone().add(ax).sub(ay), c.clone().add(ax).add(ay), c.clone().sub(ax).add(ay)], uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]].forEach(t => t.forEach(i => { P.push(v[i].x, v[i].y, v[i].z); const nn = v[i].clone().sub(C0).add(up).normalize(); N.push(nn.x, nn.y, nn.z); U.push(...uv[i]); }));
+  };
+  const clump = (c, k, sz) => { for (let i = 0; i < k; i++) card(c.clone().add(new V3(rr(-0.6, 0.6), rr(-0.4, 0.4), rr(-0.6, 0.6)).multiplyScalar(s)), rr(sz * 0.8, sz * 1.15) * s, rr(0, Math.PI), rr(-0.9, 0.9)); };
+  const nc = 64;
+  for (let i = 0; i < nc; i++) {
+    const yy = 1 - (i + 0.5) / nc * 1.55, r = Math.sqrt(Math.max(0, 1 - yy * yy)), th = i * 2.39996;
+    const c = new V3(Math.cos(th) * r * RX * rr(0.82, 1.0), Math.max(yy, -0.42) * RY * rr(0.85, 1.05), Math.sin(th) * r * RX * rr(0.82, 1.0)).add(C0);
+    clump(c, 3, 3.0);
+  }
+  for (let i = 0; i < 10; i++) clump(C0.clone().add(new V3(rr(-0.5, 0.5) * RX, rr(-0.2, 0.5) * RY, rr(-0.5, 0.5) * RX)), 2, 3.4);
+  ends.forEach(e => clump(e, 2, 2.4));
+  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
+  put('leaf', leafMat, geo, null);
+  col({ x: d.x, z: d.z, w: 0.95 * s, d: 0.95 * s, h: 4 });
+  return true;
+};
 function frondTex() {
   return ctex('frond', 256, 64, (x, w, h) => {
     x.clearRect(0, 0, w, h);
@@ -1254,7 +1326,7 @@ W.kinds.bbq = (d, g, anim, col) => {
   [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { put('trim', trimMat, box(0.15, H, 0.15), sf.m(a * (RW / 2 - 0.35), H / 2, b * (RD / 2 - 0.3))); sf.col(col, a * (RW / 2 - 0.35), b * (RD / 2 - 0.3), 0.18, 0.18, H); });
   [-1, 1].forEach(b => put('trim', trimMat, box(RW - 0.3, 0.22, 0.15), sf.m(0, H - 0.05, b * (RD / 2 - 0.3))));
   const roof = gableRoof(RW + 0.2, RD + 0.2, 24);
-  put('roof', roofMat, roof, sf.m(0, H + 0.08, 0), roofCol());
+  put('roof', roofMat, roof, sf.m(0, H + 0.08, 0), roofCol()); put('trim', trimMat, roofShell(roof, 0.12), sf.m(0, H + 0.08, 0));
   [1, -1].forEach(sg => { const tri = gableTri(RD + 0.2, roof.userData.hr, 0); if (sg < 0) tri.rotateY(Math.PI); put('stucco', stuccoMat, tri, sf.m(sg * (RW / 2 - 0.1), H + 0.08, 0), white); });
   put('trim', trimMat, box(RW + 0.25, 0.14, RD + 0.25), sf.m(0, H + 0.06, 0));
   // grill cabinet: blue-grey body, black grill top with a steel hood

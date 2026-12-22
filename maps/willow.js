@@ -32,9 +32,10 @@ const LOOP = rounded([[-91.5, -108.5], [-4, -108.5], [6.5, -103.5], [12.2, -97.8
 D.push({ t: 'street', w: 9, pts: LOOP });
 // how far a drive must run from (x, z) along (ux, uz) to reach the street
 const segDist = (px, pz, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - a[0] - t * dx, pz - a[1] - t * dz); };
-const toStreet = (x, z, ux, uz) => { for (let t = 0; t < 25; t += 0.1) { for (let i = 0; i + 1 < LOOP.length; i++) if (segDist(x + ux * t, z + uz * t, LOOP[i], LOOP[i + 1]) < 4.3) return Math.round(t * 10) / 10 + 0.3; } return 6; };
-// the drives of a duplex (units) at x, z turned a, with its garages at local x gxs, fronts ud/2 out
-const drives = (x, z, a, gxs, ud) => { const r = a * Math.PI / 180, X = [Math.cos(r), Math.sin(r)], Z = [-Math.sin(r), Math.cos(r)]; return gxs.map(g => toStreet(x + g * X[0] + ud / 2 * Z[0], z + g * X[1] + ud / 2 * Z[1], Z[0], Z[1])); };
+const toStreet = (loop, edge, x, z, ux, uz) => { for (let t = 0; t < 25; t += 0.1) { for (let i = 0; i + 1 < loop.length; i++) if (segDist(x + ux * t, z + uz * t, loop[i], loop[i + 1]) < edge) return Math.round(t * 10) / 10 + 0.3; } return 6; };
+// the drive lengths of a duplex (units, as town.js lays out its garages) from each garage door to the street
+const garageXs = d => { const n = d.n || 2, gw = d.gw || (d.uw < 9 ? 2.9 : 4.9); return [...Array(n).keys()].map(i => (i - (n - 1) / 2) * d.uw + (d.garageSide || (n === 1 ? 1 : (i < n / 2 ? -1 : 1))) * (d.uw / 2 - 0.5 - gw / 2)); };
+const drives = (d, loop, edge) => { const r = d.a * Math.PI / 180, X = [Math.cos(r), Math.sin(r)], Z = [-Math.sin(r), Math.cos(r)]; return garageXs(d).map(g => toStreet(loop, edge, d.x + g * X[0] + d.ud / 2 * Z[0], d.z + g * X[1] + d.ud / 2 * Z[1], Z[0], Z[1])); };
 const EXITS = [[[-74, -112], [-74, -165]], [[-16.5, -112], [-16.5, -165]], [[77.4, -53], [80, -120]], [[80, 110], [140, 108.5]]];
 EXITS.forEach(pts => D.push({ t: 'street', w: 9, pts }));
 
@@ -98,13 +99,14 @@ D.push({ t: 'sprawl', rect: [-216, -216, 216, 216], skipPoly: offset(RING.filter
 [[-76, 8.4], [-57.5, 7.5], [-40, 7.5], [-14, 8]].forEach(([x, uw]) => D.push({ t: 'units', x, z: -92, a: 180, n: 2, uw, ud: 17, drive: 3.4 }));
 // north-east row between the curved street and the tennis court: three duplexes with gaps between them, garages to the
 // street, patios toward the court; the corner duplex below is the fourth
-[9, 30.5, 51].forEach(s => { const [x, z] = at(RO, RA, s, -2); D.push({ t: 'units', x, z, a: RA + 180, n: 2, uw: 9.25, ud: 17, gw: 3.2, garageSide: -1, drive: drives(x, z, RA + 180, [-7.15, 2.1], 17) }); });
-// the corner duplex that backs onto the playground: garages to the street, covered patios toward the big tree and the
-// playground, windows on both end walls; the east half's drive is the long one, then lawn, shrubs and a palm by the street
-D.push({ t: 'units', x: 46.53, z: -35.58, a: -137.8, n: 2, uw: 6.75, ud: 17.5, tone: '#ece6dc', drive: drives(46.53, -35.58, -137.8, [-4.8, 4.8], 17.5), ends: true, wing: 'hip' });
+[9, 30.5, 51].forEach(s => { const [x, z] = at(RO, RA, s, -2); D.push({ t: 'units', x, z, a: RA + 180, n: 2, uw: 9.25, ud: 17, gw: 3.2, garageSide: -1, autoDrive: true }); });
+// the corner house that backs onto the playground: one home with a double garage under a front gable at its south-east
+// end and the long drive, the front door beside it, a palm in front of the other end, an AC unit and a white chimney on
+// the roof, end-wall windows, and at the back a covered walk-out patio with no wall, facing the big shade tree and the
+// playground
+D.push({ t: 'units', x: 46.53, z: -35.58, a: -137.8, n: 1, uw: 13.5, ud: 17.5, gw: 4.9, garageSide: -1, tone: '#ece6dc', autoDrive: true, ends: true, wing: 'hip', open: true, chimney: 0.3 });
 D.push({ t: 'palm', x: 52.1, z: -45.1, h: 4.6 });
 [[61.5, -35.5, 0.9], [64.2, -33.2, 0.75], [66.8, -36.4, 0.85], [63.8, -40.6, 0.7], [57.2, -33.8, 0.6]].forEach(([x, z, s]) => D.push({ t: 'shrub', x, z, s }));
-D.push({ t: 'ac', x: 37.4, z: -38.2, a: -137.8 });
 D.push({ t: 'bare', x: 66.2, z: -41.8, s: 0.8 }, { t: 'pine', x: 68.4, z: -31.8, s: 0.75 });
 // east band: pairs of rows back to back; the west row's patios face the lawns and pool, the east row's garages face the street
 D.push({ t: 'units', x: 59.75, z: -19.5, a: -90, n: 2, uw: 9, ud: 12.5, drive: 6 });
@@ -207,14 +209,16 @@ const ring = [[18.62, -31.14], [20.6, -30.3], [22.4, -29.2], [23.7, -27.6], [24.
 
 /* ---------- trees ---------- */
 [[-24, -80, 1.1], [-16, -76, 1.0], [-26, -68, 1.2], [-19, -63, 0.9], [-27, -54, 1.1], [-21, -47, 1.0], [-25, -37, 0.9], [-15, -31, 0.8], [-12, -79, 0.9],
- [-28.6, -5, 0.8], [-36, 12, 0.9], [-48, 12, 1.0], [31, -22, 1.0], [41.5, -13.5, 0.9], [34, -6, 0.9],
+ [-28.6, -5, 0.8], [-36, 12, 0.9], [-48, 12, 1.0], [41.5, -13.5, 0.9], [34, -6, 0.9],
  [8, 53, 1.3], [24, 61, 1.4], [-4, 58, 1.1], [31, 40, 1.0], [12, 36, 0.9], [-8, 64, 1.0], [-22, 52, 0.85]]
   .forEach(([x, z, s]) => D.push({ t: 'bare', x, z, s }));
 [[-29, -72, 1.0], [37, -3, 0.9], [36, 42, 0.8]].forEach(([x, z, s]) => D.push({ t: 'pine', x, z, s }));
+// the big shade tree out behind the corner house, between its patio and the playground
+D.push({ t: 'shade', x: 31, z: -22, s: 1.0, r: 7.5 });
 
 /* ---------- lamps, benches, tables, bins ---------- */
 [[-15, -27.3], [-3, -21.8], [-7.2, 16.5], [-13.2, 42], [7.5, 40.2], [28.8, 55.6], [34, -11.5], [-20, 58.5], [10.5, -27.5]].forEach(([x, z]) => D.push({ t: 'lamp', x, z }));
-[[-7, -35, 48], [2, 37.5, 30], [-6.5, -19.5, 0], [12.5, -38, 48]].forEach(([x, z, a]) => D.push({ t: 'bench', x, z, a }));
+[[-7, -35, 48], [2, 37.5, 30], [-6.5, -19.5, 0]].forEach(([x, z, a]) => D.push({ t: 'bench', x, z, a, green: true }));
 [[27.5, -9, 10]].forEach(([x, z, a]) => D.push({ t: 'picnic', x, z, a }));
 [[-5, -21], P(21.5, -13.0)].forEach(([x, z]) => D.push({ t: 'trash', x, z }));
 
@@ -231,6 +235,45 @@ const holes = [[[-12, 3.45], [12, 3.45], [12, -3.45], [-5.58, -3.45], [-5.58, -6
 // nav points for bots: round the loop every ~25 m, then the commons
 const navLoop = []; { let need = 0; for (let i = 0; i + 1 < LOOP.length; i++) { const a = LOOP[i], b = LOOP[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); let t = need; for (; t < L; t += 25) navLoop.push([Math.round((a[0] + (b[0] - a[0]) * t / L) * 10) / 10, Math.round((a[1] + (b[1] - a[1]) * t / L) * 10) / 10]); need = t - L; } }
 
+/* ---------- true size ---------- */
+// Everything above is traced from satellite pictures in "picture metres", which are 12.5% bigger than real metres: the
+// tennis court's lines measure 26.9 x 12.4 of them where a real court is 23.77 x 10.97 m. So the whole layout shrinks by
+// K about the origin (Joe asked for true size, 2026-12-22). What is built at its real size only moves and keeps its
+// size: the court, hoop, play equipment, cars, benches, lamps, trees, garage doors and every height. Trace anything new
+// in picture metres like the rest; it is shrunk with it.
+const K = 0.889, kp = p => [p[0] * K, p[1] * K], kps = a => a.map(kp), k4 = r => r.map((v, i) => i < 4 ? v * K : v), k2 = r => r.map((v, i) => i < 2 ? v * K : v);
+const SHRINK = {
+  street: d => { d.w *= K; d.pts = kps(d.pts); }, path: d => { d.w *= K; d.pts = kps(d.pts); },
+  wall: d => { d.pts = kps(d.pts); }, pad: d => { d.pts = kps(d.pts); }, curb: d => { d.pts = kps(d.pts); },
+  gate: d => { d.w *= K; }, stalls: d => { d.sw = (d.sw || 2.75) * K; },
+  units: d => { d.uw *= K; d.ud *= K; if (Array.isArray(d.drive)) d.drive = d.drive.map(v => v * K); else if (d.drive != null) d.drive *= K; },
+  house: d => { d.w *= K; d.d *= K; }, porch: d => { d.w *= K; d.d *= K; }, sunroom: d => { d.w *= K; d.d *= K; },
+  bbq: d => { d.w *= K; d.d *= K; d.rx *= K; d.rz *= K; },
+  green: d => { d.shape = kps(d.shape); d.cups = kps(d.cups); d.island = d.island.map(v => v * K); },
+  playground: d => { d.sand = kps(d.sand); },
+  sprawl: d => { d.rect = d.rect.map(v => v * K); d.skipPoly = kps(d.skipPoly); d.clear = d.clear.map(r => r.map(v => v * K)); d.lot *= K; d.r *= K; },
+  pool: d => {
+    d.pools = d.pools.map(k4); d.decks = d.decks.map(k4); d.patio = d.patio.map(k4); d.planter = k4(d.planter); d.steps = d.steps.map(v => v * K);
+    d.ladders = d.ladders.map(k2); d.rocks = d.rocks.map(kps); d.fence = d.fence.map(kps); d.gates = kps(d.gates); d.equip = d.equip.map(k2); d.loungers = d.loungers.map(k2);
+  },
+};
+function trueSize(m) {
+  const court = D.find(d => d.t === 'tennis'), hoop = D.find(d => d.t === 'hoop'), ca = court.a * Math.PI / 180, cu = [Math.cos(ca), Math.sin(ca)];
+  const ha = (hoop.x - court.x) * cu[0] + (hoop.z - court.z) * cu[1], hc = -(hoop.x - court.x) * cu[1] + (hoop.z - court.z) * cu[0], edge = ha - hoop.l / 2;
+  D.forEach(d => { if (d.x != null) { d.x *= K; d.z *= K; } if (SHRINK[d.t]) SHRINK[d.t](d); });
+  // the hoop's slab stays right against the end of the court fence (the court is real size); the menu's soldiers stay on it
+  hoop.l *= K; hoop.w *= K; const a2 = edge + hoop.l / 2;
+  hoop.x = court.x + cu[0] * a2 - cu[1] * hc; hoop.z = court.z + cu[1] * a2 + cu[0] * hc;
+  m.showcase = { x: hoop.x + 0.3, z: hoop.z + 0.9, yaw: m.showcase.yaw };   // the four soldiers' line, centred on the slab
+  // drives that reach the street are measured again, from each garage door to the shrunk street's edge
+  const loop = D.find(d => d.t === 'street').pts;
+  D.forEach(d => { if (d.autoDrive) d.drive = drives(d, loop, 9 * K / 2 - 0.2); });
+  m.water.forEach(w => { w.x *= K; w.z *= K; w.w *= K; w.d *= K; });
+  m.holes = m.holes.map(kps); m.bounds = m.bounds.map(v => v * K); m.size *= K;
+  m.spawns = kps(m.spawns); m.nav = kps(m.nav); Object.keys(m.teamSpawns).forEach(t => { m.teamSpawns[t] = kps(m.teamSpawns[t]); });
+  m.ring = kps(RING);   // the outer houses' front line, for the map checks
+}
+
 const willow = {
   id: 'willow', name: 'Willow Run', blurb: 'The neighborhood: the full street loop, tennis court, hoop, pool you can swim in, playground and duplexes.',
   size: 110, bounds: [-112, -130, 101, 131], center: [0, 0], wallH: 0,
@@ -244,7 +287,8 @@ const willow = {
   spawns: [[-40, -14], [-22, -58], [-10, -32], [28, -26], [38, -4], [28, 36], [5, 46], [-20, 44], [-14, -79], [-7, 20], [22, 57], [30.5, -77.6],
     [-60, -108.5], [-91.5, -40], [-91.5, 40], [-40, 110], [30, 110], [76.5, 60], [76.5, -20], [10, -101]],
   teamSpawns: { A: [[-40, -108.5], [-10, -60], [10, -101], [-60, -79]], B: [[-30, 110], [20, 110], [-10, 60], [30, 60]] },
-  nav: navLoop.concat([[-30, -30], [-36, 4], [-18, -28], [0, -30], [12, -20], [25, -12], [36, 8], [30, 22], [6, 36], [-20, 20], [-28, 12], [-20, 62], [0, 62], [34, 62], [-2, -70], [15.3, -49.8], [-30, -79], [-10, -60]]),
+  nav: navLoop.concat([[-30, -30], [-36, 4], [-18, -28], [0, -30], [12, -20], [25, -12], [36, 8], [30, 22], [6, 36], [-20, 20], [-28, 12], [-20, 62], [0, 62], [34, 62], [-2, -70], [16.2, -50.6], [-30, -79], [-10, -60]]),
 };
+trueSize(willow);
 C.maps.push(willow);
 })();
