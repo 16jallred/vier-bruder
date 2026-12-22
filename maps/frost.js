@@ -149,7 +149,7 @@ D.push({ t: 'fx' });
 const SPAWN = {
   A: [[-33.0, -12.6, WT], [-24.2, -13.6, WT], [-21.0, -16.6, WT], [-26.4, -0.2], [-23.6, 9.0], [-26.0, 12.8, 0.2]],                 // cable car, terrace, hut
   B: [[40.0, 4.3, 1.1], [28.0, 4.4], [22.6, -4.6], [18.4, 5.4], [26.0, -19.4, ET], [28.6, 21.4]],                               // helipad, generator hall, radio terrace
-  more: [[-12.4, -23.0, WT], [-12.2, 19.4], [0.6, 26.4], [15.6, 21.6], [14.2, -20.6, ET], [-9.4, 2.4], [15.4, -2.6]],
+  more: [[-12.4, -23.0, WT], [-12.2, 19.4], [0.6, 26.4], [15.6, 21.6], [14.2, -20.6, ET], [-4.8, 11.6], [15.4, -2.6]],
 };
 // walking graph: points [x, y, z] and the pairs a soldier can walk between both ways (tools: graph.js works the pairs out with the game's own physics)
 const GRAPH = {

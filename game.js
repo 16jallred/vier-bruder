@@ -1018,9 +1018,7 @@ function applyDamage(t, dmg, byId, fromPos, head, blast) {
 // over the edge of a mountain map: nobody gets the kill
 function fellOff(e) {
   if (!world.terr || e.dead || e.pos.y > FALL_Y) return;
-  e.hp = 0; e.dead = true; e.respawnAt = now() + R.respawnSeconds; e.deathHit = { from: null, dmg: 10 };
-  e.dby._ = (e.dby._ || 0) + 1;
-  if (e === me) showCenter('Eliminated', 'You fell off the mountain', R.respawnSeconds);
+  e.spawnAt = 0; applyDamage(e, 999, e.id, null); if (e === me) me.deathBy = 'You fell off the mountain';
 }
 function spawnPoint(e) {
   const m = world.map, team = match && match.def.mode === 'team';
@@ -1049,8 +1047,9 @@ function respawn(e) {
 // bots don't step off cliffs or bridges
 function edgeAhead(b, wx, wz) {
   const L = Math.hypot(wx, wz); if (L < 0.05) return false;
-  for (const k of [0.7, 1.3]) if (supportY(b.pos.x + wx / L * k, b.pos.z + wz / L * k, b.pos.y) < b.pos.y - 3.2) return true;
-  return false;
+  // stairs may climb on the way there, and a crack is not a cliff: two spots in a row must be a long drop
+  const drop = [0.7, 1, 1.3].map(k => supportY(b.pos.x + wx / L * k, b.pos.z + wz / L * k, b.pos.y + k * 0.7) < b.pos.y - 3.2);
+  return drop[1] && (drop[0] || drop[2]);
 }
 /* maps with stairs, bridges and tunnels give a walking graph: graph = { n: [[x, y, z], ...], e: [[i, j], ...] }.
    A bot picks a far-off node and follows the shortest way there. */
@@ -1079,7 +1078,8 @@ function graphWaypoint(b) {
   let best = -1, bs = 1e9;
   g.n.forEach((n, i) => {
     const dx = n[0] - b.pos.x, dy = n[1] - b.pos.y, dz = n[2] - b.pos.z, L = Math.hypot(dx, dy, dz) || 1, s = near(n) + (ai.stuck > 1.2 ? Math.random() * 8 : 0);
-    if (s < bs && (L < 1 || rayWorld([b.pos.x, b.pos.y + 0.9, b.pos.z], [dx / L, dy / L, dz / L], L, true) >= L - 0.4)) { bs = s; best = i; }
+    if (Math.abs(dy) > 1 && Math.hypot(dx, dz) < Math.abs(dy)) return;   // straight above or below: no walking there
+    if (s < bs && (L < 1 || [0.65, 1.7].every(h => rayWorld([b.pos.x, b.pos.y + h, b.pos.z], [dx / L, dy / L, dz / L], L, true) >= L - 0.4))) { bs = s; best = i; }
   });
   if (best < 0) return world.map.spawns[(Math.random() * world.map.spawns.length) | 0];
   let goal = best; for (let k = 0; k < 6; k++) { const c = (Math.random() * g.n.length) | 0; if (near(g.n[c]) > near(g.n[goal])) { goal = c; if (k > 1) break; } }
@@ -1570,7 +1570,7 @@ function updateHud(dt) {
   else { const mine = sc.rows.find(r => r.e === me), top = sc.rows.find(r => r.e !== me); setText('scoreL', 'You ' + (mine ? mine.k : 0)); setText('scoreR', top ? top.k + ' ' + top.e.name.replace(/ \(bot\)$/, '').slice(0, 12) : ''); }
   const scoped = me.ads && w.scope && !S.tp && !me.dead;
   $('scope').style.display = scoped ? 'block' : 'none';
-  vm.group.visible = !S.tp && !scoped && !me.dead && !window.VB_PCAM;
+  vm.group.visible = !S.tp && !scoped && !me.dead && !me.lip && !window.VB_PCAM;
   // the crosshair opens to the real cone the next shot can land in
   const gap = 3 + Math.tan(spreadOf(me)) / Math.tan(camera.fov * Math.PI / 360) * (innerHeight / 2);
   const xh = $('xh').children; xh[0].style.top = (-gap - 8) + 'px'; xh[1].style.top = gap + 'px'; xh[2].style.left = (-gap - 8) + 'px'; xh[3].style.left = gap + 'px';
@@ -1889,7 +1889,13 @@ function gameFrame(t, dt) {
   const fovT = 75 / (me.ads ? w.zoom : 1);
   camera.fov = lerp(camera.fov, fovT, 1 - Math.exp(-18 * dt)); camera.updateProjectionMatrix();
   const eye = new V3(me.pos.x, me.pos.y + eyeOf(me), me.pos.z);
-  if (me.dead) {
+  // fell over the cliff: watch from beside the edge as you drop into the clouds
+  const falling = !!world.terr && me.pos.y < -3 && groundY(me.pos.x, me.pos.z) === VOID;
+  if (!falling) me.lip = null;
+  else if (!me.lip) { const L = Math.hypot(me.pos.x, me.pos.z) || 1; me.lip = new V3(me.pos.x + me.pos.x / L * 6 + 1.5, me.pos.y + 1.5, me.pos.z + me.pos.z / L * 6 - 1.5); }
+  if (falling) {
+    camera.position.copy(me.lip); camera.lookAt(me.pos.x, Math.max(me.pos.y, -16) + 1, me.pos.z); vm.group.visible = false;
+  } else if (me.dead) {
     camera.position.lerp(new V3(me.pos.x + 2.5, me.pos.y + 4, me.pos.z + 2.5), 0.05); camera.lookAt(me.pos); camera.rotateX(-dk.tilt);
   } else if (S.tp) {
     camera.position.copy(tpCamPos(eye, aimYaw, aimPitch));
@@ -1928,7 +1934,7 @@ function gameFrame(t, dt) {
   if (me.reloadUntil > t && vm.gun) vm.gun.rotation.x = -0.5 * Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload));
   if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
-  me.model.root.visible = S.tp || me.dead;
+  me.model.root.visible = S.tp || me.dead || falling;
   checkFeed();
   updateHud(dt);
   // end?
@@ -2011,5 +2017,5 @@ if (!/claude\.(ai|site)|claudeusercontent/.test(location.hostname) && location.p
 }
 window.addEventListener('gamepadconnected', () => { padActive = true; showTouch(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play' && match && match.practice && !paused) togglePause(); });
-window.VB_DEBUG = { get renderer() { return renderer; }, get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net, get world() { return world; }, inFoot, physics, rayWorld, groundY, supportY };
+window.VB_DEBUG = { get renderer() { return renderer; }, get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net, get world() { return world; }, inFoot, physics, botThink, rayWorld, groundY, supportY };
 })();
