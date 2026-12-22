@@ -32,3 +32,5 @@ version for distant soldiers), textures resized and merged, soft contact shadows
 graded, some iron sights and the machine gun's folded carry handle removed, sights added or swapped, the marksman
 rifle repainted desert tan, and the maker's logo on the holographic sight painted out.
 The authors have not endorsed this game.
+
+The class card pictures (pic_*.webp) are side views of these same models, rendered for this game.

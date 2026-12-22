@@ -106,7 +106,8 @@ const weapons = [
 ];
 
 /* ---------- WEAPON CLASSES ----------
-   picked in the menu after the soldier; each soldier starts on their own class (characters[].cls) */
+   picked in the menu after the soldier, or on the death screen; each soldier starts on their own class (characters[].cls).
+   The card shows guns/pic_<primary>.webp (400 x 112, see-through); a weapon can name another picture with pic: 'path' */
 const classes = [
   { id: 'assault', name: 'Assault', primary: 'rifle', secondary: 'pistol', blurb: 'Carbine with a holo sight' },
   { id: 'breacher', name: 'Breacher', primary: 'shotgun', secondary: 'pistol', blurb: 'Pump shotgun for close quarters' },
@@ -320,7 +321,8 @@ const rules = {
   minutes: 5,          // match length
   ffaKills: 15,        // free-for-all: first to this many kills wins
   teamKills: 25,       // 2 v 2: first team to this many kills wins
-  respawnSeconds: 3,
+  respawnSeconds: 3,   // earliest you can go back in after you are eliminated
+  classPickSeconds: 4, // extra time to pick a class on the death screen before you are sent back in on your own
   regenDelay: 4,       // seconds without damage before health refills
   regenPerSecond: 30,
   voiceNear: 4,        // free for all with nearby voices: full volume up to this many metres

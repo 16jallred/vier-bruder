@@ -887,7 +887,13 @@ function jitter(d, s) {
   const x = new V3().crossVectors(d, up).normalize(), y = new V3().crossVectors(x, d).normalize();
   return d.clone().addScaledVector(x, Math.cos(a) * r).addScaledVector(y, Math.sin(a) * r).normalize();
 }
+// fill the magazine once the reload time is up. Checked before every shot and reload too: with the trigger still held,
+// an empty magazine would otherwise start the reload over each time it was about to finish
+function finishReload(e) {
+  if (e.reloadUntil && now() >= e.reloadUntil) { e.ammo[e.reloadW] = WEAP[e.weps[e.reloadW]].mag; e.reloadUntil = 0; }
+}
 function startReload(e) {
+  finishReload(e);
   const w = e.wep; if (e.reloadUntil > now() || e.ammo[e.w] >= w.mag) return;
   e.reloadUntil = now() + w.reload; e.reloadW = e.w;
   if (e === me) { sfxTone(900, 0.05, 0.25, 'square'); setTimeout(() => sfxTone(700, 0.06, 0.25, 'square'), w.reload * 700); }
@@ -898,6 +904,7 @@ function spreadOf(e) {
   return (e.ads ? w.adsSpread : w.spread) * STANCE_SPREAD[e.stance || 0] * (e.moving ? (e.ads ? 1.15 : 1.35) : 1) * (e.onGround || e.inWater ? 1 : 1.8) + (e.bloom || 0);
 }
 function fireWeapon(e, origin, dir, tMin = 0) {
+  finishReload(e);
   const w = e.wep, t = now();
   if (t < e.nextFire || t < e.reloadUntil) return false;
   if (e.ammo[e.w] <= 0) { startReload(e); return false; }
@@ -958,7 +965,11 @@ function applyDamage(t, dmg, byId, fromPos, head, blast) {
     t.hp = 0; t.dead = true; t.respawnAt = now() + R.respawnSeconds;
     t.deathHit = { from: fromPos ? fromPos.clone() : null, head: !!head, blast: !!blast, dmg };
     const k = byId === t.id ? '_' : byId; t.dby[k] = (t.dby[k] || 0) + 1;
-    if (t === me) { const killer = ents.find(e => e.id === byId); showCenter('Eliminated', killer && killer !== me ? 'by ' + killer.name : 'Watch your splash damage', R.respawnSeconds); }
+    if (t === me) {
+      const killer = ents.find(e => e.id === byId);
+      me.deathBy = killer && killer !== me ? 'by ' + killer.name : 'Watch your splash damage';
+      me.autoAt = me.respawnAt + (C.classes && C.classes.length ? R.classPickSeconds || 0 : 0);
+    }
   }
 }
 function spawnPoint(e) {
@@ -976,6 +987,8 @@ function respawn(e) {
   const p = spawnPoint(e);
   e.pos.set(p[0] + rnd(-1, 1), 0, p[1] + rnd(-1, 1)); e.vel.set(0, 0, 0);
   const mc = world.map.center || [0, 0]; e.yaw = Math.atan2(p[0] - mc[0], p[1] - mc[1]); e.pitch = 0; e.hp = 100; e.dead = false; e.fall = 0; e.spawnAt = now() + Math.max(0, (match ? match.def.t - Date.now() : 0) / 1000);
+  const cl = e === me ? clsOf(S.ch) : null;   // the class picked on the death screen
+  if (cl && (cl.primary !== e.weps[0] || cl.secondary !== e.weps[1])) { e.weps = [cl.primary, cl.secondary]; e.w = 0; }
   e.ammo = e.weps.map(id => WEAP[id].mag); e.reloadUntil = 0; e.lastHurt = -99;
   if (e.w !== 0) swapWeapon(e);
   e.model.root.rotation.x = 0; e.stance = 0; e.stF = 0; e.bloom = 0; e.rcP = 0; e.rcY = 0;
@@ -1095,7 +1108,7 @@ function setupTouch() {
       try { zone.setPointerCapture(ev.pointerId); } catch (e) {}
       ev.preventDefault(); return;
     }
-    if (ev.target.closest('#pauseBtn, #micBtn')) return;
+    if (ev.target.closest('#pauseBtn, #micBtn, #dead')) return;
     touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });   // right side: swipe to look
     if (ev.target === lookZone) ev.preventDefault();
   });
@@ -1121,6 +1134,7 @@ function setupKeyboard() {
     if (ev.target && ev.target.tagName === 'INPUT') return;
     keys.add(ev.code);
     if (state !== 'play') return;
+    if (deathKey(ev)) return;
     if (ev.code === 'Space') inp.jump = true;
     if (ev.code === 'KeyR') inp.reload = true;
     if (ev.code === 'KeyQ' || ev.code === 'Digit1' || ev.code === 'Digit2') inp.swap = true;
@@ -1135,13 +1149,14 @@ function setupKeyboard() {
     if (state !== 'play' || paused) return;
     if (performance.now() - touchState.lastT < 1500 || (ev.sourceCapabilities && ev.sourceCapabilities.firesTouchEvents)) return; // a finger, not a mouse
     audioInit();
-    if (document.pointerLockElement !== canvas) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} return; }
+    if (document.pointerLockElement !== canvas) { lockMouse(); return; }
     if (ev.button === 0) inp.mfire = true; if (ev.button === 2) inp.maim = true;
   });
   window.addEventListener('mouseup', ev => { if (ev.button === 0) inp.mfire = false; if (ev.button === 2) inp.maim = false; });
   canvas.addEventListener('contextmenu', ev => ev.preventDefault());
   window.addEventListener('mousemove', ev => { if (document.pointerLockElement === canvas) { inp.lx += ev.movementX * 0.4; inp.ly += ev.movementY * 0.4; } });
 }
+function lockMouse() { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
 function readPad() {
   let pads = [];
   try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { return null; }
@@ -1157,7 +1172,8 @@ function pollPad(dt) {
   const btn = i => p.buttons[i] ? (p.buttons[i].value > 0.3 || p.buttons[i].pressed) : false;
   const edge = i => btn(i) && !padPrev[i];
   const out = { mx: dz(p.axes[0] || 0), mz: dz(p.axes[1] || 0), rx: dz(p.axes[2] || 0, 0.12), ry: dz(p.axes[3] || 0, 0.12),
-    fire: btn(7), aim: btn(6), jump: edge(0), reload: edge(2), swap: edge(3) || edge(5) || edge(4), cam: edge(11), sprint: btn(10), pause: edge(9), back: edge(1), crouch: edge(1), start: edge(0), mic: edge(13) };
+    fire: btn(7), aim: btn(6), jump: edge(0), reload: edge(2), swap: edge(3) || edge(5) || edge(4), cam: edge(11), sprint: btn(10), pause: edge(9), back: edge(1), crouch: edge(1), start: edge(0), mic: edge(13),
+    nx: (edge(15) ? 1 : 0) - (edge(14) ? 1 : 0), ny: (edge(13) ? 1 : 0) - (edge(12) ? 1 : 0) };
   const any = out.mx || out.mz || out.rx || out.ry || p.buttons.some(b => b && b.pressed);
   if (any && !padActive) { padActive = true; showTouch(); }
   padPrev = p.buttons.map((b, i) => btn(i));
@@ -1390,6 +1406,7 @@ function endMatch() {
 function toMenu() {
   state = 'menu'; match = null; paused = false; if (touchState.reset) touchState.reset();
   clearEnts();
+  closeDeath(); renderMenu();   // the class may have changed during the match
   $('hud').classList.add('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide'); $('rotate').classList.add('hide');
   $('menu').classList.remove('hide');
   if (document.pointerLockElement) document.exitPointerLock();
@@ -1405,14 +1422,14 @@ function togglePause() {
 }
 
 /* ---------------- HUD ---------------- */
-let hitT = 0, toastT = 0, centerUntil = 0;
+let hitT = 0, toastT = 0;
 function hitMarker(head, kill) {
   const h = $('hit'); h.className = 'on' + (kill ? ' kill' : ''); hitT = 0.12;
   sfxTone(head ? 1800 : 1300, 0.05, 0.25, 'square');
 }
 function toast(t) { const el = $('toast'); el.textContent = t; el.className = 'on'; toastT = 1.4; }
-function showCenter(h, p, secs) { $('center').innerHTML = `<h2>${esc(h)}</h2><p>${esc(p || '')}</p>`; centerUntil = secs ? now() + secs : 0; }
-function hideCenter() { $('center').innerHTML = ''; centerUntil = 0; }
+function showCenter(h, p) { $('center').innerHTML = `<h2>${esc(h)}</h2><p>${esc(p || '')}</p>`; }
+function hideCenter() { $('center').innerHTML = ''; }
 function feed(killer, victim) {
   const f = $('feed'), d = document.createElement('div');
   if (killer === me || victim === me) d.className = 'me';
@@ -1469,18 +1486,89 @@ function updateHud(dt) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').className = ''; }
   if (t < def.t / 1000 - (Date.now() / 1000 - t)) {} // (kept simple; countdown below)
   const pre = (def.t - Date.now()) / 1000;
+  updateDeath(t);
   if (pre > 0) showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre));
-  else if (me.dead) { const r = Math.max(0, me.respawnAt - t); const c = $('center').querySelector('p'); if (c && !c.dataset.k) {} }
-  else if (centerUntil === 0 && $('center').innerHTML && pre <= 0) hideCenter();
+  else if ($('center').innerHTML) hideCenter();
   if (pre <= 0 && pre > -1.2 && !match.goShown) { match.goShown = true; toast('Fight!'); sfxTone(440, 0.15, 0.3, 'square', 880); }
 }
 
+/* ---------------- death screen: pick a weapon class for the next life ----------------
+   You can deploy once R.respawnSeconds have passed; R.classPickSeconds later you go back in on your own.
+   A pick only marks the class: respawn() hands out its weapons. */
+const dk = { on: false, at: 0, go: false, fire: false, lock: false, tilt: 0 };
+const deathReady = () => dk.on && !paused && !match.over && now() - dk.at > 0.5;   // ignores taps still meant for the fight
+function openDeath() {
+  dk.on = true; dk.at = now(); dk.go = false; dk.fire = true; touchState.aimToggle = false;
+  dk.lock = document.pointerLockElement === canvas; if (dk.lock) document.exitPointerLock();   // the mouse is needed to click a class
+  $('deadBy').textContent = me.deathBy || '';
+  $('deadCls').innerHTML = classCards(clsOf(S.ch)); markDeathClass();
+  $('dead').classList.remove('hide'); $('hud').classList.add('dead');
+  // tip the camera down so your fallen soldier shows between the score bar and the panel, not behind it
+  const h = innerHeight, y = (56 + $('dead').offsetTop) / 2;
+  dk.tilt = Math.atan(clamp(1 - 2 * y / h, 0, 0.8) * Math.tan(75 * Math.PI / 360));
+}
+function closeDeath() {
+  if (!dk.on) return;
+  dk.on = false; $('dead').classList.add('hide'); $('hud').classList.remove('dead');
+  if (dk.lock && state === 'play' && !paused && !match.over) lockMouse();
+}
+function markDeathClass() {
+  const cur = clsOf(S.ch);
+  for (const b of $('deadCls').children) b.setAttribute('aria-pressed', !!cur && b.dataset.cls === cur.id);
+  $('deadBlurb').textContent = cur ? cur.blurb : '';
+}
+function moveDeathClass(dx, dy) {
+  const all = C.classes || [], n = all.length, cur = clsOf(S.ch); if (!n || !(dx || dy)) return;
+  let i = Math.max(0, all.indexOf(cur));
+  if (dx) i = (i + dx + n) % n;
+  if (dy && all[i + 4 * dy]) i += 4 * dy;   // the grid is four across
+  pickClass(all[i].id); markDeathClass();
+}
+// true when the key was for the death screen
+function deathKey(ev) {
+  if (!dk.on || paused || match.over) return false;
+  const nav = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.code], num = /^Digit([1-9])$/.exec(ev.code);
+  if (!nav && !num && ev.code !== 'Enter') return false;
+  ev.preventDefault();
+  if (ev.repeat || !deathReady()) return true;
+  if (nav) moveDeathClass(nav[0], nav[1]);
+  else if (num) { const k = (C.classes || [])[num[1] - 1]; if (k) { pickClass(k.id); markDeathClass(); } }
+  else dk.go = true;
+  return true;
+}
+// controller and shared buttons, once a frame: D-pad picks; jump or a fresh pull of the trigger deploys
+function deathInput(i) {
+  if (deathReady()) {
+    moveDeathClass(i.nx, i.ny);
+    if (i.jump) dk.go = true;
+    if (i.fire && !dk.fire) { dk.go = true; me.trigHeld = true; }   // that pull should not also fire the first shot
+  }
+  dk.fire = i.fire;
+}
+function setupDeath() {
+  $('dead').addEventListener('mousedown', ev => ev.preventDefault());   // no focus on the cards, so Space and Enter can't press an old one
+  $('deadCls').addEventListener('click', ev => { const b = ev.target.closest('[data-cls]'); if (b && deathReady()) { pickClass(b.dataset.cls); markDeathClass(); } });
+  $('deploy').addEventListener('click', () => { if (deathReady()) dk.go = true; });
+}
+function updateDeath(t) {
+  if (!me.dead || match.over) { closeDeath(); return; }
+  if (!dk.on) openDeath();
+  const wait = Math.ceil(me.respawnAt - t), auto = Math.max(0, me.autoAt - t);
+  setText('deployT', wait > 0 ? (dk.go ? 'Deploying in ' : 'Deploy in ') + wait : 'Deploy now');
+  setText('deployS', wait > 0 || !R.classPickSeconds ? '' : 'Auto in ' + Math.ceil(auto));
+  setText('deadKeys', padActive ? 'D-pad to choose, A to deploy' : isTouch ? 'Tap a class, then Deploy' : 'Click a class or press 1 to ' + (C.classes || []).length + ', then Space');
+  $('deploy').classList.toggle('wait', wait > 0);
+}
+
 /* ---------------- menu ---------------- */
+// class cards (lobby and death screen): name, side view of the primary gun (guns/pic_<weapon>.webp), weapon names
+const classCards = cur => (C.classes || []).map(k => `<button class="clsc" data-cls="${k.id}" aria-pressed="${!!cur && k.id === cur.id}"><b>${esc(k.name)}</b><img src="${WEAP[k.primary].pic || 'guns/pic_' + k.primary + '.webp'}" alt="" onerror="this.remove()"><span>${esc(WEAP[k.primary].name)} + ${esc(WEAP[k.secondary].name)}</span></button>`).join('');
+function pickClass(id) { if (!CLASS[id]) return; S.cls = Object.assign({}, S.cls, { [S.ch]: id }); save('cls'); sendPresence(true); }
 function renderMenu() {
   $('name').value = S.name;
   $('chars').innerHTML = C.characters.map(c => `<button class="card" data-ch="${c.id}" aria-pressed="${c.id === S.ch}"><img src="${c.portrait || 'soldiers/portrait_' + c.id + '.jpg'}" alt="" loading="lazy" onerror="this.remove()"><b>${esc(c.name)}</b><span>${esc(c.build || '')}</span><div class="sw" style="background:linear-gradient(90deg,${c.look.hair || c.look.cap},${c.look.beard},${c.look.camo[2]})"></div></button>`).join('');
   const cur = clsOf(S.ch);
-  $('classes').innerHTML = (C.classes || []).map(k => `<button class="clsc" data-cls="${k.id}" aria-pressed="${!!cur && k.id === cur.id}"><b>${esc(k.name)}</b><span>${esc(WEAP[k.primary].name)} + ${esc(WEAP[k.secondary].name)}</span></button>`).join('');
+  $('classes').innerHTML = classCards(cur);
   $('clsBlurb').textContent = cur ? cur.blurb + (cur.id === CHAR[S.ch].cls ? ' (' + CHAR[S.ch].name + "'s own)" : '') : '';
   // map cards: a picture of the map (maps/thumb_<id>.jpg) over its sky colours, darkened at the bottom for the text
   $('maps').innerHTML = C.maps.map(m => `<button class="mapc" data-map="${m.id}" aria-pressed="${m.id === S.map}" style="background-image:linear-gradient(180deg,rgba(0,0,0,0) 28%,rgba(0,0,0,.82)),url(${m.thumb || 'maps/thumb_' + m.id + '.jpg'}),linear-gradient(180deg,${m.sky[1]},${m.sky[2]} 55%,${m.ground})"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
@@ -1523,8 +1611,8 @@ function setupMenu() {
   $('name').addEventListener('input', e => { S.name = e.target.value.trim().slice(0, 14); save('name'); sendPresence(true); renderLobby(); });
   $('chars').addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (!b) return; S.ch = b.dataset.ch; save('ch'); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); });
   $('classes').addEventListener('click', e => {
-    const b = e.target.closest('[data-cls]'); if (!b || !CLASS[b.dataset.cls]) return;
-    S.cls = Object.assign({}, S.cls, { [S.ch]: b.dataset.cls }); save('cls'); renderMenu(); highlightMenu(); sendPresence(true); renderLobby();
+    const b = e.target.closest('[data-cls]'); if (!b) return;
+    pickClass(b.dataset.cls); renderMenu(); highlightMenu(); renderLobby();
   });
   $('maps').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (!b) return; S.map = b.dataset.map; save('map'); renderMenu(); buildMenuScene(); });
   ['mFfa', 'mTeam'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); renderMenu(); renderLobby(); }));
@@ -1539,6 +1627,7 @@ function setupMenu() {
   $('practiceBtn').addEventListener('click', () => { const d = newMatchDef(); d.id = 'practice'; d.t = Date.now() + 2000; startMatch(d, true); });
   $('joinBtn').addEventListener('click', () => { try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} });
   $('pauseBtn').addEventListener('click', togglePause);
+  setupDeath();
   $('resumeBtn').addEventListener('click', togglePause);
   $('camBtn').addEventListener('click', () => { inp.cam = true; togglePause(); });
   $('leaveBtn').addEventListener('click', toMenu);
@@ -1586,7 +1675,7 @@ function gather(dt) {
     fire: touchState.fireHeld > 0 || !!inp.mfire || (pad && pad.fire),
     aim: touchState.aimToggle || !!inp.maim || (pad && pad.aim),
     jump: inp.jump || (pad && pad.jump), reload: inp.reload || (pad && pad.reload), swap: inp.swap || (pad && pad.swap), cam: inp.cam || (pad && pad.cam), crouch: inp.crouch || (pad && pad.crouch),
-    sprint: keys.has('ShiftLeft') || inp.tsprint || (pad && pad.sprint), lx: inp.lx, ly: inp.ly, rx: pad ? pad.rx : 0, ry: pad ? pad.ry : 0, pause: pad && pad.pause, mic: pad && pad.mic,
+    sprint: keys.has('ShiftLeft') || inp.tsprint || (pad && pad.sprint), lx: inp.lx, ly: inp.ly, rx: pad ? pad.rx : 0, ry: pad ? pad.ry : 0, pause: pad && pad.pause, mic: pad && pad.mic, nx: pad ? pad.nx : 0, ny: pad ? pad.ny : 0,
   };
   inp.jump = inp.reload = inp.swap = inp.cam = inp.crouch = false; inp.lx = inp.ly = 0;
   const L = Math.hypot(o.mx, o.mz); if (L > 1) { o.mx /= L; o.mz /= L; }
@@ -1595,11 +1684,16 @@ function gather(dt) {
 function gameFrame(t, dt) {
   const i = gather(dt);
   if (i.pause) togglePause();
-  if (i.mic) toggleMic();
+  if (i.mic && !(dk.on && !paused)) toggleMic();   // D-pad down moves through the classes on the death screen
   const def = match.def, started = Date.now() >= def.t;
   const simDt = paused && match.practice ? 0 : dt;
   const canAct = !paused && !match.over;
   if (i.cam && canAct) { S.tp = !S.tp; save('tp'); me.model.root.visible = S.tp || me.dead; }
+  if (me.dead) {
+    deathInput(i);
+    if (paused && match.practice) { me.respawnAt += dt; me.autoAt += dt; }
+  }
+  if (!i.fire) me.trigHeld = false;
   // look
   const w = me.wep;
   me.ads = canAct && !me.dead && !!i.aim;
@@ -1638,7 +1732,7 @@ function gameFrame(t, dt) {
       if (canAct && started) {
         if (i.swap) swapWeapon(me);
         if (i.reload) startReload(me);
-        if (i.fire) {
+        if (i.fire && !me.trigHeld) {
           // third person: the shot goes down the crosshair ray from where the camera is this frame
           const eye = new V3(me.pos.x, me.pos.y + eyeOf(me), me.pos.z), d = dirFrom(aimYaw, aimPitch);
           if (S.tp) { const camO = tpCamPos(eye, aimYaw, aimPitch), tMin = Math.max(0, eye.clone().sub(camO).dot(d)); fireWeapon(me, camO.addScaledVector(d, tMin), d); }
@@ -1646,13 +1740,13 @@ function gameFrame(t, dt) {
         }
       }
       if (t - me.lastHurt > R.regenDelay) me.hp = Math.min(100, me.hp + R.regenPerSecond * simDt);
-    } else if (t > me.respawnAt && !match.over) respawn(me);
-    if (me.reloadUntil && t >= me.reloadUntil) { me.ammo[me.reloadW] = WEAP[me.weps[me.reloadW]].mag; me.reloadUntil = 0; }
+    } else if (t > me.respawnAt && (dk.go || t > me.autoAt) && !match.over) respawn(me);
+    finishReload(me);
     for (const e of ents) {
       if (e.kind === 'bot') {
         if (e.dead) { if (t > e.respawnAt && !match.over) respawn(e); }
         else if (started && !match.over) botThink(e, simDt);
-        if (e.reloadUntil && t >= e.reloadUntil) { e.ammo[e.reloadW] = WEAP[e.weps[e.reloadW]].mag; e.reloadUntil = 0; }
+        finishReload(e);
         if (!e.dead && t - e.lastHurt > R.regenDelay) e.hp = Math.min(100, e.hp + R.regenPerSecond * simDt);
       }
     }
@@ -1702,7 +1796,7 @@ function gameFrame(t, dt) {
   camera.fov = lerp(camera.fov, fovT, 1 - Math.exp(-18 * dt)); camera.updateProjectionMatrix();
   const eye = new V3(me.pos.x, me.pos.y + eyeOf(me), me.pos.z);
   if (me.dead) {
-    camera.position.lerp(new V3(me.pos.x + 2.5, me.pos.y + 4, me.pos.z + 2.5), 0.05); camera.lookAt(me.pos);
+    camera.position.lerp(new V3(me.pos.x + 2.5, me.pos.y + 4, me.pos.z + 2.5), 0.05); camera.lookAt(me.pos); camera.rotateX(-dk.tilt);
   } else if (S.tp) {
     camera.position.copy(tpCamPos(eye, aimYaw, aimPitch));
     camera.rotation.set(aimPitch, aimYaw, 0);
