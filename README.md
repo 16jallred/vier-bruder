@@ -3,9 +3,9 @@
 A private 4-player military shooter for phones and computers. You can play free-for-all or 2 v 2 on five maps, in first or third person, with touch controls, keyboard and mouse, or an Xbox controller.
 
 - Play: open the GitHub Pages link, then tap **Add to Home Screen** to get an app icon.
-- Kid's Room map: `room.js` draws the ready-lit room in `maps/toyroom/` and turns every soldier and weapon into green plastic there; `maps/toyroom.js` holds its spawns and collision boxes.
+- Kid's Room map: `room.js` draws the ready-lit room in `maps/toyroom/` and turns every soldier and weapon into green plastic there; `maps/toyroom.js` holds its spawns and collision boxes. It uses models and materials from Google Scanned Objects and Amazon Berkeley Objects (CC BY 4.0); see [maps/toyroom/CREDITS.txt](maps/toyroom/CREDITS.txt).
 - Content (maps, weapons, soldiers, rules): `content.js`
 - Engine: `game.js`. Soldiers, first-person arms and weapon models: `chars.js`, with the files in `soldiers/` and `guns/`
 - Squad voice chat: `voice.js` (and `voice-worklet.js`). Voices go straight from phone to phone, encrypted. Each phone needs the squad voice code once; the code is made in the game's lobby and is never stored in this repository. `rules.voiceNear` and `rules.voiceFar` in `content.js` set how far nearby voices carry in free-for-all.
 
-Credits: soldiers and motion-capture animations come from the [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar library (MIT licence), recoloured and fitted with gear for this game. The weapons are adapted from openly licensed models (CC BY 4.0 and CC0); authors and links are in [guns/CREDITS-guns.txt](guns/CREDITS-guns.txt). The Kid's Room map uses models and materials from Google Scanned Objects and Amazon Berkeley Objects (CC BY 4.0); see [maps/toyroom/CREDITS.txt](maps/toyroom/CREDITS.txt). three.js (MIT). Online play uses a free public MQTT relay.
+Credits: soldiers and motion-capture animations come from the [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar library (MIT licence), recoloured and fitted with gear for this game. The weapons are adapted from openly licensed models (CC BY 4.0 and CC0); authors and links are in [guns/CREDITS-guns.txt](guns/CREDITS-guns.txt). three.js (MIT). Online play uses a free public MQTT relay.
