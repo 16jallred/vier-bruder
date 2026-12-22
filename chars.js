@@ -14,7 +14,7 @@ if (!T || !T.GLTFLoader || !T.SkeletonUtils) { API.ready = Promise.resolve(false
 
 const DIR = 'soldiers/', GDIR = 'guns/';
 const GUNS = ['rifle', 'smg', 'sniper', 'launcher', 'pistol', 'shotgun', 'lmg', 'dmr'];
-const gunProto = {}, LOD_DIST = 5;           // metres at which a gun switches to its light version
+const gunProto = {}, holds = {}, LOD_DIST = 5;           // metres at which a gun switches to its light version
 const MODELS = ['blitz', 'boom', 'hawk', 'rust'];
 const HEIGHT = 1.8;                         // game units (metres) to the top of the head
 const proto = {};                           // model id -> { scene, mats }
@@ -97,12 +97,25 @@ API.ready = Promise.all([
     j.clips.forEach(c => { clips[c.name] = T.AnimationClip.parse(c); });
     if (j.speeds) speeds = j.speeds;
   }).catch(() => {}),
+  fetch(GDIR + 'holds.json').then(r => r.json()).then(j => { Object.keys(j).forEach(id => { holds[id] = { r: readHold(j[id].r), l: readHold(j[id].l) }; }); }).catch(() => {}),
   ...MODELS.map(loadModel),
 ]).then(r => Promise.all(texWait).then(() => {
   MODELS.forEach(id => { progress[id] = 1; }); report();
   API.ok = MODELS.some(id => proto[id]) && !!clips.idle;
   return API.ok;
 }));
+/* how each hand holds each gun, fitted offline to the real shapes of the hand and the gun (guns/holds.json):
+   c grip point, w wrist, f finger direction, n palm normal (gun space), q the 15 finger joint turns, thumb first */
+function readHold(o) {
+  const q = [];
+  for (let i = 0; i < 45; i += 3) { const v = new V3(o.q[i], o.q[i + 1], o.q[i + 2]), a = v.length(); q.push(a > 1e-5 ? new Q().setFromAxisAngle(v.divideScalar(a), a) : new Q()); }
+  return { c: new V3(...o.c), w: new V3(...o.w), f: new V3(...o.f), n: new V3(...o.n), q };
+}
+const mirrorHold = h => {      // the same hold for the other hand
+  const m = v => new V3(-v.x, v.y, v.z);
+  return { c: m(h.c), w: m(h.w), f: m(h.f), n: m(h.n), q: h.q.map(q => new Q(-q.x, -q.y, q.z, q.w)) };
+};
+const shiftHold = (h, x) => ({ c: h.c.clone().add(new V3(x, 0, 0)), w: h.w.clone().add(new V3(x, 0, 0)), f: h.f, n: h.n, q: h.q });
 /* realistic weapon models; returns null so the engine can fall back to its simple guns */
 API.gun = model => {
   const id = model === 'twin' ? 'pistol' : model, P = gunProto[id];
@@ -126,6 +139,8 @@ API.gun = model => {
     else g.userData.hold = new V3(0, 0, 0.35 - P.box.max.z);   // stock butt in the shoulder pocket
   }
   if (ex.caps) g.userData.caps = ex.caps;
+  const hf = holds[id];
+  if (hf) g.userData.fit = model === 'twin' ? { r: shiftHold(hf.r, 0.17), l: shiftHold(mirrorHold(hf.r), -0.17) } : hf;
   return g;
 };
 API.setLowDetail = v => {
@@ -224,7 +239,7 @@ function rigHands(bones) {
     // palm normal (the rest pose's natural finger curl bends this way)
     const nW = (s === 'R' ? new V3().crossVectors(sW, fW) : new V3().crossVectors(fW, sW)).normalize();
     const hqi = hand.getWorldQuaternion(new Q()).invert();
-    const h = hands[s] = { hand, len: mid.getWorldPosition(new V3()).distanceTo(hw), fingers: [] };
+    const h = hands[s] = { s, hand, clav: bones[s + '_Clavicle'], len: mid.getWorldPosition(new V3()).distanceTo(hw), fingers: [] };
     h.nH = nW.clone().applyQuaternion(hqi); h.curlH = new V3().crossVectors(fW, nW).normalize().applyQuaternion(hqi);
     for (let f = 0; f <= 4; f++) {
       const ch = [bones[s + '_Finger' + f], bones[s + '_Finger' + f + '1'], bones[s + '_Finger' + f + '2']];
@@ -296,10 +311,41 @@ function wrapFingers(h, s, C, D, R, trigger, fwd) {
     }
   }
 }
+/* bring the shoulder toward the gun when the arm is too short for it, so the elbow stays bent */
+function reach(h, up, lo, target, max, bend) {
+  const cl = h.clav; if (!cl) return;
+  if (h.clavSet && cl.quaternion.equals(h.clavSet)) cl.quaternion.copy(h.clavBase);   // our own turn from the last frame
+  h.clavBase = (h.clavBase || new Q()).copy(cl.quaternion); cl.updateMatrixWorld(true);
+  const C = cl.getWorldPosition(new V3()), S = up.getWorldPosition(new V3()), E = lo.getWorldPosition(new V3()), W = h.hand.getWorldPosition(new V3());
+  const m = (S.distanceTo(E) + E.distanceTo(W)) * bend, r = S.distanceTo(C), t = target.distanceTo(C);
+  if (S.distanceTo(target) > m) {
+    S.sub(C).normalize(); const d = target.clone().sub(C).normalize(), th = S.angleTo(d);
+    const a = Math.min(max, th - Math.acos(Math.max(-1, Math.min(1, (r * r + t * t - m * m) / (2 * r * t)))));
+    if (a > 0) rotateWorld(cl, S.cross(d).normalize(), a);
+  }
+  h.clavSet = (h.clavSet || new Q()).copy(cl.quaternion);
+}
+/* one hand on the gun in its fitted hold; move: how far the hand is off its place (gun space, for reloads) */
+function holdTo(bones, h, g, hold, move, gq, pole, ctx) {
+  const up = bones[h.s + '_UpperArm'], lo = bones[h.s + '_Forearm'];
+  if (!h.size) h.size = h.hand.getWorldScale(new V3()).x / g.getWorldScale(new V3()).x;   // taller soldiers have larger hands
+  const tgt = hold.w.clone().sub(hold.c).multiplyScalar(h.size).add(hold.c); if (move) tgt.add(move);
+  g.localToWorld(tgt);
+  reach(h, up, lo, tgt, (ctx && ctx.reach) || 0.5, (ctx && ctx.bend) || 0.94); ik(up, lo, h.hand, tgt, pole);
+  setWorldQuat(h.hand, frameQuat(hold.f.clone().applyQuaternion(gq), hold.n.clone().applyQuaternion(gq)).multiply(h.localFrameInv));
+  if (h.wrapKey !== hold) { h.fingers.forEach(F => F.bones.forEach((b, k) => b.quaternion.copy(F.bind[k]).multiply(hold.q[F.f * 3 + k]))); h.wrapKey = hold; }
+}
 /* put both hands on the weapon: wrist placed back from the grip along the hand, palm facing the grip */
 function armsTo(bones, hands, g, right, down, ctx) {
   const u = g.userData, gr = u.grips || {}, ps = u.poses || {}, hd = u.hand || {};
   const gq = g.getWorldQuaternion(new Q());
+  if (u.fit && hands.R && hands.L) {
+    const pr = (ctx && ctx.poleR) || [0.45, 0.5], pl = (ctx && ctx.poleL) || [0.3, 0.6];
+    const pole = (s, x, y) => bones[s + '_UpperArm'].getWorldPosition(new V3()).addScaledVector(right, x).addScaledVector(down, y);
+    holdTo(bones, hands.R, g, u.fit.r, null, gq, pole('R', pr[0], pr[1]), ctx);
+    holdTo(bones, hands.L, g, u.fit.l, ctx && ctx.leftGrip ? ctx.leftGrip.clone().sub(gr.l) : null, gq, pole('L', -pl[0], pl[1]), ctx);
+    return;
+  }
   const sR = bones.R_UpperArm.getWorldPosition(new V3()), sL = bones.L_UpperArm.getWorldPosition(new V3());
   const pr = (ctx && ctx.poleR) || [0.45, 0.5], pl = (ctx && ctx.poleL) || [0.3, 0.6];
   const lg = (ctx && ctx.leftGrip) || gr.l;
@@ -582,7 +628,7 @@ function make(chId, CH) {
       sprW += ((o.sprint && rl < 0 ? 1 : 0) - sprW) * Math.min(1, dt * 7);
       rlW += ((rl >= 0 && rl < 0.9 ? 1 : 0) - rlW) * Math.min(1, dt * 8);
       const bob = (w.walk + w.jog + w.run) * Math.sin(phase * Math.PI * 4) * 0.012;
-      holder.position.set(HB.x - 0.04 * sprW - 0.03 * rlW, HB.y - 0.07 * sprW - 0.05 * rlW + bob, HB.z + 0.1 * sprW + 0.05 * kick + 0.03 * rlW);
+      holder.position.set(HB.x - 0.04 * sprW - 0.03 * rlW, HB.y - 0.07 * sprW - 0.05 * rlW + 0.06 * pr + bob, HB.z + 0.1 * sprW + 0.05 * kick + 0.03 * rlW);
       if (twin) holder.rotation.set(-0.75 * sprW - 0.5 * rlW + 0.16 * kick, 0, 0);
       else holder.rotation.set(-0.5 * sprW - 0.3 * rlW + 0.1 * kick, 0.55 * sprW, 0.2 * sprW - 0.45 * rlW);
       if (kick > 0.05) rotateWorld(bones.Spine2, right, 0.04 * kick);
@@ -607,7 +653,7 @@ API.makeArms = (chId, CH) => {
     // bind-space shoulder and elbow joints: the top of the upper arm is cut away, because in first person
     // the shoulder skin stretches into a flat sheet right in front of the camera
     const jp = name => { const k = bl.findIndex(b => b.name.replace(/^Bip01_?/, '') === name); return k < 0 ? null : new V3().setFromMatrixPosition(new T.Matrix4().copy(o.skeleton.boneInverses[k]).invert()); };
-    const cut = ['R', 'L'].map(sd => { const a = jp(sd + '_UpperArm'), b = jp(sd + '_Forearm'); return a && b ? { a, r: a.distanceTo(b) * 0.4 } : null; }).filter(Boolean);
+    const cut = ['R', 'L'].map(sd => { const a = jp(sd + '_UpperArm'), b = jp(sd + '_Forearm'); return a && b ? { a, r: a.distanceTo(b) * 0.2 } : null; }).filter(Boolean);
     const arm = new Uint8Array(si.count), pv = new V3();
     for (let v = 0; v < si.count; v++) {
       let wa = 0;
@@ -648,7 +694,7 @@ API.makeArms = (chId, CH) => {
       outer.updateMatrixWorld(true);
       outer.parent.getWorldQuaternion(cq);
       right.set(1, 0, 0).applyQuaternion(cq); down.set(0, -1, 0).applyQuaternion(cq);
-      armsTo(bones, hands, g, right, down, ctx || { poleR: [0.6, 0.45], poleL: [0.35, 0.7] });
+      armsTo(bones, hands, g, right, down, ctx || { poleR: [0.6, 0.45], poleL: [0.35, 0.7], reach: 1.1, bend: 0.985 });
     },
   };
 };
