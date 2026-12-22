@@ -92,6 +92,35 @@ label.set{display:flex;align-items:center;gap:10px;margin:8px 0;font-weight:500}
 label.set input[type=range]{flex:1;max-width:220px;accent-color:var(--fire)}
 label.set input[type=checkbox]{width:22px;height:22px;accent-color:var(--fire)}
 claude-share{margin-left:auto}
+.vrow{margin-top:8px;align-items:center;color:var(--dim);font-size:15px}
+.vrow .pill{color:var(--ink);font-size:17px}
+/* squad voice */
+#micTop{position:fixed;z-index:2;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 14px 6px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(12,8,6,.72)}
+#micTop[data-s=on]{color:#9df0b4;border-color:rgba(120,230,150,.55)}
+#micTop.talk{background:#2c8f50;color:#fff}
+@media (max-width:640px){#micTop span{display:none}#micTop{padding:6px 11px}}
+#voice{margin-top:14px;padding:10px 12px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(0,0,0,.35)}
+#voice .sec{margin:0 0 8px}
+#vcMain{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+#vcMic{display:flex;align-items:center;gap:10px;padding:10px 18px 10px 14px}
+#vcMic svg,.vb svg,#micTop svg,#micBtn svg,#talk svg,#pauseMic svg{width:22px;height:22px;display:block;flex:none}
+svg .slash{display:none}
+[data-s=off]>svg .slash,[data-s=muted]>svg .slash,[data-s=diff]>svg .slash{display:inline}
+#vcMic[data-s=on]{background:linear-gradient(#3aa860,#227a42);border-color:#7fe3a0;color:#fff}
+#vcMic.talk{box-shadow:0 0 0 3px rgba(120,230,150,.45)}
+#vcMain label.set{margin:0;flex:1 1 200px;font-size:16px}
+#vcMsg{font-weight:500;font-size:15px;color:#ddd5ca;margin-top:8px}
+#vcMsg:empty{display:none}
+#vcMsg[data-bad=true]{color:#ffb39a}
+#vcHave,#vcSetup .row{margin-top:8px;align-items:center}
+#vcHave{font-size:15px;color:var(--dim)}
+#vcCode{color:var(--ink);font-size:18px;letter-spacing:.08em;user-select:text;-webkit-user-select:text}
+#vcAsk{margin:8px 0 0;font-weight:500;font-size:15px;color:#ddd5ca}
+#vcIn{max-width:190px;text-transform:uppercase;letter-spacing:.06em}
+#vcIn::placeholder{text-transform:none;letter-spacing:0}
+.vb{display:inline-grid;place-items:center;vertical-align:middle;width:44px;height:36px;margin:-6px -6px -6px 4px;padding:0;border:0;border-radius:8px;background:none;color:var(--dim)}
+.vb[data-s=on]{color:#8fdc8f}.vb[data-s=muted],.vb[data-s=diff]{color:#ff8a70}.vb[data-s=wait]{opacity:.5}
+.vb.talk{color:#fff;background:#2c8f50}
 
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;z-index:5;pointer-events:none;--glass:rgba(9,8,7,.62);--edge:rgba(255,255,255,.14)}
@@ -143,6 +172,15 @@ claude-share{margin-left:auto}
 #toast.on{opacity:1;transition:none}
 #pauseBtn{position:absolute;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));pointer-events:auto;width:46px;height:42px;border-radius:10px;border:1px solid var(--edge);background:var(--glass);display:grid;place-items:center;padding:0}
 #pauseBtn svg{width:20px;height:20px}
+#micBtn{position:absolute;right:calc(max(12px,env(safe-area-inset-right)) + 54px);top:max(8px,env(safe-area-inset-top));pointer-events:auto;width:46px;height:42px;border-radius:10px;border:1px solid var(--edge);background:var(--glass);display:grid;place-items:center;padding:0;color:#d8cfc3}
+#micBtn[data-s=on]{color:#9df0b4;border-color:rgba(120,230,150,.55)}
+#micBtn.talk{background:#2c8f50;color:#fff}
+#talk{position:absolute;left:max(12px,env(safe-area-inset-left));top:calc(max(8px,env(safe-area-inset-top)) + 56px);display:grid;gap:4px;justify-items:start}
+#talk div{display:flex;align-items:center;gap:6px;padding:2px 10px 2px 6px;border-radius:3px 9px 9px 3px;border-left:3px solid #5fd884;background:linear-gradient(90deg,var(--glass),rgba(9,8,7,.18));font-size:14px;letter-spacing:.04em}
+#talk svg{width:16px;height:16px;color:#8ff0a8}
+#pauseVoice{margin-top:12px;align-items:center}
+#pauseMic{display:flex;align-items:center;gap:8px}
+#pauseMic[data-s=on]{color:#9df0b4}
 
 /* ---------- touch controls ---------- */
 #touch{position:absolute;inset:0;pointer-events:none}
@@ -192,6 +230,7 @@ tr.me td{color:var(--fire2)}
 <canvas id="game"></canvas>
 
 <div id="menu">
+  <button id="micTop" class="hide" data-s="off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.8" y="2.6" width="6.4" height="11.4" rx="3.2" fill="currentColor" stroke="none"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8"/><path class="slash" d="M4 3.6 20 20.4"/></svg><span id="micTopT">Mic off</span></button>
   <div class="wrap">
     <div class="brand"><h1>VIER BRÜDER</h1><claude-share></claude-share></div>
     <div class="tag">Four brothers. One squad. No mercy.</div>
@@ -214,6 +253,11 @@ tr.me td{color:var(--fire2)}
         <button class="pill" id="tB" data-team="B">Team Bravo</button>
       </span>
     </div>
+    <div class="row vrow">Voice in the match
+      <button class="pill" id="vrNear" data-vr="near">Nearby players</button>
+      <button class="pill" id="vrAll" data-vr="all">Everyone</button>
+      <span id="vrTeam" class="hide">Your teammate only</span>
+    </div>
 
     <div class="sec">Map</div>
     <div class="maps" id="maps"></div>
@@ -222,6 +266,28 @@ tr.me td{color:var(--fire2)}
     <ul id="lobbyList"></ul>
     <div id="net">Connecting to your squad…</div>
     <div id="joinBar" class="hide"><span id="joinTxt">A match is running</span><button class="btn main" id="joinBtn">Join match</button></div>
+
+    <div id="voice">
+      <div class="sec">Squad voice</div>
+      <div id="vcMain" class="hide">
+        <button class="btn" id="vcMic" data-s="off" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.8" y="2.6" width="6.4" height="11.4" rx="3.2" fill="currentColor" stroke="none"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8"/><path class="slash" d="M4 3.6 20 20.4"/></svg><span id="vcMicT">Turn on mic</span></button>
+        <label class="set">Voice volume <input type="range" id="vcVol" min="0" max="2" step="0.05"></label>
+      </div>
+      <div id="vcMsg" role="status"></div>
+      <div id="vcSetup" class="hide">
+        <p id="vcAsk"></p>
+        <div class="row">
+          <input type="text" id="vcIn" maxlength="13" placeholder="Type the code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Squad voice code">
+          <button class="pill" id="vcUse">Use code</button>
+          <button class="pill" id="vcMake">Make a new code</button>
+          <button class="pill hide" id="vcCancel">Cancel</button>
+        </div>
+      </div>
+      <div id="vcHave" class="row hide">Squad voice code <b id="vcCode"></b>
+        <button class="pill" id="vcSend">Send to squad</button>
+        <button class="pill" id="vcChange">Change</button>
+      </div>
+    </div>
 
     <div id="installBar" class="hide" style="margin-top:10px"><button class="btn" id="installBtn">Install as an app</button> <span id="installTip" style="color:var(--dim)"></span></div>
     <div class="go">
@@ -238,10 +304,11 @@ tr.me td{color:var(--fire2)}
       <label class="set"><input type="checkbox" id="hq"> High quality graphics (turn off if the game feels slow)</label>
       <p id="padStatus">No controller found. Pair an Xbox controller over Bluetooth, then press any button on it.</p>
       <ul>
-        <li>Phone: left thumb moves, swipe the right side to look, red button fires (you can drag while firing). The person button crouches: tap it twice quickly to lie down, and jump to get back up.</li>
-        <li>Xbox controller: left stick move, right stick look, RT fire, LT aim, A jump, B crouch (twice to lie down), X reload, Y swap weapon, R3 first or third person, Menu pause.</li>
-        <li>Computer: WASD move, mouse look (click to lock), left click fire, right click aim, Space jump, C or Ctrl crouch (twice to lie down), R reload, Q or 1/2 swap, V camera, Esc pause.</li>
+        <li>Phone: left thumb moves, swipe the right side to look, red button fires (you can drag while firing). The person button crouches: tap it twice quickly to lie down, and jump to get back up. The microphone button next to pause turns your mic on and off.</li>
+        <li>Xbox controller: left stick move, right stick look, RT fire, LT aim, A jump, B crouch (twice to lie down), X reload, Y swap weapon, R3 first or third person, D-pad down mic on or off, Menu pause.</li>
+        <li>Computer: WASD move, mouse look (click to lock), left click fire, right click aim, Space jump, C or Ctrl crouch (twice to lie down), R reload, Q or 1/2 swap, V camera, M mic on or off, Esc pause.</li>
       </ul>
+      <p>Voice: your mic is off every time the game opens, until you turn it on. It goes quiet while the game is in the background. Headphones stop the others hearing your game sounds.</p>
       <p style="font-size:14px;color:var(--dim)">Credits: soldiers, motion-capture animations and the pistol come from the Microsoft Rocketbox avatar library (MIT licence), recoloured and fitted with gear for this game. Other weapons were modelled for this game. 3D engine three.js (MIT).</p>
     </details>
   </div>
@@ -271,12 +338,15 @@ tr.me td{color:var(--fire2)}
     <div class="tb" id="bSwap" data-b="swap" aria-label="Swap weapon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5h15l-4-4M20 15.5H5l4 4"/></svg></div>
     <div class="tb" id="bCam" data-b="cam" aria-label="First or third person"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.7-6.4 10-6.4S22 12 22 12s-3.7 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg><em>1P/3P</em></div>
   </div>
+  <div id="talk"></div>
+  <button id="micBtn" class="hide" data-s="off" aria-label="Microphone on or off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.8" y="2.6" width="6.4" height="11.4" rx="3.2" fill="currentColor" stroke="none"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8"/><path class="slash" d="M4 3.6 20 20.4"/></svg></button>
   <button id="pauseBtn" aria-label="Pause and scores"><svg viewBox="0 0 24 24" fill="#fff"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg></button>
 </div>
 
 <div id="pause" class="ov hide"><div class="box">
   <h2>Scores</h2>
   <div id="pauseScores"></div>
+  <div id="pauseVoice" class="row hide"><button class="pill" id="pauseMic" data-s="off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.8" y="2.6" width="6.4" height="11.4" rx="3.2" fill="currentColor" stroke="none"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8"/><path class="slash" d="M4 3.6 20 20.4"/></svg><span id="pauseMicT">Mic off</span></button><span id="pausePeers" class="row"></span></div>
   <div class="go">
     <button class="btn main" id="resumeBtn">Resume</button>
     <button class="btn" id="camBtn">Switch 1st / 3rd person</button>
@@ -303,6 +373,7 @@ tr.me td{color:var(--fire2)}
 <script src="chars.js"></script>
 <script src="world.js"></script>
 <script src="town.js"></script><script src="mil.js"></script><script src="vehicles.js"></script>
+<script src="voice.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

@@ -5,5 +5,6 @@ A private 4-player military shooter for phones and computers. You can play free-
 - Play: open the GitHub Pages link, then tap **Add to Home Screen** to get an app icon.
 - Content (maps, weapons, soldiers, rules): `content.js`
 - Engine: `game.js`. Soldiers, first-person arms and weapon models: `chars.js`, with the files in `soldiers/` and `guns/`
+- Squad voice chat: `voice.js` (and `voice-worklet.js`). Voices go straight from phone to phone, encrypted. Each phone needs the squad voice code once; the code is made in the game's lobby and is never stored in this repository. `rules.voiceNear` and `rules.voiceFar` in `content.js` set how far nearby voices carry in free-for-all.
 
 Credits: soldiers and motion-capture animations come from the [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar library (MIT licence), recoloured and fitted with gear for this game. The weapons are adapted from openly licensed models (CC BY 4.0 and CC0); authors and links are in [guns/CREDITS-guns.txt](guns/CREDITS-guns.txt). three.js (MIT). Online play uses a free public MQTT relay.

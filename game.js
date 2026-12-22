@@ -26,7 +26,7 @@ const S = {
   name: store.get('name', ''), ch: CHAR[store.get('ch', '')] ? store.get('ch') : 'blitz', tm: store.get('tm', 'A'),
   sens: store.get('sens', 1), padSens: store.get('padSens', 1), invert: store.get('invert', false),
   tp: store.get('tp', false), hq: store.get('hq', true), mode: store.get('mode', 'ffa'), map: MAPS[store.get('map', '')] ? store.get('map') : C.maps[0].id,
-  cls: store.get('cls', {}) || {},
+  cls: store.get('cls', {}) || {}, vr: store.get('vr', 'near') === 'all' ? 'all' : 'near',
 };
 // the weapon class a soldier plays with: the player's pick for that soldier, else the soldier's own class
 const clsOf = (ch, pick) => CLASS[pick] || CLASS[S.cls && S.cls[ch]] || CLASS[CHAR[ch] && CHAR[ch].cls] || null;
@@ -1095,7 +1095,7 @@ function setupTouch() {
       try { zone.setPointerCapture(ev.pointerId); } catch (e) {}
       ev.preventDefault(); return;
     }
-    if (ev.target.closest('#pauseBtn')) return;
+    if (ev.target.closest('#pauseBtn, #micBtn')) return;
     touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });   // right side: swipe to look
     if (ev.target === lookZone) ev.preventDefault();
   });
@@ -1125,6 +1125,7 @@ function setupKeyboard() {
     if (ev.code === 'KeyR') inp.reload = true;
     if (ev.code === 'KeyQ' || ev.code === 'Digit1' || ev.code === 'Digit2') inp.swap = true;
     if (ev.code === 'KeyV') inp.cam = true;
+    if (ev.code === 'KeyM' && !ev.repeat) toggleMic();
     if (ev.code === 'KeyC' || ev.code === 'ControlLeft') inp.crouch = true;
     if (ev.code === 'Tab') { ev.preventDefault(); }
     if (ev.code === 'Escape' || ev.code === 'KeyP') togglePause();
@@ -1156,12 +1157,13 @@ function pollPad(dt) {
   const btn = i => p.buttons[i] ? (p.buttons[i].value > 0.3 || p.buttons[i].pressed) : false;
   const edge = i => btn(i) && !padPrev[i];
   const out = { mx: dz(p.axes[0] || 0), mz: dz(p.axes[1] || 0), rx: dz(p.axes[2] || 0, 0.12), ry: dz(p.axes[3] || 0, 0.12),
-    fire: btn(7), aim: btn(6), jump: edge(0), reload: edge(2), swap: edge(3) || edge(5) || edge(4), cam: edge(11), sprint: btn(10), pause: edge(9), back: edge(1), crouch: edge(1), start: edge(0) };
+    fire: btn(7), aim: btn(6), jump: edge(0), reload: edge(2), swap: edge(3) || edge(5) || edge(4), cam: edge(11), sprint: btn(10), pause: edge(9), back: edge(1), crouch: edge(1), start: edge(0), mic: edge(13) };
   const any = out.mx || out.mz || out.rx || out.ry || p.buttons.some(b => b && b.pressed);
   if (any && !padActive) { padActive = true; showTouch(); }
   padPrev = p.buttons.map((b, i) => btn(i));
   return out;
 }
+const toggleMic = () => { if (window.VB_VOICE && Net.room && Net.room.voice) VB_VOICE.toggle(); };
 function showTouch() {
   const on = isTouch && !padActive && state === 'play';
   $('touch').classList.toggle('on', on);
@@ -1174,7 +1176,9 @@ const Net = {
   addHit(to, dmg, head) { this.hitSeq++; this.hits.push([this.hitSeq, to, dmg, head ? 1 : 0]); if (this.hits.length > 12) this.hits.shift(); },
 };
 /* Public relay (MQTT over secure WebSocket) for when the game is hosted outside Claude.
-   Every phone publishes its own state to vierbruder/<squad>/p/<id> and listens to the others. */
+   Every phone publishes its own state to vierbruder/<squad>/p/<id> and listens to the others.
+   Voice chat (voice.js) adds two encrypted topics: s/<id> = call set-up for that phone, a/<id> = that phone's voice
+   when a direct link isn't possible. */
 function mqttRoom() {
   return new Promise(res => {
     if (!window.mqtt) return res(null);
@@ -1193,16 +1197,24 @@ function mqttRoom() {
       onPeers(f) { cbs.push(f); fire(); return () => {}; },
       onConnection(f) { ccbs.push(f); setTimeout(() => f(connected), 0); return () => {}; },
       peers: snap, connected: () => connected, relay: true,
+      voice: {
+        id: me, onMessage: null,
+        send(topic, bytes) { if (client && connected) client.publish(base + topic, bytes, { qos: 0 }); },
+        relay(on) { if (on === voiceRelay) return; voiceRelay = on; if (client && connected) { if (on) client.subscribe(base + 'a/+'); else client.unsubscribe(base + 'a/+'); } },
+      },
     };
+    let voiceRelay = false;
     function connect() {
       const url = urls[i % urls.length]; let dead = false;
       try { client = window.mqtt.connect(url, { clientId: me + '_' + i, keepalive: 20, reconnectPeriod: 0, connectTimeout: 6000, clean: true, will: { topic: base + 'p/' + me, payload: '', qos: 0, retain: false } }); }
       catch (e) { client = null; return fail(); }
       const c = client;
       function fail() { if (dead) return; dead = true; setConn(false); try { c && c.end(true); } catch (e) {} i++; if (!settled && i >= urls.length * 2) { settled = true; res(null); return; } setTimeout(connect, settled ? 2500 : 300); }
-      c.on('connect', () => { c.subscribe(base + 'p/+'); setConn(true); if (!settled) { settled = true; res(api); } pub(); });
+      c.on('connect', () => { c.subscribe([base + 'p/+', base + 's/' + me].concat(voiceRelay ? [base + 'a/+'] : [])); setConn(true); if (!settled) { settled = true; res(api); } pub(); });
       c.on('message', (t, m) => {
-        const id = t.slice(t.lastIndexOf('/') + 1); if (id === me) return;
+        const id = t.slice(t.lastIndexOf('/') + 1), kind = t.slice(base.length, base.length + 1);
+        if (kind !== 'p') { if (api.voice.onMessage && m && (kind === 's') === (id === me)) api.voice.onMessage(kind, id, new Uint8Array(m)); return; }
+        if (id === me) return;
         if (!m || !m.length) { peers.delete(id); fire(); return; }
         try { const p = JSON.parse(m.toString()); if (p && typeof p === 'object') { peers.set(id, { p: Object.freeze(p), t: Date.now() }); fire(); } } catch (e) {}
       });
@@ -1219,6 +1231,7 @@ async function netInit() {
   if (!r) { setNet('Connecting to your squad…'); r = await mqttRoom(); }
   if (!r) { setNet('Could not reach the online relay. Check your internet and reload. Practice mode still works.'); return; }
   Net.room = r;
+  if (window.VB_VOICE) VB_VOICE.setNet(r.voice || null);
   r.onConnection(c => { Net.on = c; renderLobby(); sendPresence(true); }, e => { Net.on = false; Net.room = null; setNet('Online play is not available for this account (' + e.code + '). Practice mode still works.'); });
   r.onPeers(ch => {
     Net.peers = ch.peers;
@@ -1236,6 +1249,7 @@ function presenceObj() {
     st: inM ? (match.over ? 'done' : 'play') : 'lobby', m: inM ? match.def : null, mi: inM ? match.def.id : null,
     p: live ? [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)] : null, yw: live ? r2(me.yaw + (me.rcY || 0)) : null, pt: live ? r2(me.pitch + (me.rcP || 0)) : null,
     po: live ? (me.stance || 0) : 0, hp: live ? Math.round(me.hp) : null, dd: live ? (me.dead ? 1 : 0) : null, w: live ? me.wep.id : null, mv: live ? (me.moving ? 1 : 0) : null, rl: live && me.reloadUntil > now() ? 1 : 0,
+    ...(window.VB_VOICE ? VB_VOICE.presence() : null),
     sh: live ? Net.sh : null, hits: live && Net.hits.length ? Net.hits : null, dby: live ? me.dby : null,
   };
 }
@@ -1291,6 +1305,21 @@ function syncRemotes() {
   }
   for (let i = ents.length - 1; i >= 0; i--) { const e = ents[i]; if (e.kind === 'remote' && !alive.has(e.id)) e.remove(); }
 }
+/* what voice chat needs to know: who is in the lobby or in which match, teams, and where everyone is.
+   rel = where a player stands seen from the camera (right, up, back), so a voice comes from the right direction */
+const _vv = new V3();
+function voiceScene() {
+  const inM = state === 'play' && match && !match.practice && !match.over && me;
+  const peers = otherPeers().map(p => {
+    const pr = p.presence, e = inM && ents.find(x => x.id === p.peer), pos = e ? [e.pos.x, e.pos.y, e.pos.z] : Array.isArray(pr.p) ? pr.p.map(Number) : null;
+    return {
+      id: p.peer, n: String(pr.n || 'Soldier').slice(0, 14), vc: +pr.vc || 0, vk: typeof pr.vk === 'string' ? pr.vk : '', team: pr.tm === 'B' ? 'B' : 'A',
+      key: pr.mi && pr.st === 'play' ? 'm:' + pr.mi : 'lobby', pos,
+      rel: inM && pos ? _vv.set(pos[0], pos[1] + 1.5, pos[2]).applyMatrix4(camera.matrixWorldInverse).toArray() : null,
+    };
+  });
+  return { key: inM ? 'm:' + match.def.id : 'lobby', mode: inM ? match.def.mode : null, rule: inM ? match.def.vr : null, team: S.tm, pos: inM ? [me.pos.x, me.pos.y, me.pos.z] : null, peers };
+}
 function sanitizeDby(d) { const o = {}; if (d && typeof d === 'object') for (const k in d) { const v = +d[k]; if (Number.isFinite(v) && v >= 0 && v < 999) o[k] = v | 0; } return o; }
 
 /* ---------------- match flow ---------------- */
@@ -1331,7 +1360,7 @@ function startMatch(def, practice) {
 }
 function newMatchDef() {
   const lim = S.mode === 'team' ? R.teamKills : R.ffaKills;
-  return { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode, t: Date.now() + 4000, dur: R.minutes * 60, lim };
+  return { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode, t: Date.now() + 4000, dur: R.minutes * 60, lim, vr: S.vr };
 }
 function scores() {
   const rows = ents.map(e => ({ e, k: 0, d: Object.values(e.dby).reduce((a, b) => a + b, 0) }));
@@ -1458,18 +1487,20 @@ function renderMenu() {
   ['mFfa', 'mTeam'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.mode === S.mode));
   ['tA', 'tB'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.team === S.tm));
   $('teamPick').classList.toggle('hide', S.mode !== 'team');
+  ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode === 'team'); });
+  $('vrTeam').classList.toggle('hide', S.mode !== 'team');
   $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
 }
 function renderLobby() {
   if (state !== 'menu') return;
-  const list = $('lobbyList');
+  const list = $('lobbyList'), VC = window.VB_VOICE;
   const peers = otherPeers();
-  const rows = [`<li><span class="you">${esc(S.name || 'You')} (you)</span><span>${esc(CHAR[S.ch].name)}${clsOf(S.ch) ? ' · ' + esc(clsOf(S.ch).name) : ''}${S.mode === 'team' ? ' · ' + (S.tm === 'A' ? 'Alpha' : 'Bravo') : ''}</span></li>`];
+  const rows = [`<li><span class="you">${esc(S.name || 'You')} (you)</span><span>${esc(CHAR[S.ch].name)}${clsOf(S.ch) ? ' · ' + esc(clsOf(S.ch).name) : ''}${S.mode === 'team' ? ' · ' + (S.tm === 'A' ? 'Alpha' : 'Bravo') : ''}${VC ? VC.selfBadge() : ''}</span></li>`];
   for (const p of peers) {
     const pr = p.presence, ch = CHAR[pr.ch];
-    rows.push(`<li><span>${esc(String(pr.n || 'Soldier').slice(0, 14))}</span><span>${esc(ch ? ch.name : '')}${CLASS[pr.cl] ? ' · ' + esc(CLASS[pr.cl].name) : ''} · ${pr.st === 'play' ? 'in a match' : 'in lobby'}${pr.tm ? ' · ' + (pr.tm === 'B' ? 'Bravo' : 'Alpha') : ''}</span></li>`);
+    rows.push(`<li><span>${esc(String(pr.n || 'Soldier').slice(0, 14))}</span><span>${esc(ch ? ch.name : '')}${CLASS[pr.cl] ? ' · ' + esc(CLASS[pr.cl].name) : ''} · ${pr.st === 'play' ? 'in a match' : 'in lobby'}${pr.tm ? ' · ' + (pr.tm === 'B' ? 'Bravo' : 'Alpha') : ''}${VC ? VC.badge(p.peer) : ''}</span></li>`);
   }
-  list.innerHTML = rows.join('');
+  const html = rows.join(''); if (list._html !== html) { list._html = html; list.innerHTML = html; }   // unchanged rows stay put, so a tap on one lands
   if (Net.room) setNet(Net.on ? (peers.length ? `${peers.length + 1} of 4 soldiers here. Whoever presses Start brings everyone in the lobby into the match.` : 'Online. Waiting for your squad to open the game…') : 'Reconnecting…', Net.on);
   // running match to join?
   const live = peers.map(p => p.presence).filter(pr => pr.m && pr.st === 'play' && MAPS[pr.m.map] && typeof pr.m.t === 'number' && pr.m.t + pr.m.dur * 1000 > Date.now());
@@ -1483,7 +1514,7 @@ function renderLobby() {
 }
 const joinedIds = new Set();
 function joinMatch(m) {
-  const def = { id: String(m.id).slice(0, 12), map: MAPS[m.map] ? m.map : C.maps[0].id, mode: m.mode === 'team' ? 'team' : 'ffa', t: +m.t, dur: clamp(+m.dur || 300, 30, 3600), lim: clamp(+m.lim || 15, 1, 999) };
+  const def = { id: String(m.id).slice(0, 12), map: MAPS[m.map] ? m.map : C.maps[0].id, mode: m.mode === 'team' ? 'team' : 'ffa', t: +m.t, dur: clamp(+m.dur || 300, 30, 3600), lim: clamp(+m.lim || 15, 1, 999), vr: m.vr === 'all' ? 'all' : 'near' };
   joinedIds.add(def.id);
   startMatch(def, false);
 }
@@ -1497,6 +1528,7 @@ function setupMenu() {
   });
   $('maps').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (!b) return; S.map = b.dataset.map; save('map'); renderMenu(); buildMenuScene(); });
   ['mFfa', 'mTeam'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); renderMenu(); renderLobby(); }));
+  ['vrNear', 'vrAll'].forEach(id => $(id).addEventListener('click', () => { S.vr = $(id).dataset.vr; save('vr'); renderMenu(); }));
   ['tA', 'tB'].forEach(id => $(id).addEventListener('click', () => { S.tm = $(id).dataset.team; save('tm'); renderMenu(); sendPresence(true); renderLobby(); }));
   $('sens').addEventListener('input', e => { S.sens = +e.target.value; save('sens'); });
   $('padSens').addEventListener('input', e => { S.padSens = +e.target.value; save('padSens'); });
@@ -1554,7 +1586,7 @@ function gather(dt) {
     fire: touchState.fireHeld > 0 || !!inp.mfire || (pad && pad.fire),
     aim: touchState.aimToggle || !!inp.maim || (pad && pad.aim),
     jump: inp.jump || (pad && pad.jump), reload: inp.reload || (pad && pad.reload), swap: inp.swap || (pad && pad.swap), cam: inp.cam || (pad && pad.cam), crouch: inp.crouch || (pad && pad.crouch),
-    sprint: keys.has('ShiftLeft') || inp.tsprint || (pad && pad.sprint), lx: inp.lx, ly: inp.ly, rx: pad ? pad.rx : 0, ry: pad ? pad.ry : 0, pause: pad && pad.pause,
+    sprint: keys.has('ShiftLeft') || inp.tsprint || (pad && pad.sprint), lx: inp.lx, ly: inp.ly, rx: pad ? pad.rx : 0, ry: pad ? pad.ry : 0, pause: pad && pad.pause, mic: pad && pad.mic,
   };
   inp.jump = inp.reload = inp.swap = inp.cam = inp.crouch = false; inp.lx = inp.ly = 0;
   const L = Math.hypot(o.mx, o.mz); if (L > 1) { o.mx /= L; o.mz /= L; }
@@ -1563,6 +1595,7 @@ function gather(dt) {
 function gameFrame(t, dt) {
   const i = gather(dt);
   if (i.pause) togglePause();
+  if (i.mic) toggleMic();
   const def = match.def, started = Date.now() >= def.t;
   const simDt = paused && match.practice ? 0 : dt;
   const canAct = !paused && !match.over;
@@ -1741,7 +1774,7 @@ function loop() {
   requestAnimationFrame(loop);
   const t = now(), dt = Math.min(0.05, t - lastT); lastT = t;
   for (const a of world.anim) a(t, dt);
-  if (state === 'menu') { menuFrame(t, dt); const p = pollPad(dt); if (p && p.start && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click(); sendPresence(false); }
+  if (state === 'menu') { menuFrame(t, dt); const p = pollPad(dt); if (p && p.mic) toggleMic(); if (p && p.start && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click(); sendPresence(false); }
   else gameFrame(t, dt);
   updateFx(dt);
   if (world.sun) placeSun();
@@ -1751,6 +1784,11 @@ function loop() {
 
 /* ---------------- boot ---------------- */
 setupMenu(); setupTouch(); setupKeyboard();
+if (window.VB_VOICE) VB_VOICE.init({
+  store, rules: R, scene: voiceScene, room: () => Net.room, online: () => !!(Net.room && Net.room.voice && Net.on),
+  ac: () => AC,   // made by the first tap (audioInit); voice waits for it
+  changed: () => { sendPresence(true); renderLobby(); },
+});
 netInit();
 if (window.VB_CHARS) window.VB_CHARS.onProgress = f => { $('bootMsg').textContent = 'Loading soldiers ' + Math.round(f * 100) + '%'; $('bootFill').style.width = Math.max(3, Math.round(f * 100)) + '%'; };
 $('bootMsg').textContent = 'Loading soldiers';
