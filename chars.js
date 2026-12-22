@@ -34,7 +34,7 @@ function tex(file, rep, dir) {
 }
 /* reflections: materials that ask for them get the current map's sky as an environment map */
 const envMats = [];
-API.env = null;
+API.env = null; API.materials = [];
 API.setEnv = t => { API.env = t; envMats.forEach(m => { m.envMap = t; m.needsUpdate = true; }); };
 function material(m, gun) {
   const e = m.userData || {}, dir = gun ? GDIR : DIR;
@@ -52,6 +52,7 @@ function material(m, gun) {
   if (e.side) nm.side = T.DoubleSide;
   if (e.flat) nm.flatShading = true;
   if (e.transparent) { nm.transparent = true; nm.opacity = e.opacity != null ? e.opacity : 1; nm.depthWrite = false; }
+  API.materials.push({ m: nm, gun: !!gun });          // room.js repaints them as green plastic on the Kid's Room map
   return nm;
 }
 

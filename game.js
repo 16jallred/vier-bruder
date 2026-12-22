@@ -923,7 +923,7 @@ function fireWeapon(e, origin, dir, tMin = 0) {
     if (he) {
       const far = clamp((he.t - w.range * 0.5) / (w.range * 0.5), 0, 1), q = dmgTo.get(he.ent) || { d: 0, head: false };
       q.d += w.dmg * (he.head ? w.head : 1) * (1 - 0.4 * far); q.head = q.head || he.head; dmgTo.set(he.ent, q);
-      puff(pe, '#7a0c0c', 0.16, 0.3, 0.85);
+      puff(pe, (world.map.fx && world.map.fx.hit) || '#7a0c0c', 0.16, 0.3, 0.85);
     } else if (tw < w.range && (k < 3 || Math.random() < 0.4)) {
       puff(pe, '#c8c0b0', pellets > 1 ? 0.12 : 0.2, 0.45, 0.75);
       if (k === 0 && !underWater(pe)) sparks(pe.clone().addScaledVector(d, -0.04), d.clone().negate(), pellets > 1 ? 1 : 2);
@@ -1871,6 +1871,7 @@ function loop() {
   if (state === 'menu') { menuFrame(t, dt); const p = pollPad(dt); if (p && p.mic) toggleMic(); if (p && p.start && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click(); sendPresence(false); }
   else gameFrame(t, dt);
   updateFx(dt);
+  if (window.VB_WORLD && VB_WORLD.frame) VB_WORLD.frame(state === 'menu' ? menuModels : ents, state === 'menu', dt);   // room.js
   if (world.sun) placeSun();
   if (world.skyDome) world.skyDome.position.copy(camera.position);
   renderer.render(scene, camera);
