@@ -74,35 +74,36 @@ const characters = [
    range = metres, head = headshot multiplier, zoom = aim zoom
    pellets = bullets per shot, recoil = kick upward (radians), settles back when you stop firing
    bloom = extra spread each shot adds while firing (default spread x 0.2); crouching and lying down tighten aim
-   rocket weapons: speed (m/s), splash (metres)                     */
+   rocket weapons: speed (m/s), splash (metres)
+   sound = id of the recordings in sounds/ (a new gun can reuse one, e.g. 'rifle'), v = how loud        */
 const weapons = [
   { id: 'twin', name: 'Twin Pistols', model: 'twin', dmg: 19, rate: 0.13, mag: 24, reload: 1.7,
     spread: 0.028, adsSpread: 0.012, range: 55, head: 1.6, zoom: 1.25, recoil: 0.012,
-    sound: { f: 1500, d: 0.09, v: 0.55 } },
+    sound: { id: 'twin', v: 0.72 } },
   { id: 'launcher', name: 'Launcher', model: 'launcher', dmg: 120, rate: 1.1, mag: 1, reload: 2.4,
     spread: 0.01, adsSpread: 0.0, range: 120, head: 1, zoom: 1.4, recoil: 0.05,
-    rocket: true, speed: 38, splash: 4.5, sound: { f: 260, d: 0.35, v: 0.8 } },
+    rocket: true, speed: 38, splash: 4.5, sound: { id: 'launcher', v: 1.0 } },
   { id: 'sniper', name: 'Sniper Rifle', model: 'sniper', dmg: 90, rate: 1.0, mag: 5, reload: 2.5,
     spread: 0.06, adsSpread: 0.0, range: 250, head: 2, zoom: 4.5, recoil: 0.06, scope: true,
-    sound: { f: 700, d: 0.28, v: 0.9 } },
+    sound: { id: 'sniper', v: 1.0 } },
   { id: 'rifle', name: 'Assault Rifle', model: 'rifle', dmg: 22, rate: 0.1, mag: 30, reload: 2.0,
     spread: 0.02, adsSpread: 0.0035, range: 110, head: 1.5, zoom: 1.7, recoil: 0.01,
-    sound: { f: 1000, d: 0.12, v: 0.6 } },
+    sound: { id: 'rifle', v: 0.8 } },
   { id: 'smg', name: 'SMG', model: 'smg', dmg: 15, rate: 0.07, mag: 32, reload: 1.8,
     spread: 0.03, adsSpread: 0.012, range: 45, head: 1.4, zoom: 1.3, recoil: 0.008,
-    sound: { f: 1300, d: 0.08, v: 0.5 } },
+    sound: { id: 'smg', v: 0.7 } },
   { id: 'pistol', name: 'Pistol', model: 'pistol', dmg: 28, rate: 0.22, mag: 12, reload: 1.4,
     spread: 0.017, adsSpread: 0.005, range: 60, head: 1.6, zoom: 1.3, recoil: 0.02,
-    sound: { f: 1200, d: 0.1, v: 0.55 } },
+    sound: { id: 'pistol', v: 0.78 } },
   { id: 'shotgun', name: 'Pump Shotgun', model: 'shotgun', dmg: 12, pellets: 9, rate: 0.85, mag: 6, reload: 2.8,
     spread: 0.065, adsSpread: 0.045, range: 32, head: 1.25, zoom: 1.2, recoil: 0.07,
-    sound: { f: 480, d: 0.24, v: 0.95 } },
+    sound: { id: 'shotgun', v: 1.0 } },
   { id: 'lmg', name: 'Light Machine Gun', model: 'lmg', dmg: 20, rate: 0.085, mag: 100, reload: 4.6,
     spread: 0.034, adsSpread: 0.007, range: 110, head: 1.4, zoom: 1.6, recoil: 0.011, slow: 0.88,
-    sound: { f: 820, d: 0.14, v: 0.7 } },
+    sound: { id: 'lmg', v: 0.85 } },
   { id: 'dmr', name: 'Marksman Rifle', model: 'dmr', dmg: 46, rate: 0.3, mag: 15, reload: 2.3,
     spread: 0.025, adsSpread: 0.001, range: 170, head: 1.9, zoom: 3.0, recoil: 0.035, scope: true,
-    sound: { f: 780, d: 0.18, v: 0.8 } },
+    sound: { id: 'dmr', v: 0.92 } },
 ];
 
 /* ---------- WEAPON CLASSES ----------
@@ -210,7 +211,7 @@ const DOOR = (off, w = 1.4, h = 2.25) => [off, w, 0, h];
 const WIN = (off, w = 1.4, y0 = 1.0, y1 = 2.1) => [off, w, y0, y1];
 const dust = {
   id: 'dust', name: 'Dust Yard', blurb: 'Desert supply depot. Containers, sandbags, a motor pool and an overwatch post.',
-  size: 33, ground: '#c9a66b', sky: ['#4f8fcf', '#9cc3e4', '#f3d9a8'], fog: ['#e3cfa5', 45, 190],
+  size: 33, step: 'sand', ground: '#c9a66b', sky: ['#4f8fcf', '#9cc3e4', '#f3d9a8'], fog: ['#e3cfa5', 45, 190],
   sun: ['#fff3d6', 1.1, [30, 60, 20]], hemi: ['#ffffff', '#a88a5a', 0.7], wall: TN,
   showcase: { x: 0, z: 14, yaw: 0 },
   mats: { [RD]: 'container', [BL]: 'container', [GN]: 'container', [SB]: 'sandbag', [WD]: 'wood', [CN]: 'metal', '#5b6b3a': 'barrel', [TN]: 'hesco' },
@@ -264,7 +265,7 @@ const BK = '#7d8a8f', DK = '#4a5458', RS = '#9a3a32', WO = '#5b4636', SN = '#dfe
 const SLIT = (off, w = 1.6) => [off, w, 1.2, 1.6, 'slit'];
 const frost = {
   id: 'frost', name: 'Frost Base', blurb: 'Snowed-in mountain base. Command post, bunkers, a radar hut and pine trees.',
-  size: 33, ground: '#e6ecf1', sky: ['#5e7390', '#9fb2c6', '#dfe7ee'], fog: ['#cfd9e2', 22, 125],
+  size: 33, step: 'snow', ground: '#e6ecf1', sky: ['#5e7390', '#9fb2c6', '#dfe7ee'], fog: ['#cfd9e2', 22, 125],
   sun: ['#eef4ff', 0.85, [20, 50, -40]], hemi: ['#e8f0ff', '#8090a0', 0.85], wall: DK,
   showcase: { x: 0, z: 13, yaw: 0 },
   mats: { [DK]: 'metal', [RS]: 'tank', [WO]: 'wood', [SN]: 'snowbank', [IC]: 'ice', '#c7c9c4': 'tank', '#5b6b3a': 'barrel' },
