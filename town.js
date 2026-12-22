@@ -377,21 +377,23 @@ W.kinds.units = (d, g, anim, col) => {
   for (let i = 0; i < n; i++) { const az = bc - RD / 2 + Math.min(1.7, RD / 2 - 0.6), ay = y0 + (az - (bc - RD / 2)) * tp; put('acunit', () => pm(kc('#bfc2c0', 0.7), 0.6, 0.3), box(1.0, 0.75, 1.0), f.m(ux(i) + rr(-1.5, 1.5), ay + 0.3, az)); }
   // the street side: garage with a gable over it, front door, window, drive and a walk
   const gw = d.gw || (uw < 9 ? 2.9 : 4.9), drive = d.drive != null ? d.drive : 5.5;
+  // the front window sits between the door and the party wall: full size where it fits, narrower or left out where it doesn't
+  const wo = uw - 2.025 >= gw + 2 ? [uw - 1.4, 1.25] : uw - 2.3 - gw >= 0.75 ? [gw + 2 + (uw - 2.3 - gw) / 2, Math.min(1.25, uw - 2.3 - gw)] : null;
   for (let i = 0; i < n; i++) {
-    const side = n === 1 ? 1 : (i < n / 2 ? -1 : 1), zf = ud / 2 + 0.025;
+    const side = d.garageSide || (n === 1 ? 1 : (i < n / 2 ? -1 : 1)), zf = ud / 2 + 0.025, dl = Array.isArray(drive) ? drive[i] : drive;   // garageSide: every garage at the same end
     if (d.garage !== false) {
-      const gx = ux(i) + side * (uw / 2 - 0.5 - gw / 2), ex = gx - side * (gw / 2 + 0.9), dx = ux(i) - side * (uw / 2 - 1.4);
+      const gx = ux(i) + side * (uw / 2 - 0.5 - gw / 2), ex = gx - side * (gw / 2 + 0.9), dx = wo ? ux(i) + side * (uw / 2 - wo[0]) : ex;
       facade(f, 'garage', gw, 2.2, gx, 1.1, zf, 0); put('trim', trimMat, box(gw + 0.3, 0.16, 0.12), f.m(gx, 2.28, zf));
       facade(f, 'door', 0.95, 2.1, ex, 1.05, zf, 0);
-      facade(f, pick(['winB', 'winA']), 1.25, 1.25, dx, 1.55, zf, 0); put('trim', trimMat, box(1.5, 0.08, 0.14), f.m(dx, 0.9, zf));
+      if (wo) { facade(f, pick(['winB', 'winA']), wo[1], 1.25, dx, 1.55, zf, 0); put('trim', trimMat, box(wo[1] + 0.25, 0.08, 0.14), f.m(dx, 0.9, zf)); }
       // gable over the garage: ridge runs back into the main roof, a stucco triangle closes the end
       const S = gw + 1.5, lg = S / 2 + oh + 0.8, gr = gableRoof(lg, S, pitch); gr.rotateY(Math.PI / 2);
       put('roof', roofMat, gr, f.m(gx, y0, ud / 2 + oh - lg / 2), roofC);
       const Sw = gw + 0.5, tri = gableTri(Sw, Sw / 2 * tp + 0.05, 0.05); tri.rotateY(-Math.PI / 2);
       put('stucco', stuccoMat, tri, f.m(gx, h, ud / 2 + 0.01), tone);
       const ry = y0 + 0.05 + S / 2 * tp; cap(V(gx, ry, ud / 2 + oh), V(gx, ry, ud / 2 + oh - lg + 0.1));
-      if (drive > 0) {
-        put('padconcrete', padMat('concrete'), flatM(gw + 0.7, drive), f.m(gx, padY.concrete + 0.006, ud / 2 + drive / 2));
+      if (dl > 0) {
+        put('padconcrete', padMat('concrete'), flatM(gw + 0.7, dl), f.m(gx, padY.concrete + 0.006, ud / 2 + dl / 2));
         put('padwalk', padMat('walk'), flatM(1.2, 1.6), f.m(ex, padY.walk + 0.004, ud / 2 + 0.8));
       }
     } else if (d.front !== false) {
@@ -399,8 +401,12 @@ W.kinds.units = (d, g, anim, col) => {
       [ux(i) + side * 2.4, ux(i) - side * 3.2].forEach(wx => { facade(f, 'winB', 1.25, 1.25, wx, 1.55, zf, 0); put('trim', trimMat, box(1.5, 0.08, 0.14), f.m(wx, 0.9, zf)); });
     }
     if (d.front !== false && d.garage === false) for (let k = 0; k < 2; k++) { const q = f.at(ux(i) + rr(-uw / 2 + 1, uw / 2 - 1), ud / 2 + 0.7); shrub(q[0], q[1], rr(0.45, 0.75)); }
-    if (d.front !== false && d.garage !== false) { const q = f.at(ux(i) - side * (uw / 2 - 1.4), ud / 2 + 0.75); shrub(q[0], q[1], rr(0.5, 0.75)); }
+    if (d.front !== false && d.garage !== false && wo) { const q = f.at(ux(i) + side * (uw / 2 - wo[0]), ud / 2 + 0.75); shrub(q[0], q[1], rr(0.5, 0.75)); }
   }
+  // windows in both end walls, in the rooms behind the garages
+  if (d.ends) [-1, 1].forEach(e => [zb + 1.2, zb + 3.4].forEach(wz => {
+    facade(f, 'winB', 1.25, 1.25, e * (L / 2 + 0.025), 1.55, wz, e * Math.PI / 2); put('trim', trimMat, box(0.14, 0.08, 1.5), f.m(e * (L / 2 + 0.025), 0.9, wz));
+  }));
   // the back: covered patios (or plain wall with windows)
   if (!hasP) {
     if (d.back !== false) for (let i = 0; i < n; i++) [ux(i) - 2.2, ux(i) + 2.4].forEach(wx => { facade(f, 'winB', 1.25, 1.25, wx, 1.55, zb - 0.025, Math.PI); put('trim', trimMat, box(1.5, 0.08, 0.14), f.m(wx, 0.9, zb - 0.025)); });
@@ -643,7 +649,8 @@ W.kinds.tennis = (d, g, anim, col) => {
   return true;
 };
 
-/* ---------- basketball hoop on its pad ---------- */
+/* ---------- basketball hoop: one white pole that curves over to a rounded (fan) white backboard with an orange
+   border, orange rim and white net, standing at the fence end of a plain concrete slab with saw-cut joints ---------- */
 function padTex() {
   return ctex('bball', 512, 512, (x, w, h) => {
     const s = w / 9;
@@ -657,84 +664,169 @@ function padTex() {
     x.beginPath(); x.arc(1.6 * s, h / 2, 6.0 * s, -1.2, 1.2); x.stroke();
   }, { wrap: false });
 }
+const jointMat = () => pm(kc('#5d5850', 0.8), 0.95, 0, { layer: 3, noShadow: true });
+const curbMat = () => texMat('concrete', 2, kc('#d9d3c7', 0.6));
+// a poured slab l x w (along local x, z) whose top sits a few cm above the grass, with saw-cut joints
+function slab(f, l, w, jx = 3.5, jz = 0) {
+  const t = 0.05;
+  put('padconcrete', padMat('concrete'), flatM(l, w), f.m(0, t, 0));
+  [[0, w / 2, l, 0], [0, -w / 2, l, Math.PI], [l / 2, 0, w, Math.PI / 2], [-l / 2, 0, w, -Math.PI / 2]].forEach(([lx, lz, L, ry]) => {
+    const q = quadM(L, t); put('curb', curbMat, q, f.m(lx, t / 2, lz, ry));
+  });
+  const nx = Math.max(0, Math.round(l / jx) - 1);
+  for (let i = 1; i <= nx; i++) put('joint', jointMat, flatM(0.014, w - 0.04), f.m(-l / 2 + i * l / (nx + 1), t + 0.002, 0));
+  if (jz) for (let i = 1; i < jz; i++) put('joint', jointMat, flatM(l - 0.04, 0.014), f.m(0, t + 0.002, -w / 2 + i * w / jz));
+}
+// the rounded backboard outline (width 1.37 m, height 0.89 m): straight sides 0.3 m, then a half ellipse over the top
+// white net cord in diamonds, on a clear background
+function hoopNetTex() {
+  return ctex('hoopnet', 64, 64, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = '#f4f4f0'; x.lineWidth = 4; x.beginPath(); x.moveTo(0, 0); x.lineTo(w, h); x.moveTo(w, 0); x.lineTo(0, h); x.moveTo(-w / 2, h / 2); x.lineTo(w / 2, -h / 2); x.moveTo(w / 2, h * 1.5); x.lineTo(w * 1.5, h / 2); x.moveTo(w / 2, -h / 2); x.lineTo(w * 1.5, h / 2); x.moveTo(-w / 2, h / 2); x.lineTo(w / 2, h * 1.5); x.stroke(); });
+}
+function fanPts(hw, y0, ys, yt, n = 20) {
+  const P = [[-hw, y0], [hw, y0], [hw, ys]];
+  for (let i = 1; i < n; i++) { const a = Math.PI * i / n; P.push([hw * Math.cos(a), ys + (yt - ys) * Math.sin(a)]); }
+  P.push([-hw, ys]);
+  return P;
+}
 W.kinds.hoop = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0), S = d.s || 9, Lx = d.plain ? d.l : S;
-  if (d.plain) put('padconcrete', padMat('concrete'), flatM(d.l, d.w), f.m(0, padY.concrete, 0));   // a plain concrete strip, no lines
+  if (d.plain) slab(f, d.l, d.w, 3.5, 2);
   else {
     const pmk = () => { const m = new T.MeshStandardMaterial({ map: padTex(), roughness: 0.9, color: kc('#ffffff', 0.95) }); m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -8; return m; };
     const pg = new T.PlaneGeometry(S, S); pg.rotateX(-Math.PI / 2);
     put('bball', pmk, pg, f.m(0, 0.03, 0));
   }
-  // pole at the back edge (local -x), board facing +x
-  const px = -Lx / 2 + 0.35, steel = () => pm(kc('#30353a', 0.9), 0.45, 0.6);
-  put('steel', steel, box(0.14, 3.3, 0.14), f.m(px, 1.65, 0));
-  put('steel', steel, box(1.1, 0.1, 0.1), f.m(px + 0.55, 3.15, 0));
-  put('steel', steel, box(0.9, 0.08, 0.08), f.m(px + 0.45, 2.75, 0, 0, 0, 0.42));
-  const board = () => { const t = ctex('board', 128, 76, (x, w, h) => { x.fillStyle = '#f4f4f0'; x.fillRect(0, 0, w, h); x.strokeStyle = '#1d1d1d'; x.lineWidth = 3; x.strokeRect(2, 2, w - 4, h - 4); x.strokeStyle = '#e0602a'; x.lineWidth = 3; x.strokeRect(w / 2 - 21, h - 40, 42, 30); }, { wrap: false }); return new T.MeshStandardMaterial({ map: t, roughness: 0.4, color: kc('#ffffff', 0.85) }); };
-  put('board', board, box(1.83, 1.07, 0.03), f.m(px + 1.1, 3.35, 0, Math.PI / 2));
-  const rim = () => pm(kc('#e0602a', 0.9), 0.4, 0.5);
-  const tg = new T.TorusGeometry(0.23, 0.012, 6, 20); tg.rotateX(Math.PI / 2);
-  put('rim', rim, tg, f.m(px + 1.1 + 0.38, 3.05, 0));
-  const hn = () => { const t = netTex().clone(); t.needsUpdate = true; t.repeat.set(6, 3); const m = new T.MeshStandardMaterial({ map: t, alphaTest: 0.35, side: T.DoubleSide, color: '#e8e8e8' }); m.userData.noShadow = true; return m; };
-  put('hnet', hn, new T.CylinderGeometry(0.23, 0.15, 0.42, 12, 1, true), f.m(px + 1.1 + 0.38, 2.83, 0));
-  f.col(col, px, 0, 0.3, 0.3, 3.3);
+  // the pole stands near the fence end (local -x); everything reaches out over the slab (+x)
+  const px = -Lx / 2 + (d.back != null ? d.back : 0.75), R = 0.058, y0 = d.plain ? 0.05 : 0.03;
+  const white = () => pm(kc('#f0f0ea', 0.84), 0.45, 0.2, { env: 0.5 });
+  const W3 = (lx, y, lz) => { const q = f.at(lx, lz); return new V3(q[0], y, q[1]); };
+  put('hwhite', white, box(0.44, 0.025, 0.44), f.m(px, y0 + 0.0125, 0));
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => put('hwhite', white, cyl(6), f.m(px + a * 0.16, y0 + 0.04, b * 0.16, 0, 0, 0, 0.018, 0.05, 0.018)));
+  put('hwhite', white, cyl(10), f.m(px, y0 + 0.11, 0, 0, 0, 0, R + 0.012, 0.18, R + 0.012));   // collar over the base
+  const top = 2.45;
+  put('hwhite', white, cyl(12), f.m(px, (y0 + top) / 2, 0, 0, 0, 0, R, top - y0, R));
+  // gooseneck: up and over in one smooth bend, ending at the middle of the board's back
+  const bx = px + 0.68, by0 = 2.93, bh = 0.89, bt = 0.045;
+  const neck = new T.CatmullRomCurve3([W3(px, top - 0.05, 0), W3(px, top + 0.35, 0), W3(px + 0.1, top + 0.72, 0), W3(px + 0.34, top + 0.93, 0), W3(bx - 0.04, by0 + 0.42, 0)]);
+  put('hwhite', white, new T.TubeGeometry(neck, 20, R, 12, false), null);
+  put('hwhite', white, box(0.08, 0.32, 0.34), f.m(bx - 0.04, by0 + 0.42, 0));   // mounting plate behind the board
+  // the board: a closed solid with a flat front, so nothing about its texture can slip
+  const fs = new T.Shape(fanPts(0.685, 0, 0.3, bh).map(([u, v]) => new T.Vector2(u, v)));
+  const bg = new T.ExtrudeGeometry(fs, { depth: bt, bevelEnabled: false, curveSegments: 20 }); bg.rotateY(Math.PI / 2);
+  put('hwhite', white, bg, f.m(bx, by0, 0));
+  // orange border just inside the edge, and the shooter's square over the rim
+  const orange = () => pm(kc('#e0602a', 0.9), 0.4, 0.3);
+  const ox = bx + bt + 0.004, stripe = (a, b, wd) => {   // a flat stripe on the board face from a to b (z, y pairs)
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-3) return;
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    put('rim', orange, box(0.006, wd, L + wd * 0.9), f.m(ox, (a[1] + b[1]) / 2 + by0, -(a[0] + b[0]) / 2, 0, ang, 0));
+  };
+  const inset = fanPts(0.635, 0.05, 0.3, bh - 0.05, 16);
+  for (let i = 0; i < inset.length; i++) stripe(inset[i], inset[(i + 1) % inset.length], 0.035);
+  const sq = [[-0.25, 0.08], [0.25, 0.08], [0.25, 0.42], [-0.25, 0.42]];
+  for (let i = 0; i < 4; i++) stripe(sq[i], sq[(i + 1) % 4], 0.035);
+  // rim on its bracket, and the net
+  const rx = bx + bt + 0.15 + 0.229, ry = 3.05;
+  put('rim', orange, box(0.17, 0.035, 0.14), f.m(bx + bt + 0.085, ry - 0.02, 0));
+  put('rim', orange, box(0.035, 0.12, 0.14), f.m(bx + bt + 0.02, ry - 0.06, 0));
+  const tg = new T.TorusGeometry(0.229, 0.01, 6, 24); tg.rotateX(Math.PI / 2);
+  put('rim', orange, tg, f.m(rx, ry, 0));
+  const hn = () => { const t = hoopNetTex().clone(); t.needsUpdate = true; t.repeat.set(6, 2); const m = new T.MeshStandardMaterial({ map: t, alphaTest: 0.4, side: T.DoubleSide, roughness: 0.9, color: kc('#ffffff', 0.9) }); m.userData.noShadow = true; return m; };
+  put('hnet', hn, new T.CylinderGeometry(0.225, 0.15, 0.42, 12, 1, true), f.m(rx, ry - 0.22, 0));
+  f.col(col, px, 0, 0.26, 0.26, top + 0.9);
   return true;
 };
 
-/* ---------- playground ---------- */
+/* ---------- playground: a sand bed against the clubhouse's east wing with one play structure: a deck on four blue
+   posts with white bar panels, a red wavy slide under a red hood, a closed red tube slide that lets out onto a short
+   chute, blue monkey bars, a yellow overhead ladder with a tire swing under it, and yellow steps up to the deck.
+   Equipment is built to real sizes; d.sand is the bed's outline in world coordinates ---------- */
 const plastic = c => () => pm(kc(c, 0.85), 0.45, 0.05);
 W.kinds.playground = (d, g, anim, col) => {
-  // sand bed with a concrete edge
-  const sg = new T.CircleGeometry(d.r, 44); sg.rotateX(-Math.PI / 2);
+  const sh = new T.Shape(d.sand.map(([x, z]) => new T.Vector2(x, -z))), sg = new T.ShapeGeometry(sh); sg.rotateX(-Math.PI / 2);
   { const uv = sg.attributes.uv, p = sg.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), -p.getZ(i)); }
-  put('psand', () => texMat('sand', 2.2, kc('#e9e2d6', 0.8), { layer: 2, keepTile: true }), sg, M(d.x, 0.022, d.z));
-  const ring = new T.RingGeometry(d.r, d.r + 0.3, 48); ring.rotateX(-Math.PI / 2);
-  put('padconcrete', padMat('concrete'), ring, M(d.x, padY.concrete + 0.004, d.z));
-  const f = frame(d.x + (d.tx || 0), d.z + (d.tz || 0), d.a || 0), W3 = (lx, y, lz) => { const q = f.at(lx, lz); return new V3(q[0], y, q[1]); };
-  const blue = () => pm(kc('#2d5ea8', 0.85), 0.45, 0.35), red = plastic('#b8342c'), yellow = plastic('#e2b42a'), deckM = () => pm(kc('#3a3f46', 0.85), 0.75, 0.3);
-  const post = (lx, lz, h) => put('pblue', blue, cyl(10), f.m(lx, h / 2, lz, 0, 0, 0, 0.065, h, 0.065));
-  const tube = (key, mk, pts, r) => put(key, mk, new T.TubeGeometry(new T.CatmullRomCurve3(pts), Math.max(8, pts.length * 6), r, 8, false), null);
-  // two decks (main 1.2 m, lower 0.9 m) and a step (0.45 m): each rise is a normal step, so players can climb up
-  const D = 1.6;
-  [[0, 0, 1.2], [0, -D, 0.9]].forEach(([cx, cz, y]) => {
-    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => post(cx + a * (D / 2 - 0.07), cz + b * (D / 2 - 0.07), y + 1.3));
-    put('pdeck', deckM, box(D, 0.09, D), f.m(cx, y - 0.045, cz));
-    put('pblue', blue, box(D, 0.08, 0.08), f.m(cx, y + 1.3, cz - D / 2 + 0.07)); put('pblue', blue, box(D, 0.08, 0.08), f.m(cx, y + 1.3, cz + D / 2 - 0.07));
-    f.col(col, cx, cz, D, D, y);
-  });
-  put('pdeck', deckM, box(1.2, 0.08, 0.9), f.m(0, 0.41, -D - 1.25));
-  [[-0.55, -D - 0.85], [0.55, -D - 0.85], [-0.55, -D - 1.65], [0.55, -D - 1.65]].forEach(([a, b]) => post(a, b, 0.45));
-  f.col(col, 0, -D - 1.25, 1.2, 0.9, 0.45);
-  // yellow rails on the closed sides
-  [[D / 2 - 0.04, 0, 1.2], [-D / 2 + 0.04, -D, 0.9]].forEach(([lx, lz, y]) => {
-    put('pyellow', yellow, box(0.06, 0.06, D - 0.1), f.m(lx, y + 0.85, lz));
-    for (let i = 0; i < 4; i++) put('pyellow', yellow, cyl(6), f.m(lx, y + 0.43, lz - D / 2 + 0.25 + i * 0.37, 0, 0, 0, 0.025, 0.85, 0.025));
-    f.col(col, lx, lz, 0.1, D, y + 0.9);
-  });
-  // red wavy slide down the west side
-  const wv = []; for (let i = 0; i <= 12; i++) { const t = i / 12; wv.push([-D / 2 - 3.9 * t, 0.25 + 0.95 * (1 - t) + 0.1 * Math.sin(3 * Math.PI * t) * (1 - t * 0.6), 0]); }
-  for (let i = 0; i < 12; i++) {
-    const [x0, y0] = wv[i], [x1, y1] = wv[i + 1], a = W3(x0, y0, 0), b = W3(x1, y1, 0), dir = b.clone().sub(a), L = dir.length(); dir.normalize();
-    const side = new V3(-dir.z, 0, dir.x).normalize(), up = new V3().crossVectors(side, dir).normalize(), mid = a.clone().add(b).multiplyScalar(0.5);
-    put('pred', red, new T.BoxGeometry(1, 1, 1), new T.Matrix4().makeBasis(dir, up, side).scale(new V3(L + 0.02, 0.05, 0.6)).setPosition(mid));
-    [-1, 1].forEach(sg2 => put('pred', red, new T.BoxGeometry(1, 1, 1), new T.Matrix4().makeBasis(dir, up, side).scale(new V3(L + 0.02, 0.26, 0.045)).setPosition(mid.clone().addScaledVector(side, sg2 * 0.31).addScaledVector(up, 0.1))));
+  put('psand', () => texMat('sand', 2.2, kc('#e9e2d6', 0.8), { layer: 2, keepTile: true }), sg, M(0, 0.022, 0));
+  const f = frame(d.x, d.z, d.a || 0), W3 = (lx, y, lz) => { const q = f.at(lx, lz); return new V3(q[0], y, q[1]); };
+  const blue = () => pm(kc('#2d5ea8', 0.85), 0.45, 0.35), red = plastic('#b8342c'), yellow = plastic('#e2b42a');
+  const redIn = () => pm(kc('#b8342c', 0.85), 0.45, 0.05, { side: T.DoubleSide });   // both faces: the tube and hood are seen from inside too
+  const deckM = () => pm(kc('#3a3f46', 0.85), 0.75, 0.3), rubber = () => pm(kc('#1c1c1e', 0.9), 0.92, 0), chainM = () => pm(kc('#55585d', 0.9), 0.45, 0.7);
+  const post = (key, mk, lx, lz, h, r = 0.06) => put(key, mk, cyl(10), f.m(lx, h / 2, lz, 0, 0, 0, r, h, r));
+  const bar = (key, mk, a, b, r) => put(key, mk, cyl(8), between(a, b, r));
+  const DS = 1.3, hs = DS / 2, DY = 1.22, PH = 2.35;
+  // deck, posts, a blue frame round the top
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => post('pblue', blue, a * (hs - 0.06), b * (hs - 0.06), PH));
+  put('pdeck', deckM, box(DS, 0.08, DS), f.m(0, DY - 0.04, 0));
+  f.col(col, 0, 0, DS, DS, DY);
+  [[0, -hs + 0.06, DS, 0.06], [0, hs - 0.06, DS, 0.06], [-hs + 0.06, 0, 0.06, DS], [hs - 0.06, 0, 0.06, DS]].forEach(([lx, lz, w, dd]) => put('pblue', blue, box(w, 0.07, dd), f.m(lx, PH - 0.04, lz)));
+  // white bar panels where there is no way on or off: the north side, the west side's south half, the south side's east half
+  const panel = (lx, lz, w, ry) => {
+    put('rail', railMat, quad(w, 0.8), f.m(lx, DY + 0.45, lz, ry));
+    [DY + 0.05, DY + 0.85].forEach(y => put('pblue', blue, box(w, 0.05, 0.05), f.m(lx, y, lz, ry)));
+    ry ? f.col(col, lx, lz, 0.08, w, 0.85, DY) : f.col(col, lx, lz, w, 0.08, 0.85, DY);
+  };
+  panel(0, -hs + 0.06, DS - 0.12, 0); panel(0.37, hs - 0.06, 0.44, 0); panel(-hs + 0.06, 0.3, 0.58, Math.PI / 2);
+  // red wavy slide off the west half of the deck's north-west side, two humps, a hood over its top
+  const ud = [-0.837, 0.548], run = 3.0, S0 = [-hs, -0.3], N = 16, wv = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, tt = Math.min(1, t / 0.86), y = t < 0.86 ? 0.3 + (DY - 0.3) * (1 - tt) + 0.09 * Math.sin(3 * Math.PI * tt) * (1 - tt) : 0.3;
+    wv.push(W3(S0[0] + ud[0] * run * t, y, S0[1] + ud[1] * run * t));
   }
-  [-1, 1].forEach(sg2 => post(-D / 2 - 3.6, sg2 * 0.25, 0.32));
-  // red tube slide from the south edge, curling off to the south-east
-  tube('pred', red, [W3(0.4, 1.45, D / 2 - 0.1), W3(0.45, 1.15, 1.5), W3(0.9, 0.85, 2.5), W3(1.9, 0.6, 3.25), W3(3.0, 0.45, 3.5), W3(3.7, 0.4, 3.5)], 0.4);
-  post(1.9, 3.25, 0.4); post(3.2, 3.5, 0.3);
-  f.col(col, 0.6, 2.0, 0.9, 1.6, 1.2); f.col(col, 2.4, 3.35, 2.0, 0.9, 0.9, 0, false, 18);
-  // blue monkey bars heading south, with a ladder down at the far end
-  const mbz0 = D / 2, mbz1 = D / 2 + 3.4, mby = 2.15;
-  [-0.72, -0.12].forEach(lx => { put('pblue', blue, cyl(8), between(W3(lx, mby, mbz0), W3(lx, mby, mbz1), 0.04)); post(lx, mbz1, mby + 0.05); });
-  for (let z = mbz0 + 0.3; z < mbz1; z += 0.34) put('pblue', blue, cyl(6), between(W3(-0.72, mby, z), W3(-0.12, mby, z), 0.022));
-  for (let y = 0.35; y < mby; y += 0.32) put('pblue', blue, cyl(6), between(W3(-0.72, y, mbz1), W3(-0.12, y, mbz1), 0.022));
-  f.col(col, -0.42, mbz1, 0.75, 0.15, mby);
-  // yellow arch climber off the east side of the lower deck
-  const arch = new T.CatmullRomCurve3([new V3(D / 2, 0.92, 0), new V3(D / 2 + 0.7, 1.05, 0), new V3(D / 2 + 1.5, 0.7, 0), new V3(D / 2 + 2.0, 0.02, 0)]);
-  [-0.42, 0.42].forEach(o => tube('pyellow', yellow, arch.getPoints(12).map(q => W3(q.x, q.y, -D + o)), 0.04));
-  for (let i = 1; i < 6; i++) { const q = arch.getPoint(i / 6); put('pyellow', yellow, cyl(6), between(W3(q.x, q.y, -D - 0.42), W3(q.x, q.y, -D + 0.42), 0.025)); }
-  f.col(col, D / 2 + 1.0, -D, 1.9, 0.9, 1.0);
+  for (let i = 0; i < N; i++) {
+    const a = wv[i], b = wv[i + 1], dir = b.clone().sub(a), L = dir.length(); dir.normalize();
+    const side = new V3(-dir.z, 0, dir.x).normalize(), up = new V3().crossVectors(side, dir).normalize(), mid = a.clone().add(b).multiplyScalar(0.5);
+    put('pred', red, new T.BoxGeometry(1, 1, 1), new T.Matrix4().makeBasis(dir, up, side).scale(new V3(L + 0.02, 0.05, 0.56)).setPosition(mid));
+    [-1, 1].forEach(sg2 => put('pred', red, new T.BoxGeometry(1, 1, 1), new T.Matrix4().makeBasis(dir, up, side).scale(new V3(L + 0.02, 0.24, 0.04)).setPosition(mid.clone().addScaledVector(side, sg2 * 0.3).addScaledVector(up, 0.1))));
+  }
+  { // the hood: two low side walls and a half shell over them, open at both ends
+    const a = wv[0], dir = wv[2].clone().sub(a).setY(0).normalize(), side = new V3(-dir.z, 0, dir.x), c = a.clone().addScaledVector(dir, 0.3), HL = 0.55;
+    const hood = new T.CylinderGeometry(0.34, 0.34, HL, 14, 1, true, -Math.PI / 2, Math.PI); hood.rotateX(-Math.PI / 2);   // axis along z, the shell on top
+    put('ptube', redIn, hood, new T.Matrix4().makeBasis(side.clone().negate(), new V3(0, 1, 0), dir).setPosition(c.clone().add(new V3(0, 0.5, 0))));
+    [-1, 1].forEach(k => put('pred', red, new T.BoxGeometry(1, 1, 1), new T.Matrix4().makeBasis(dir, new V3(0, 1, 0), side).scale(new V3(HL, 0.34, 0.03)).setPosition(c.clone().addScaledVector(side, k * 0.335).add(new V3(0, 0.33, 0))))); }
+  [-1, 1].forEach(k => post('pblue', blue, S0[0] + ud[0] * run * 0.88 + k * 0.164, S0[1] + ud[1] * run * 0.88 + k * 0.251, 0.3, 0.04));
+  // closed red tube slide off the east side's south half: in through a square panel at the deck, round to the south,
+  // out onto a short open chute that sits on a leg; both faces drawn, so either end shows its red inside
+  const tp = [W3(hs + 0.02, DY + 0.42, 0.25), W3(hs + 0.5, DY + 0.33, 0.3), W3(hs + 0.98, DY - 0.05, 0.58), W3(hs + 1.3, 1.0, 1.1), W3(hs + 1.53, 0.68, 1.68), W3(hs + 1.66, 0.6, 2.15)];
+  const tc = new T.CatmullRomCurve3(tp), TR = 0.37;
+  put('ptube', redIn, new T.TubeGeometry(tc, 44, TR, 16, false), null);
+  const ringAt = (p, tan) => { const tg = new T.TorusGeometry(TR + 0.02, 0.04, 8, 24); put('pred', red, tg, new T.Matrix4().compose(p, new T.Quaternion().setFromUnitVectors(new V3(0, 0, 1), tan), new V3(1, 1, 1))); };
+  ringAt(tp[0], tc.getTangent(0)); ringAt(tp[tp.length - 1], tc.getTangent(1));
+  { const ps = new T.Shape([[-0.45, -0.47], [0.45, -0.47], [0.45, 0.47], [-0.45, 0.47]].map(([u, v]) => new T.Vector2(u, v))), hole = new T.Path();
+    hole.absarc(0, 0, TR + 0.01, 0, Math.PI * 2, true); ps.holes.push(hole);
+    const pg = new T.ExtrudeGeometry(ps, { depth: 0.05, bevelEnabled: false, curveSegments: 24 }); pg.rotateY(Math.PI / 2);
+    put('pred', red, pg, f.m(hs - 0.03, DY + 0.42, 0.25)); }
+  { const e = tp[tp.length - 1], t1 = tc.getTangent(1), dir = new V3(t1.x, 0, t1.z).normalize(), Lc = 0.62, up = new V3(0, 1, 0);
+    const sideV = new V3().crossVectors(dir, up).normalize(), ch = new T.CylinderGeometry(TR, TR, Lc, 14, 1, true, Math.PI / 2, Math.PI);   // the -z half: a trough
+    const mid = e.clone().addScaledVector(dir, Lc / 2 - 0.02).add(new V3(0, -0.04, 0));
+    put('ptube', redIn, ch, new T.Matrix4().makeBasis(sideV, dir, up).setPosition(mid));
+    const lip = e.clone().addScaledVector(dir, Lc - 0.02).add(new V3(0, -0.04, 0));
+    put('pred', red, new T.TorusGeometry(TR, 0.035, 6, 14, Math.PI), new T.Matrix4().compose(lip, new T.Quaternion().setFromUnitVectors(new V3(0, 0, 1), dir).multiply(new T.Quaternion().setFromAxisAngle(new V3(0, 0, 1), Math.PI)), new V3(1, 1, 1)));
+    const legTop = mid.clone().add(new V3(0, -TR, 0)); bar('pblue', blue, new V3(legTop.x, 0, legTop.z), legTop, 0.045);
+    const m2 = tc.getPoint(0.55); bar('pblue', blue, new V3(m2.x, 0, m2.z), new V3(m2.x, m2.y - TR, m2.z), 0.045); }
+  f.col(col, hs + 0.75, 0.75, 1.3, 0.9, DY + 0.75, 0, false, 30); f.col(col, hs + 1.45, 1.75, 0.9, 1.3, 1.0, 0, false, 15);
+  // blue monkey bars off the south side, the far end a little west, with a ladder down
+  const my = 2.12, mz0 = hs, mz1 = hs + 3.0, msx = [-0.52, 0.08], MX = (lx, lz) => lx - 0.22 * (lz - mz0) / (mz1 - mz0);
+  msx.forEach(lx => { bar('pblue', blue, W3(lx, my, mz0), W3(MX(lx, mz1), my, mz1), 0.034); post('pblue', blue, MX(lx, mz1), mz1, my + 0.06, 0.05); });
+  for (let z = mz0 + 0.3; z < mz1 - 0.1; z += 0.3) bar('pblue', blue, W3(MX(msx[0], z), my, z), W3(MX(msx[1], z), my, z), 0.019);
+  for (let y = 0.3; y < my - 0.1; y += 0.3) bar('pblue', blue, W3(MX(msx[0], mz1), y, mz1), W3(MX(msx[1], mz1), y, mz1), 0.019);
+  f.col(col, MX(-0.22, mz1), mz1, 0.72, 0.14, my);
+  // yellow overhead ladder off the north side on two tall posts, and a tire swing hanging under it on three chains
+  const oy = 2.2, oz1 = -hs - 3.0, osx = [-0.45, 0.55];
+  osx.forEach(lx => { bar('pyellow', yellow, W3(lx, oy, -hs), W3(lx, oy, oz1), 0.034); post('pyellow', yellow, lx, oz1, oy + 0.08, 0.05); f.col(col, lx, oz1, 0.12, 0.12, oy); });
+  for (let z = -hs - 0.35; z > oz1 + 0.1; z -= 0.35) bar('pyellow', yellow, W3(osx[0], oy, z), W3(osx[1], oy, z), 0.02);
+  const tz = -hs - 1.6, tx = 0.05, ty = 0.6;
+  { const tg = new T.TorusGeometry(0.33, 0.11, 10, 24); tg.rotateX(Math.PI / 2); put('ptire', rubber, tg, f.m(tx, ty, tz)); }
+  bar('pyellow', yellow, W3(osx[0], oy - 0.02, tz), W3(osx[1], oy - 0.02, tz), 0.03);
+  put('pchain', chainM, cyl(8), f.m(tx, oy - 0.1, tz, 0, 0, 0, 0.035, 0.14, 0.035));
+  [0, 2.094, 4.189].forEach(t => bar('pchain', chainM, W3(tx, oy - 0.17, tz), W3(tx + 0.33 * Math.cos(t), ty + 0.1, tz + 0.33 * Math.sin(t)), 0.009));
+  f.col(col, tx, tz, 0.86, 0.86, 0.22, ty - 0.11);
+  // yellow steps up the east side's north half, with yellow hand rails that curve up to the deck rail
+  [[hs + 0.9, 0.42], [hs + 0.45, 0.82]].forEach(([lx, y]) => {
+    put('pyellow', yellow, box(0.45, 0.07, 0.6), f.m(lx, y - 0.035, -0.3));
+    [-0.62, 0.02].forEach(lz => put('pyellow', yellow, box(0.45, y, 0.04), f.m(lx, y / 2, lz)));
+    f.col(col, lx, -0.3, 0.45, 0.6, y);
+  });
+  [-0.62, 0.02].forEach(lz => bar('pyellow', yellow, W3(hs + 1.2, 0, lz), W3(hs + 1.2, 0.95, lz), 0.03));
+  [-0.62, 0.02].forEach(lz => put('pyellow', yellow, new T.TubeGeometry(new T.CatmullRomCurve3([W3(hs + 1.2, 0.95, lz), W3(hs + 0.85, 1.5, lz), W3(hs + 0.35, 1.95, lz), W3(hs - 0.06, DY + 0.85, lz)]), 16, 0.028, 6, false), null));
   return true;
 };
 
@@ -929,6 +1021,15 @@ function bench(f, colf, green) {
   if (colf) f.col(colf, 0, 0, 1.8, 0.5, 0.48);
 }
 W.kinds.bench = (d, g, anim, col) => { bench(frame(d.x, d.z, d.a || 0), col, d.green); return true; };
+// an air-conditioner box on its own small pad beside a house
+W.kinds.ac = (d, g, anim, col) => {
+  const f = frame(d.x, d.z, d.a || 0);
+  put('padconcrete', padMat('concrete'), flatM(1.1, 1.1), f.m(0, padY.concrete + 0.006, 0));
+  put('acunit', () => pm(kc('#bfc2c0', 0.7), 0.6, 0.3), box(0.85, 0.8, 0.85), f.m(0, 0.42, 0));
+  put('iron', blackMetal, box(0.6, 0.02, 0.6), f.m(0, 0.83, 0));
+  f.col(col, 0, 0, 0.9, 0.9, 0.84);
+  return true;
+};
 W.kinds.picnic = (d, g, anim, col) => {
   const f = frame(d.x, d.z, d.a || 0);
   for (let i = 0; i < 4; i++) put('wood', woodMat, box(1.9, 0.05, 0.18), f.m(0, 0.76, -0.3 + i * 0.2));

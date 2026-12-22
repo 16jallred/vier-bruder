@@ -28,9 +28,14 @@ function rounded(pts, r, closed) {
 }
 
 /* ---------- the road loop and the streets that leave it ---------- */
-const LOOP = rounded([[-91.5, -108.5], [-4, -108.5], [6.5, -103.5], [12.2, -97.8], [46.5, -60.8], [55, -54], [76.5, -53], [76.5, 110], [-91.5, 110]], 9, true);
+const LOOP = rounded([[-91.5, -108.5], [-4, -108.5], [6.5, -103.5], [12.2, -97.8], [46.5, -60.8], [55, -51.3], [76.5, -50.3], [76.5, 110], [-91.5, 110]], 9, true);
 D.push({ t: 'street', w: 9, pts: LOOP });
-const EXITS = [[[-74, -112], [-74, -165]], [[-16.5, -112], [-16.5, -165]], [[77.6, -57], [80, -120]], [[80, 110], [140, 108.5]]];
+// how far a drive must run from (x, z) along (ux, uz) to reach the street
+const segDist = (px, pz, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - a[0] - t * dx, pz - a[1] - t * dz); };
+const toStreet = (x, z, ux, uz) => { for (let t = 0; t < 25; t += 0.1) { for (let i = 0; i + 1 < LOOP.length; i++) if (segDist(x + ux * t, z + uz * t, LOOP[i], LOOP[i + 1]) < 4.3) return Math.round(t * 10) / 10 + 0.3; } return 6; };
+// the drives of a duplex (units) at x, z turned a, with its garages at local x gxs, fronts ud/2 out
+const drives = (x, z, a, gxs, ud) => { const r = a * Math.PI / 180, X = [Math.cos(r), Math.sin(r)], Z = [-Math.sin(r), Math.cos(r)]; return gxs.map(g => toStreet(x + g * X[0] + ud / 2 * Z[0], z + g * X[1] + ud / 2 * Z[1], Z[0], Z[1])); };
+const EXITS = [[[-74, -112], [-74, -165]], [[-16.5, -112], [-16.5, -165]], [[77.4, -53], [80, -120]], [[80, 110], [140, 108.5]]];
 EXITS.forEach(pts => D.push({ t: 'street', w: 9, pts }));
 
 /* ---------- the outer ring: the houses across the road all the way round are the edge of the map ---------- */
@@ -75,7 +80,7 @@ ringHouse(7.25, -112.1, 24.6, 9, 11, 's', 0, 1.4);
 // north-east, along the curved street: two-storey townhomes
 const RO = [-4, -86], RA = 49;
 [-2, 10, 22, 34, 46].forEach((s, i) => { const [x, z] = at(RO, RA, s, -28); ringHouse(x, z, RA, 10, 10, i % 2 ? 'd' : 't', i + 1, 2.4); });
-ringHouse(62.5, -60, 0, 12, 12, 'd', 0, 4);
+ringHouse(62.5, -60, 0, 12, 12, 'd', 0, 4.6);
 // east side
 [-48, -28, -8, 12, 32, 52, 72, 92].forEach((z, i) => ringHouse(85.5, z, 90, 14, 13, ['d', 't', 'd', 'd', 't', 'd', 's', 'd'][i], i, 4.4));
 // south side
@@ -91,12 +96,19 @@ D.push({ t: 'sprawl', rect: [-216, -216, 216, 216], skipPoly: offset(RING.filter
 /* ---------- inside the loop: one-storey duplexes with walled patios (open gates at both ends) ---------- */
 // north row along the street, garages to the street, patios to the south
 [[-76, 8.4], [-57.5, 7.5], [-40, 7.5], [-14, 8]].forEach(([x, uw]) => D.push({ t: 'units', x, z: -92, a: 180, n: 2, uw, ud: 17, drive: 3.4 }));
-// north-east rows between the curved street and the tennis court: garages to the street, patios toward the court
-[8, 27, 46].forEach(s => { const [x, z] = at(RO, RA, s, -7); D.push({ t: 'units', x, z, a: RA + 180, n: 2, uw: 9, ud: 13, drive: 2 }); });
-D.push({ t: 'units', x: 44, z: -41, a: -135, n: 2, uw: 9, ud: 15, drive: 4 });
-D.push({ t: 'units', x: 61.5, z: -40, a: -90, n: 2, uw: 7, ud: 17, drive: 2 });
+// north-east row between the curved street and the tennis court: three duplexes with gaps between them, garages to the
+// street, patios toward the court; the corner duplex below is the fourth
+[9, 30.5, 51].forEach(s => { const [x, z] = at(RO, RA, s, -2); D.push({ t: 'units', x, z, a: RA + 180, n: 2, uw: 9.25, ud: 17, gw: 3.2, garageSide: -1, drive: drives(x, z, RA + 180, [-7.15, 2.1], 17) }); });
+// the corner duplex that backs onto the playground: garages to the street, covered patios toward the big tree and the
+// playground, windows on both end walls; the east half's drive is the long one, then lawn, shrubs and a palm by the street
+D.push({ t: 'units', x: 46.53, z: -35.58, a: -137.8, n: 2, uw: 6.75, ud: 17.5, tone: '#ece6dc', drive: drives(46.53, -35.58, -137.8, [-4.8, 4.8], 17.5), ends: true, wing: 'hip' });
+D.push({ t: 'palm', x: 52.1, z: -45.1, h: 4.6 });
+[[61.5, -35.5, 0.9], [64.2, -33.2, 0.75], [66.8, -36.4, 0.85], [63.8, -40.6, 0.7], [57.2, -33.8, 0.6]].forEach(([x, z, s]) => D.push({ t: 'shrub', x, z, s }));
+D.push({ t: 'ac', x: 37.4, z: -38.2, a: -137.8 });
+D.push({ t: 'bare', x: 66.2, z: -41.8, s: 0.8 }, { t: 'pine', x: 68.4, z: -31.8, s: 0.75 });
 // east band: pairs of rows back to back; the west row's patios face the lawns and pool, the east row's garages face the street
-[[-31, -11, 48, 59, 70, 2], [-9, 15, 41, 56, 70, 2], [17, 42, 40, 55, 70, 2], [44, 68, 37, 51, 65, 7]].forEach(([z0, z1, xa, xb, xc, dr]) => {
+D.push({ t: 'units', x: 59.75, z: -19.5, a: -90, n: 2, uw: 9, ud: 12.5, drive: 6 });
+[[-9, 15, 41, 56, 70, 2], [17, 42, 40, 55, 70, 2], [44, 68, 37, 51, 65, 7]].forEach(([z0, z1, xa, xb, xc, dr]) => {
   const z = (z0 + z1) / 2, uw = (z1 - z0) / 2;
   D.push({ t: 'units', x: (xa + xb) / 2, z, a: -90, n: 2, uw, ud: xb - xa, front: false, garage: false });
   D.push({ t: 'units', x: (xb + xc) / 2, z, a: -90, n: 2, uw, ud: xc - xb, patio: false, back: false, drive: dr });
@@ -169,30 +181,33 @@ D.push(inPool(-30.6, -15.2, { t: 'lamp' }));
 
 /* ---------- tennis court and the basketball hoop behind its fence ---------- */
 D.push({ t: 'tennis', x: 1.7, z: -48.8, a: 48, gateA: -6, gateB: 6, board: [-19.6, 2], green: true });
-D.push({ t: 'hoop', x: 19.97, z: -33.29, a: 48, plain: true, l: 10.5, w: 6 });
+D.push({ t: 'hoop', x: 16.33, z: -32.56, a: 48, plain: true, l: 7, w: 6 });
 
 /* ---------- playground ---------- */
-{ const c = P(22.75, -22.0), q = P(23.65, -21.9); D.push({ t: 'playground', x: c[0], z: c[1], r: 6.6, a: PA, tx: q[0] - c[0], tz: q[1] - c[1] }); }
-[[25.9, -13.6, PA + 180], [29.2, -18.6, PA + 120]].forEach(([s, v, a]) => D.push(inPool(s, v, { t: 'bench', a, green: true })));
+// laid out in the pool frame (s along the pool, v toward it); the walk turns round the south end on a circle
+const RC = [20.6, -19.9], arc = (r, g0, g1) => { const o = []; for (let g = g0; g <= g1; g += 15) { const t = g * Math.PI / 180; o.push([RC[0] + r * Math.cos(t), RC[1] + r * Math.sin(t)]); } return o; };
+const SAND = [[15.4, -33.2], [17.97, -30.52], [20.2, -29.45], [21.8, -28.5], [22.95, -27.05], [23.75, -25.3], [24.0, -23.5]].concat(arc(3.4, 0, 135), [[16.5, -17.6], [16.5, -27.0], [15.4, -28.5]]);
+const ring = [[18.62, -31.14], [20.6, -30.3], [22.4, -29.2], [23.7, -27.6], [24.6, -25.6], [24.9, -23.5]].concat(arc(4.3, 0, 135)).map(([s, v]) => P(s, v));
+{ const [x, z] = P(20.9, -23.8); D.push({ t: 'playground', x, z, a: PA, sand: SAND.map(([s, v]) => P(s, v)) }); }
+[[22.6, -14.4, PA + 160], [26.4, -24, PA + 90]].forEach(([s, v, a]) => D.push(inPool(s, v, { t: 'bench', a, green: true })));
 
 /* ---------- walks ---------- */
-const ring = []; for (let g = -110; g <= 120; g += 10) { const r = g * Math.PI / 180; ring.push(P(22.75 + 7.5 * Math.cos(r), -22 + 7.5 * Math.sin(r))); }
 [
   [[-27.3, -17.3], [-11.5, 4.5], [-9.1, 9.3], [-9.1, 23.8], [-11.5, 29.8], [-11.5, 35.9], [-14, 48], [-20, 60], [-22, 67]],
   [[-11.5, 30.5], [-2, 36], [7.8, 41.9], [20, 48], [30, 53], [36.8, 54], [42, 52]],
   [[30, 53], [34, 48], [38, 44.5]],
   [[-11.5, 35.9], [-24, 36]],
-  [[-26, -25], [-14, -25.5], [-4, -24], [6, -23.5], [15, -20.4]],
+  [[-26, -25], [-14, -25.5], [-4, -24], [3, -23], [8, -21.3], [12.2, -20.7]],
   ring,
-  [[28.5, -14.94], [36.8, -13.7], [46, -22]],
+  [[25, -12.9], [31, -12.2], [36, -14.8], [40.5, -18.2], [46.1, -23.4], [52.7, -29.7], [59.3, -36.1], [60.6, -38.4]],
   [[-4, -24], [-4, -31], [-1.4, -37.4]],
-  [P(19.7, -10.8), P(20.43, -14.87)],
+  [P(19.7, -10.8), P(20.4, -15.5)],
   [P(-18.7, -10.3), P(-24.3, -10.6)],
 ].forEach(pts => D.push({ t: 'path', k: 'walk', w: 1.8, pts }));
 
 /* ---------- trees ---------- */
 [[-24, -80, 1.1], [-16, -76, 1.0], [-26, -68, 1.2], [-19, -63, 0.9], [-27, -54, 1.1], [-21, -47, 1.0], [-25, -37, 0.9], [-15, -31, 0.8], [-12, -79, 0.9],
- [-28.6, -5, 0.8], [-36, 12, 0.9], [-48, 12, 1.0], [31, -22, 1.0], [39, -17, 0.9], [34, -6, 0.9],
+ [-28.6, -5, 0.8], [-36, 12, 0.9], [-48, 12, 1.0], [31, -22, 1.0], [41.5, -13.5, 0.9], [34, -6, 0.9],
  [8, 53, 1.3], [24, 61, 1.4], [-4, 58, 1.1], [31, 40, 1.0], [12, 36, 0.9], [-8, 64, 1.0], [-22, 52, 0.85]]
   .forEach(([x, z, s]) => D.push({ t: 'bare', x, z, s }));
 [[-29, -72, 1.0], [37, -3, 0.9], [36, 42, 0.8]].forEach(([x, z, s]) => D.push({ t: 'pine', x, z, s }));
