@@ -1561,7 +1561,8 @@ function updateDeath(t) {
 }
 
 /* ---------------- menu ---------------- */
-const classCards = cur => (C.classes || []).map(k => `<button class="clsc" data-cls="${k.id}" aria-pressed="${!!cur && k.id === cur.id}"><b>${esc(k.name)}</b><span>${esc(WEAP[k.primary].name)} + ${esc(WEAP[k.secondary].name)}</span></button>`).join('');
+// class cards (lobby and death screen): name, side view of the primary gun (guns/pic_<weapon>.webp), weapon names
+const classCards = cur => (C.classes || []).map(k => `<button class="clsc" data-cls="${k.id}" aria-pressed="${!!cur && k.id === cur.id}"><b>${esc(k.name)}</b><img src="${WEAP[k.primary].pic || 'guns/pic_' + k.primary + '.webp'}" alt="" onerror="this.remove()"><span>${esc(WEAP[k.primary].name)} + ${esc(WEAP[k.secondary].name)}</span></button>`).join('');
 function pickClass(id) { if (!CLASS[id]) return; S.cls = Object.assign({}, S.cls, { [S.ch]: id }); save('cls'); sendPresence(true); }
 function renderMenu() {
   $('name').value = S.name;
