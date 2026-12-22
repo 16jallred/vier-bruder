@@ -320,7 +320,8 @@ const rules = {
   minutes: 5,          // match length
   ffaKills: 15,        // free-for-all: first to this many kills wins
   teamKills: 25,       // 2 v 2: first team to this many kills wins
-  respawnSeconds: 3,
+  respawnSeconds: 3,   // earliest you can go back in after you are eliminated
+  classPickSeconds: 4, // extra time to pick a class on the death screen before you are sent back in on your own
   regenDelay: 4,       // seconds without damage before health refills
   regenPerSecond: 30,
   voiceNear: 4,        // free for all with nearby voices: full volume up to this many metres
