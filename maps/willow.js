@@ -28,14 +28,18 @@ function rounded(pts, r, closed) {
 }
 
 /* ---------- the road loop and the streets that leave it ---------- */
-const LOOP = rounded([[-91.5, -108.5], [-4, -108.5], [6.5, -103.5], [12.2, -97.8], [46.5, -60.8], [55, -51.3], [76.5, -50.3], [76.5, 110], [-91.5, 110]], 9, true);
+const LOOP = rounded([[-91.5, -108.5], [-4, -108.5], [6.5, -103.5], [12.2, -97.8], [46.5, -60.8], [53.6, -52.6], [59.5, -48.6], [76.5, -49.0], [76.5, 110], [-91.5, 110]], 9, true);
 D.push({ t: 'street', w: 9, pts: LOOP });
 // how far a drive must run from (x, z) along (ux, uz) to reach the street
 const segDist = (px, pz, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - a[0] - t * dx, pz - a[1] - t * dz); };
 const toStreet = (loop, edge, x, z, ux, uz) => { for (let t = 0; t < 25; t += 0.1) { for (let i = 0; i + 1 < loop.length; i++) if (segDist(x + ux * t, z + uz * t, loop[i], loop[i + 1]) < edge) return Math.round(t * 10) / 10 + 0.3; } return 6; };
-// the drive lengths of a duplex (units, as town.js lays out its garages) from each garage door to the street
+// the drive lengths of a duplex (units, as town.js lays out its garages) from each garage door to the street, measured
+// at both sides, the middle and halfway between, so the drive's end follows the curb where the street curves
 const garageXs = d => { const n = d.n || 2, gw = d.gw || (d.uw < 9 ? 2.9 : 4.9); return [...Array(n).keys()].map(i => (i - (n - 1) / 2) * d.uw + (d.garageSide || (n === 1 ? 1 : (i < n / 2 ? -1 : 1))) * (d.uw / 2 - 0.5 - gw / 2)); };
-const drives = (d, loop, edge) => { const r = d.a * Math.PI / 180, X = [Math.cos(r), Math.sin(r)], Z = [-Math.sin(r), Math.cos(r)]; return garageXs(d).map(g => toStreet(loop, edge, d.x + g * X[0] + d.ud / 2 * Z[0], d.z + g * X[1] + d.ud / 2 * Z[1], Z[0], Z[1])); };
+const drives = (d, loop, edge) => {
+  const r = d.a * Math.PI / 180, X = [Math.cos(r), Math.sin(r)], Z = [-Math.sin(r), Math.cos(r)], hw = ((d.gw || (d.uw < 9 ? 2.9 : 4.9)) + 0.7) / 2;
+  return garageXs(d).map(g => [-1, -0.5, 0, 0.5, 1].map(k => { const x = g + k * hw; return toStreet(loop, edge, d.x + x * X[0] + d.ud / 2 * Z[0], d.z + x * X[1] + d.ud / 2 * Z[1], Z[0], Z[1]); }));
+};
 const EXITS = [[[-74, -112], [-74, -165]], [[-16.5, -112], [-16.5, -165]], [[77.4, -53], [80, -120]], [[80, 110], [140, 108.5]]];
 EXITS.forEach(pts => D.push({ t: 'street', w: 9, pts }));
 
@@ -78,10 +82,10 @@ const ringHouse = (fx, fz, a, w, dd, kind, i, drive) => {
 // north side (exits at x -74 and -16.5)
 [[-89.5, 15, 'd'], [-60.5, 13, 't'], [-46, 12, 'd'], [-31, 14, 't'], [-4, 12, 'd']].forEach(([x, w, k], i) => ringHouse(x, -114.5, 0, w, 12, k, i, 1.4));
 ringHouse(7.25, -112.1, 24.6, 9, 11, 's', 0, 1.4);
-// north-east, along the curved street: two-storey townhomes
+// north-east, along the curved street: one-storey duplexes like their neighbours
 const RO = [-4, -86], RA = 49;
-[-2, 10, 22, 34, 46].forEach((s, i) => { const [x, z] = at(RO, RA, s, -28); ringHouse(x, z, RA, 10, 10, i % 2 ? 'd' : 't', i + 1, 2.4); });
-ringHouse(62.5, -60, 0, 12, 12, 'd', 0, 4.6);
+[-2, 10, 22, 34, 46].forEach((s, i) => { const [x, z] = at(RO, RA, s, -28); ringHouse(x, z, RA, 10, 10, 'd', i + 1, 2.4); });
+ringHouse(62.5, -60, 0, 12, 12, 'd', 0, 7.1);
 // east side
 [-48, -28, -8, 12, 32, 52, 72, 92].forEach((z, i) => ringHouse(85.5, z, 90, 14, 13, ['d', 't', 'd', 'd', 't', 'd', 's', 'd'][i], i, 4.4));
 // south side
@@ -105,9 +109,15 @@ D.push({ t: 'sprawl', rect: [-216, -216, 216, 216], skipPoly: offset(RING.filter
 // the roof, end-wall windows, and at the back a covered walk-out patio with no wall, facing the big shade tree and the
 // playground
 D.push({ t: 'units', x: 46.53, z: -35.58, a: -137.8, n: 1, uw: 13.5, ud: 17.5, gw: 4.9, garageSide: -1, tone: '#ece6dc', autoDrive: true, ends: true, wing: 'hip', open: true, chimney: 0.3 });
-D.push({ t: 'palm', x: 52.1, z: -45.1, h: 4.6 });
-[[61.5, -35.5, 0.9], [64.2, -33.2, 0.75], [66.8, -36.4, 0.85], [63.8, -40.6, 0.7], [57.2, -33.8, 0.6]].forEach(([x, z, s]) => D.push({ t: 'shrub', x, z, s }));
-D.push({ t: 'bare', x: 66.2, z: -41.8, s: 0.8 }, { t: 'pine', x: 68.4, z: -31.8, s: 0.75 });
+// a Mexican fan palm in a bed of bark mulch with a concrete edge in front of the house's other end
+D.push({ t: 'bed', k: 'mulch', pts: [[51.53, -43.06], [53.24, -44.95], [53.4, -45.42], [53.2, -45.94], [50.64, -48.26], [50.1, -48.41], [49.65, -48.21], [47.94, -46.32]] });
+D.push({ t: 'palm', x: 51.34, z: -45.6, h: 3.7, fan: true });
+// on the street corner past the end of the walk: a gravel bed with a palm, a dark round tree and low shrubs
+D.push({ t: 'bed', k: 'gravel', pts: [[66.1, -44.01], [67.3, -44.03], [68.5, -44.06], [69.69, -44.0], [70.29, -43.96], [70.85, -43.79], [71.51, -42.99], [71.69, -41.81],
+  [71.75, -40.62], [71.75, -39.42], [71.75, -37.62], [70.15, -35.9], [68.2, -35.5], [66.3, -35.7], [64.8, -37.2], [63.78, -39.04], [63.18, -39.94]] });
+D.push({ t: 'bare', x: 66.2, z: -41.8, s: 0.85, shape: 'round' }, { t: 'palm', x: 68.9, z: -38.8, h: 5.4 });
+[[68.4, -42.7, 0.9], [70.3, -42.2, 0.8], [70.6, -40.2, 0.7], [66.9, -37.4, 0.75], [64.9, -39.2, 0.65]].forEach(([x, z, s]) => D.push({ t: 'shrub', x, z, s }));
+D.push({ t: 'pine', x: 68.4, z: -31.8, s: 0.75 });
 // east band: pairs of rows back to back; the west row's patios face the lawns and pool, the east row's garages face the street
 D.push({ t: 'units', x: 59.75, z: -19.5, a: -90, n: 2, uw: 9, ud: 12.5, drive: 6 });
 [[-9, 15, 41, 56, 70, 2], [17, 42, 40, 55, 70, 2], [44, 68, 37, 51, 65, 7]].forEach(([z0, z1, xa, xb, xc, dr]) => {
@@ -136,12 +146,13 @@ D.push({ t: 'pad', k: 'concrete', pts: [[63, 78], [71.6, 78], [71.6, 104], [63, 
 
 /* ---------- parking lot west of the clubhouse ---------- */
 D.push({ t: 'pad', k: 'asphalt', pts: [[-54, -23], [-26, -23], [-26, -12], [-12, 8], [-54, 8]] });
-D.push({ t: 'curb', pts: [[-54, -23], [-26, -23], [-26, -12], [-12, 8]] });
+D.push({ t: 'curb', pts: [[-54, -23], [-26, -23], [-26, -12], [-12, 8], [-54, 8], [-54, -23]] });
+D.push({ t: 'bed', k: 'mulch', raised: 0.15, pts: [[-30.7, -10.3], [-27.2, -10.3], [-27.2, 0.1], [-30.7, 0.1]] });
 D.push({ t: 'stalls', x: -40.5, z: -20.2, n: 9 }, { t: 'stalls', x: -42, z: -7.8, n: 8 }, { t: 'stalls', x: -42, z: -2.4, n: 8 });
 [[-48.75, -20.2, 90, '#e9e9e6'], [-46, -20.2, 90], [-40.5, -20.2, 90, '#26292d'], [-32.25, -20.2, 90], [-51.6, -7.8, 270], [-43.4, -7.8, 270, '#8a1f1f'], [-37.9, -7.8, 270], [-46.1, -2.4, 90, '#1f3e6b'], [-35.1, -2.4, 90]]
   .forEach(([x, z, a, c]) => D.push({ t: 'car', x, z, a, c }));
 D.push({ t: 'car', x: -20, z: 1.5, a: 54, type: 'pickup', c: '#c4c7cb' });
-D.push({ t: 'lamp', x: -53.2, z: -5.1, h: 6.5 }, { t: 'lamp', x: -31, z: -5.1, h: 6.5 });
+D.push({ t: 'lamp', x: -53.2, z: -5.1, h: 6.5 }, { t: 'lamp', x: -29.0, z: -8.6, h: 6.5 });
 D.push({ t: 'mail', x: -27.5, z: 10, a: 0 }, { t: 'hydrant', x: -25.5, z: 10.2 });
 
 /* ---------- south-west block of two-storey townhomes ---------- */
@@ -173,7 +184,7 @@ D.push(inPool(0, 0, { t: 'pool',
   loungers: [[-8, 5.9, 180], [-5.5, 5.9, 180], [3, 5.9, 180], [5.5, 5.9, 180], [15.6, -1.2, 0], [17.3, -1.2, 0]],
   fence: [[[-11.4, -12.3], [-18.23, -12.3], [-18.23, 8.19], [19.13, 8.19], [19.13, -14.6], [16.4, -14.6]]],
   gates: [[-18.23, -10.3], [19.13, -10.8]] }));
-[[7.47, -14.03, 8.6], [8.85, -11.25, 7.6], [15.6, -13.6, 8.2], [-14.4, -11.25, 7.2]].forEach(([s, v, h]) => D.push(inPool(s, v, { t: 'palm', h })));
+[[7.47, -14.03, 8.6, 0.38], [8.85, -11.25, 7.6, 0.38], [15.6, -13.6, 8.2, 0.38], [-14.4, -11.25, 7.2, 0.12]].forEach(([s, v, h, y]) => D.push(inPool(s, v, { t: 'palm', h, bed: 0.8, bedY: y })));
 // covered BBQ south-west of the pool, putting green west of the clubhouse
 D.push(inPool(-25.05, -1.35, { t: 'bbq', w: 6.5, d: 5.2, rx: -1.2, rz: 0.27 }));
 D.push(inPool(-22.9, -1.6, { t: 'picnic' }));
@@ -201,14 +212,14 @@ const ring = [[18.62, -31.14], [20.6, -30.3], [22.4, -29.2], [23.7, -27.6], [24.
   [[-11.5, 35.9], [-24, 36]],
   [[-26, -25], [-14, -25.5], [-4, -24], [3, -23], [8, -21.3], [12.2, -20.7]],
   ring,
-  [[25, -12.9], [31, -12.2], [36, -14.8], [40.5, -18.2], [46.1, -23.4], [52.7, -29.7], [59.3, -36.1], [60.6, -38.4]],
+  [[25, -12.9], [31, -12.2], [36, -14.8], [40.5, -18.2], [46.1, -23.4], [52.7, -29.7], [59.3, -36.1], [60.6, -38.4], [65.19, -44.8]],
   [[-4, -24], [-4, -31], [-1.4, -37.4]],
   [P(19.7, -10.8), P(20.4, -15.5)],
   [P(-18.7, -10.3), P(-24.3, -10.6)],
 ].forEach(pts => D.push({ t: 'path', k: 'walk', w: 1.8, pts }));
 
 /* ---------- trees ---------- */
-[[-24, -80, 1.1], [-16, -76, 1.0], [-26, -68, 1.2], [-19, -63, 0.9], [-27, -54, 1.1], [-21, -47, 1.0], [-25, -37, 0.9], [-15, -31, 0.8], [-12, -79, 0.9],
+[[-24, -80, 1.1], [-16, -76, 1.0], [-26, -68, 1.2], [-19, -63, 0.9], [-23.5, -55, 1.1], [-21, -47, 1.0], [-25, -37, 0.9], [-15, -31, 0.8], [-12, -79, 0.9],
  [-28.6, -5, 0.8], [-36, 12, 0.9], [-48, 12, 1.0], [41.5, -13.5, 0.9], [34, -6, 0.9],
  [8, 53, 1.3], [24, 61, 1.4], [-4, 58, 1.1], [31, 40, 1.0], [12, 36, 0.9], [-8, 64, 1.0], [-22, 52, 0.85]]
   .forEach(([x, z, s]) => D.push({ t: 'bare', x, z, s }));
@@ -224,9 +235,9 @@ D.push({ t: 'shade', x: 31, z: -22, s: 1.0, r: 7.5 });
 
 
 /* ---------- palms and trees in the front yards along the loop ---------- */
-[[-86, -100, 7.5], [-60, -102.5, 8], [-30, -102.5, 7], [22, -84, 8.2], [72, -40, 7.6], [71.5, 20, 8], [71.5, 70, 7.4], [40, 104, 8], [-10, 104, 7.8], [-60, 104, 7.2], [-85, 30, 8], [-85, -12, 7.6]]
+[[-86, -100, 7.5], [-60, -102.5, 8], [-30, -102.5, 7], [19.2, -80.0, 8.2], [83.2, 22, 8], [71.5, 70, 7.4], [37.2, 102.1, 8], [-10, 104, 7.8], [-60, 104, 7.2], [-85, 30, 8], [-85, -12, 7.6]]
   .forEach(([x, z, h]) => D.push({ t: 'palm', x, z, h }));
-[[-85.5, 80, 1.0], [-85.5, -86, 0.9], [70.5, -24, 0.95], [70.5, 52, 1.05], [-38, 103.5, 0.9], [26, 103.5, 1.0]].forEach(([x, z, s]) => D.push({ t: 'bare', x, z, s }));
+[[-85.5, 80, 1.0], [70.5, -24, 0.95], [70.5, 52, 1.05], [-38, 103.5, 0.9], [26, 103.5, 1.0]].forEach(([x, z, s]) => D.push({ t: 'bare', x, z, s }));
 
 /* ---------- the pool's water: where players wade and swim, and the hole it leaves in the ground ---------- */
 const water = POOLS.map(([s, v, L, Wd, depth]) => { const [x, z] = P(s, v); return { x, z, a: PA, w: L, d: Wd, floor: -depth, surf: -0.1 }; });
@@ -244,7 +255,7 @@ const navLoop = []; { let need = 0; for (let i = 0; i + 1 < LOOP.length; i++) { 
 const K = 0.889, kp = p => [p[0] * K, p[1] * K], kps = a => a.map(kp), k4 = r => r.map((v, i) => i < 4 ? v * K : v), k2 = r => r.map((v, i) => i < 2 ? v * K : v);
 const SHRINK = {
   street: d => { d.w *= K; d.pts = kps(d.pts); }, path: d => { d.w *= K; d.pts = kps(d.pts); },
-  wall: d => { d.pts = kps(d.pts); }, pad: d => { d.pts = kps(d.pts); }, curb: d => { d.pts = kps(d.pts); },
+  wall: d => { d.pts = kps(d.pts); }, pad: d => { d.pts = kps(d.pts); }, curb: d => { d.pts = kps(d.pts); }, bed: d => { if (d.pts) d.pts = kps(d.pts); else d.r *= K; },
   gate: d => { d.w *= K; }, stalls: d => { d.sw = (d.sw || 2.75) * K; },
   units: d => { d.uw *= K; d.ud *= K; if (Array.isArray(d.drive)) d.drive = d.drive.map(v => v * K); else if (d.drive != null) d.drive *= K; },
   house: d => { d.w *= K; d.d *= K; }, porch: d => { d.w *= K; d.d *= K; }, sunroom: d => { d.w *= K; d.d *= K; },
