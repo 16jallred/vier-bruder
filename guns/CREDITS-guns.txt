@@ -1,0 +1,34 @@
+VIER BRÜDER: where the weapon models come from
+
+Licence of every model marked CC BY 4.0: http://creativecommons.org/licenses/by/4.0/
+
+Assault rifle (rifle.*)
+  "HK 416 A7 (free download)" by r4m, CC BY 4.0
+  https://sketchfab.com/3d-models/hk-416-a7-free-download-a16768f0ffa24737a4fe324a411cfbd9
+SMG (smg.*, smgmount.*)
+  "MP5 | PBR | High Poly" by Stein Games (jvitor17), CC BY 4.0
+  https://sketchfab.com/3d-models/mp5-pbr-high-poly-60ec470e41ff47368c792dd6caa74529
+Sniper rifle (sniper.*), and its telescopic sight (scope.*), also used on the marksman rifle
+  "AWP" by forestie, CC BY 4.0
+  https://sketchfab.com/3d-models/awp-b7101f0325aa4b0dad8512d0ec67bfa1
+Launcher (launcher.*)
+  "RPG-7" by Tactical_Gamer (Tactical_Beard), CC BY 4.0
+  https://sketchfab.com/3d-models/rpg-7-01c0fa7bb9e0439cac27264b3119a3fd
+Pistol and twin pistols (pistol.*)
+  "G18" by IVA (dxmhl), CC BY 4.0
+  https://sketchfab.com/3d-models/g18-fdd5cdd7b31c49f2b16a868ebdf4a75f
+Light machine gun (lmg.*)
+  "M249 Machine Gun" by Kendrick Russell (Buce), CC BY 4.0
+  https://sketchfab.com/3d-models/m249-machine-gun-bf0105376a2d4c37926f3ce95316460d
+Marksman rifle (dmr.*)
+  "Scar H Assault Rifle Black - free" by Rotuma, CC BY 4.0
+  https://sketchfab.com/3d-models/scar-h-assault-rifle-black-free-55a0a5c139114747a31eb878ba19acc0
+Pump shotgun (shotgun.*) and the holographic sight (holo.*) on the rifle, SMG and light machine gun
+  Gun model pack by Rajil Jose Macatangay (3D Model Haven), CC0 public domain
+  https://archive.org/details/gun_models.7z
+
+Changes made for this game: turned and scaled to one shared gun space, simplified for phones (plus a lighter
+version for distant soldiers), textures resized and merged, soft contact shadows painted into the colour, colours
+graded, some iron sights and the machine gun's folded carry handle removed, sights added or swapped, the marksman
+rifle repainted desert tan, and the maker's logo on the holographic sight painted out.
+The authors have not endorsed this game.

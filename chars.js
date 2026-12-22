@@ -14,7 +14,7 @@ if (!T || !T.GLTFLoader || !T.SkeletonUtils) { API.ready = Promise.resolve(false
 
 const DIR = 'soldiers/', GDIR = 'guns/';
 const GUNS = ['rifle', 'smg', 'sniper', 'launcher', 'pistol', 'shotgun', 'lmg', 'dmr'];
-const gunProto = {};
+const gunProto = {}, LOD_DIST = 5;           // metres at which a gun switches to its light version
 const MODELS = ['blitz', 'boom', 'hawk', 'rust'];
 const HEIGHT = 1.8;                         // game units (metres) to the top of the head
 const proto = {};                           // model id -> { scene, mats }
@@ -44,6 +44,7 @@ function material(m, gun) {
   const rep = e.repeat || (gun ? [1, 1] : null);      // gun UVs tile (box-projected)
   if (e.map) nm.map = tex(e.map, rep, dir);
   if (e.normalMap) { const ns = e.nscale != null ? e.nscale : 0.9; nm.normalMap = tex(e.normalMap, gun ? [1, 1] : null, dir); nm.normalScale.set(ns, ns); }
+  if (e.ormMap) nm.roughnessMap = nm.metalnessMap = tex(e.ormMap, null, dir);     // green = roughness, blue = metalness
   if (e.emissive) nm.emissive.set(e.emissive);
   if (e.color) nm.color.set(e.color);
   nm.color.multiplyScalar(API.tone);   // textures are true albedo; the maps' sun + sky are bright
@@ -82,8 +83,11 @@ function loadGun(id) {
       const src = o.material; o.material = mats[src.name] || (mats[src.name] = material(src, true));
       o.castShadow = true;
     });
-    const node = g.scene.getObjectByName(id) || g.scene.children[0];
-    gunProto[id] = { scene: g.scene, ex: (node && node.userData) || {}, box: new T.Box3().setFromObject(g.scene) };
+    const node = g.scene.getObjectByName(id) || g.scene.children[0], lo = g.scene.getObjectByName(id + '_lo');
+    if (lo) {                                    // far-away version: a few thousand triangles, swapped in by distance
+      const lod = new T.LOD(); lod.addLevel(node, 0); lod.addLevel(lo, LOD_DIST); g.scene.add(lod);
+    }
+    gunProto[id] = { scene: g.scene, ex: (node && node.userData) || {}, box: new T.Box3().setFromObject(node) };
     res(true);
   }, undefined, () => res(false)));
 }
@@ -116,10 +120,12 @@ API.gun = model => {
     add(0);
     g.userData = { model, grips: { r: V(ex.grips.r), l: V(ex.grips.l) }, poses: ex.poses || {}, hand: ex.hand || {}, muzzles: (ex.muzzles || [[0, 0, -0.5]]).map(V),
       sight: ex.sight ? V(ex.sight) : null, ads: ex.ads ? V(ex.ads) : null, eye: ex.eye || 0.2, len: P.box.max.z - P.box.min.z, butt: P.box.max.z };
+    if (ex.mag) g.userData.mag = ex.mag;
     if (ex.hold) g.userData.hold = V(ex.hold);
     else if (model === 'pistol') g.userData.hold = new V3(-0.1, 0.045, -0.2);   // pistol held out in front of the face, arms nearly straight
     else g.userData.hold = new V3(0, 0, 0.35 - P.box.max.z);   // stock butt in the shoulder pocket
   }
+  if (ex.caps) g.userData.caps = ex.caps;
   return g;
 };
 API.setLowDetail = v => {
@@ -170,6 +176,8 @@ function frameQuat(f, n) {                           // rotation whose X axis is
 /* hand poses in gun space: [finger direction, palm normal] */
 const POSE = {
   grip: [new V3(0, -0.22, -0.975), new V3(-1, 0, 0)],          // right hand on a pistol grip
+  stock: [new V3(-0.15, -0.2, -0.97), new V3(-0.5, 0.87, 0)],  // right hand round the wrist of a straight stock, from below
+  pistol: [new V3(0.25, -0.15, -0.95), new V3(-0.95, 0, -0.25)], // right hand high on a pistol, wrist straight behind the grip
   gripL: [new V3(0, -0.22, -0.975), new V3(1, 0, 0)],          // left hand on a pistol grip
   under: [new V3(0.8, 0.12, -0.58), new V3(0.35, 0.92, 0.15)],  // support hand under a handguard, fingers across it
   vert: [new V3(0, -0.25, -0.97), new V3(1, 0, 0)],            // support hand on a vertical grip
@@ -295,7 +303,7 @@ function armsTo(bones, hands, g, right, down, ctx) {
   const sR = bones.R_UpperArm.getWorldPosition(new V3()), sL = bones.L_UpperArm.getWorldPosition(new V3());
   const pr = (ctx && ctx.poleR) || [0.45, 0.5], pl = (ctx && ctx.poleL) || [0.3, 0.6];
   const lg = (ctx && ctx.leftGrip) || gr.l;
-  const cap = CAPS[u.model === 'twin' ? 'pistol' : u.model] || null, key = g.uuid + ((ctx && ctx.leftPose) || '');
+  const cap = u.caps || CAPS[u.model === 'twin' ? 'pistol' : u.model] || null, key = g.uuid + ((ctx && ctx.leftPose) || '');
   const capOf = (c, gp) => c && { C: g.localToWorld(c.c ? new V3(...c.c) : gp.clone()), D: new V3(...c.d).normalize().applyQuaternion(gq), R: c.R };
   if (gr.r) armTo(bones, hands, 'R', g.localToWorld(gr.r.clone()), POSE[ps.r] || POSE.grip, hd.r, gq, sR.addScaledVector(right, pr[0]).addScaledVector(down, pr[1]),
     cap && capOf(u.model === 'twin' ? cap.r : cap.r, gr.r), key);
@@ -457,7 +465,7 @@ function make(chId, CH) {
   const MAGS = { rifle: [0, -0.15, -0.045], smg: [0, -0.14, -0.05], dmr: [0, -0.15, -0.05], lmg: [0, -0.13, -0.07], sniper: [0, -0.13, -0.01], shotgun: [0, -0.075, -0.06], launcher: [0, -0.02, -0.74] };
   const POUCH = new V3(-0.15, shoulderY * 0.7, -0.17);
   function reloadHand(g, r) {
-    const u = g.userData, P0 = u.grips.l, M = new V3(...(MAGS[u.model] || MAGS.rifle)), Md = M.clone().add(new V3(0, -0.1, 0.02));
+    const u = g.userData, P0 = u.grips.l, M = new V3(...(u.mag || MAGS[u.model] || MAGS.rifle)), Md = M.clone().add(new V3(0, -0.1, 0.02));
     const PO = g.worldToLocal(root.localToWorld(POUCH.clone()));
     const K = [[0, P0], [0.13, M], [0.24, Md], [0.36, PO], [0.5, PO], [0.63, Md], [0.73, M], [0.8, M], [0.92, P0], [1, P0]];
     let i = 0; while (i < K.length - 2 && r > K[i + 1][0]) i++;
