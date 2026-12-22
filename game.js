@@ -136,7 +136,7 @@ function boxGeo(w, h, d) {
 const glowMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 
 /* ---------------- world / map ---------------- */
-const world = { map: null, group: null, boxes: [], anim: [], water: [] };
+const world = { map: null, group: null, boxes: [], anim: [], water: [], terr: null };
 /* a collider: an upright box {x, z, w, d, h, y}, optionally turned by a degrees (from +x toward +z).
    see: bullets and sight pass through it (chain-link fences, nets, the pool's water) but players can't. */
 function addCol(b) {
@@ -149,6 +149,23 @@ function addCol(b) {
   }
   if (b.see) r.see = true;
   world.boxes.push(r); return r;
+}
+/* terrain (maps with hills and cliffs, e.g. maps/frost.js): a grid of ground heights H every s metres from x0, z0, and
+   out > 0 where there is no ground at all (past the cliff edge). Maps without one are flat at height 0. */
+const VOID = -999, FALL_Y = -26;   // lower than FALL_Y = fell off the mountain
+function groundY(x, z) {
+  const t = world.terr; if (!t) return 0;
+  const fx = (x - t.x0) / t.s, fz = (z - t.z0) / t.s, i = Math.floor(fx), j = Math.floor(fz);
+  if (!(i >= 0 && j >= 0 && i < t.nx - 1 && j < t.nz - 1)) return VOID;
+  const k = j * t.nx + i, n = k + t.nx, u = fx - i, v = fz - j, a = (1 - u) * (1 - v), b = u * (1 - v), c = (1 - u) * v, d = u * v;
+  if (t.out[k] * a + t.out[k + 1] * b + t.out[n] * c + t.out[n + 1] * d > 0) return VOID;
+  return t.H[k] * a + t.H[k + 1] * b + t.H[n] * c + t.H[n + 1] * d;
+}
+// what holds someone up at x, z when their feet are at y: the ground or the top of the highest box under them
+function supportY(x, z, y) {
+  let h = groundY(x, z);
+  for (const b of world.boxes) if (b.mx[1] > h && b.mx[1] <= y + STEP && inFoot(x, z, b, 0.1)) h = b.mx[1];
+  return h;
 }
 function addBox(b, g, visible = true) {
   const kind = b.k || (world.map && world.map.mats && world.map.mats[b.c]) || 'concrete';
@@ -205,12 +222,12 @@ function buildMap(id) {
   if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
   const m = MAPS[id] || C.maps[0];
-  world.map = m; world.boxes = []; world.anim = []; world.skyDome = null;
+  world.map = m; world.boxes = []; world.anim = []; world.skyDome = null; world.terr = m.terrain ? m.terrain() : null;
   // pools: oriented rectangles with a floor and a water surface (players can wade and swim in them)
   world.water = (m.water || []).map(w => { const a = (w.a || 0) * Math.PI / 180; return { x: w.x, z: w.z, c: Math.cos(a), s: Math.sin(a), hx: w.w / 2, hz: w.d / 2, floor: w.floor, surf: w.surf }; });
   const g = new THREE.Group(); world.group = g;
   if (window.VB_WORLD) VB_WORLD.begin(m, g);
-  const photoSky = window.VB_PHOTO && VB_PHOTO.sky && VB_PHOTO.sky[m.id];   // Poly Haven sky (maps/photo.js)
+  const photoSky = m.skyPhoto || (window.VB_PHOTO && VB_PHOTO.sky && VB_PHOTO.sky[m.id]);   // Poly Haven sky (maps/photo.js)
   scene.background = skyTexture(m.sky);
   scene.fog = new THREE.Fog(photoSky ? photoSky.fog : m.fog[0], m.fog[1], m.fog[2]);
   if (photoSky) loadPhotoSky(m, photoSky);
@@ -231,17 +248,17 @@ function buildMap(id) {
   for (let i = 0; i < (photoSky ? 0 : 10); i++) { const a = Math.random() * Math.PI * 2, r = 220 + Math.random() * 120; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudT, fog: false, depthWrite: false, transparent: true, opacity: 0.55, color: m.cloud || m.sky[1] })); sp.position.set(Math.cos(a) * r, 60 + Math.random() * 60, Math.sin(a) * r); sp.scale.set(180, 90, 1); g.add(sp); }
   const gt = noiseCanvas(128, '#ededed', 3000, 170, 255); gt.repeat.set(120, 120);
   const ground = new THREE.Mesh(groundGeo(m.holes), window.VB_WORLD ? VB_WORLD.ground(m) : new THREE.MeshLambertMaterial({ color: m.ground, map: gt }));
-  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; g.add(ground);
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; if (!world.terr) g.add(ground);   // maps with terrain draw their own
   // boundary walls (visible low wall + tall invisible blocker); a map can give its own rectangle and wall height
   const [bx0, bz0, bx1, bz1] = m.bounds || [-m.size, -m.size, m.size, m.size], wh = m.wallH != null ? m.wallH : 3;
   const bcx = (bx0 + bx1) / 2, bcz = (bz0 + bz1) / 2, bw = bx1 - bx0, bdp = bz1 - bz0;
-  [[bcx, bz0 - 0.5, bw + 2, 1], [bcx, bz1 + 0.5, bw + 2, 1], [bx0 - 0.5, bcz, 1, bdp + 2], [bx1 + 0.5, bcz, 1, bdp + 2]].forEach(([x, z, w, d]) => {
+  if (!world.terr) [[bcx, bz0 - 0.5, bw + 2, 1], [bcx, bz1 + 0.5, bw + 2, 1], [bx0 - 0.5, bcz, 1, bdp + 2], [bx1 + 0.5, bcz, 1, bdp + 2]].forEach(([x, z, w, d]) => {
     if (wh > 0) addBox({ x, z, w, d, h: wh, c: m.wall, y: 0, k: m.wallKind }, g);
     addBox({ x, z, w, d, h: 60, c: m.wall, y: wh }, g, false);
   });
   m.boxes.forEach(b => addBox(b, g));
   (m.decor || []).forEach(d => addDecor(d, g));
-  if (window.VB_WORLD) VB_WORLD.end(m, g);
+  if (window.VB_WORLD) VB_WORLD.end(m, g, world);
   scene.add(g);
 }
 // the ground: a 500 m square, with holes where the map has pools (outlines in x, z)
@@ -255,7 +272,7 @@ function groundGeo(holes) {
 }
 function addDecor(d, g) {
   if (window.VB_WORLD && VB_WORLD.decor(d, g, world.anim, addCol)) {
-    if (d.t === 'tree') { const s = d.s || 1; world.boxes.push({ mn: [d.x - 0.3 * s, 0, d.z - 0.3 * s], mx: [d.x + 0.3 * s, 5.5 * s, d.z + 0.3 * s] }); }
+    if (d.t === 'tree') { const s = d.s || 1, y = d.y || 0; world.boxes.push({ mn: [d.x - 0.3 * s, y, d.z - 0.3 * s], mx: [d.x + 0.3 * s, y + 5.5 * s, d.z + 0.3 * s] }); }
     return;
   }
   if (d.t === 'fire') {
@@ -330,6 +347,11 @@ function moveAxis(e, ax, d) {
   if (!d) return;
   const i = ax === 'x' ? 0 : 2, x0 = e.pos.x, z0 = e.pos.z;
   e.pos[ax] += d;
+  if (world.terr) {   // slopes up to about 60 degrees can be walked, steeper ground is a wall
+    const s = Math.sign(d) * RAD, up = groundY(e.pos.x, e.pos.z) - e.pos.y, ahead = groundY(e.pos.x + (i ? 0 : s), e.pos.z + (i ? s : 0)) - e.pos.y;
+    if (up > STEP || ahead > 0.68) { e.pos.x = x0; e.pos.z = z0; return; }
+    if (up > 0) e.pos.y += up;
+  }
   for (const b of world.boxes) {
     if (!overlap(e, b)) continue;
     const rise = b.mx[1] - e.pos.y;
@@ -366,12 +388,18 @@ function physics(e, wx, wz, speed, jump, dt) {
   // small steps so a slow frame can't carry anyone through a thin fence
   const nst = Math.min(4, Math.ceil(Math.hypot(e.vel.x, e.vel.z) * dt / 0.22) || 1);
   for (let k = 0; k < nst; k++) { moveAxis(e, 'x', e.vel.x * dt / nst); moveAxis(e, 'z', e.vel.z * dt / nst); }
-  const py = e.pos.y; e.pos.y += e.vel.y * dt; e.onGround = false;
-  const wf = waterAt(e.pos.x, e.pos.z), gy = wf ? waterBase(wf, e) : 0;
-  if (e.pos.y <= gy) { e.pos.y = gy; e.vel.y = 0; e.onGround = true; }
+  const py = e.pos.y, was = e.onGround; e.pos.y += e.vel.y * dt; e.onGround = false;
+  const wf = waterAt(e.pos.x, e.pos.z), gy = wf ? waterBase(wf, e) : groundY(e.pos.x, e.pos.z);
+  if (e.pos.y <= gy || (world.terr && was && e.vel.y <= 0 && e.onTerr && py - gy < 0.4)) {   // feet stay on the snow going downhill
+    e.pos.y = gy; e.vel.y = 0; e.onGround = e.onTerr = true;
+    if (world.terr) {   // too steep to stand on: slide down
+      const q = 0.3, gx = groundY(e.pos.x + q, e.pos.z) - groundY(e.pos.x - q, e.pos.z), gz = groundY(e.pos.x, e.pos.z + q) - groundY(e.pos.x, e.pos.z - q), m = Math.hypot(gx, gz);
+      if (m > 1.75 * 2 * q && m < 20) { e.onGround = false; e.pos.x -= gx / m * 4 * dt; e.pos.z -= gz / m * 4 * dt; e.pos.y = Math.max(groundY(e.pos.x, e.pos.z), e.pos.y - 6 * dt); }
+    }
+  } else e.onTerr = false;
   for (const b of world.boxes) {
     if (!inFoot(e.pos.x, e.pos.z, b, RAD)) continue;
-    if (e.vel.y <= 0 && py >= b.mx[1] - 0.06 && e.pos.y < b.mx[1]) { e.pos.y = b.mx[1]; e.vel.y = 0; e.onGround = true; }
+    if (e.vel.y <= 0 && py >= b.mx[1] - 0.06 && e.pos.y < b.mx[1]) { e.pos.y = b.mx[1]; e.vel.y = 0; e.onGround = true; e.onTerr = false; }
     else if (e.vel.y > 0 && py + colH(e) <= b.mn[1] + 0.06 && e.pos.y + colH(e) > b.mn[1]) { e.pos.y = b.mn[1] - colH(e); e.vel.y = 0; }
   }
 }
@@ -393,9 +421,23 @@ function rayCol(o, d, b, maxT) {
   return rayBox([dx * q.c + dz * q.s, o[1], -dx * q.s + dz * q.c], [d[0] * q.c + d[2] * q.s, d[1], -d[0] * q.s + d[2] * q.c], [-q.hx, b.mn[1], -q.hz], [q.hx, b.mx[1], q.hz], maxT);
 }
 // first thing a ray hits (bullets and sight pass through see-through colliders unless all is set)
+function rayTerr(o, d, maxT) {
+  const tr = world.terr; let t = 0;
+  if (o[1] > tr.max) { if (d[1] >= 0) return maxT; t = (tr.max - o[1]) / d[1]; }
+  const st = 0.32 / Math.max(0.32, Math.hypot(d[0], d[2]));
+  for (let a = t; t < maxT; a = t, t += st) {
+    const y = o[1] + d[1] * t; if ((d[1] >= 0 && y > tr.max) || y < tr.min) return maxT;
+    if (y < groundY(o[0] + d[0] * t, o[2] + d[2] * t)) {
+      let b = t; for (let k = 0; k < 7; k++) { const c = (a + b) / 2; if (o[1] + d[1] * c < groundY(o[0] + d[0] * c, o[2] + d[2] * c)) b = c; else a = c; }
+      return Math.min(b, maxT);
+    }
+  }
+  return maxT;
+}
 function rayWorld(o, d, maxT, all) {
   let t = maxT;
-  if (d[1] < 0) {
+  if (world.terr) t = rayTerr(o, d, maxT);
+  else if (d[1] < 0) {
     let tg = -o[1] / d[1];
     const w = tg < t && world.water.length ? waterAt(o[0] + d[0] * tg, o[2] + d[2] * tg) : null;
     if (w) tg = (w.floor - o[1]) / d[1];
@@ -767,7 +809,8 @@ const drops = [];
 function nearBoxes(p, r) { return world.boxes.filter(b => p.x > b.mn[0] - r && p.x < b.mx[0] + r && p.z > b.mn[2] - r && p.z < b.mx[2] + r); }
 // keep a falling point out of the ground and the map's boxes; Verlet: o = last position (sets the bounce and friction)
 function ragCollide(p, o, r, boxes) {
-  if (p.y < r) { const vy = p.y - o.y; p.y = r; o.y = r + vy * 0.15; o.x = p.x - (p.x - o.x) * 0.6; o.z = p.z - (p.z - o.z) * 0.6; }
+  const fl = (world.terr ? groundY(p.x, p.z) : 0) + r;
+  if (p.y < fl) { const vy = p.y - o.y; p.y = fl; o.y = fl + vy * 0.15; o.x = p.x - (p.x - o.x) * 0.6; o.z = p.z - (p.z - o.z) * 0.6; }
   if (!boxes) return;
   for (const b of boxes) {
     if (b.o) {   // turned box: work in its own frame
@@ -972,6 +1015,11 @@ function applyDamage(t, dmg, byId, fromPos, head, blast) {
     }
   }
 }
+// over the edge of a mountain map: nobody gets the kill
+function fellOff(e) {
+  if (!world.terr || e.dead || e.pos.y > FALL_Y) return;
+  e.spawnAt = 0; applyDamage(e, 999, e.id, null); if (e === me) me.deathBy = 'You fell off the mountain';
+}
 function spawnPoint(e) {
   const m = world.map, team = match && match.def.mode === 'team';
   const pts = team ? m.teamSpawns[e.team] : m.spawns;
@@ -985,7 +1033,7 @@ function spawnPoint(e) {
 }
 function respawn(e) {
   const p = spawnPoint(e);
-  e.pos.set(p[0] + rnd(-1, 1), 0, p[1] + rnd(-1, 1)); e.vel.set(0, 0, 0);
+  e.pos.set(p[0] + rnd(-1, 1), 0, p[1] + rnd(-1, 1)); e.pos.y = Math.max(p[2] || 0, world.terr ? groundY(e.pos.x, e.pos.z) : 0); e.vel.set(0, 0, 0);
   const mc = world.map.center || [0, 0]; e.yaw = Math.atan2(p[0] - mc[0], p[1] - mc[1]); e.pitch = 0; e.hp = 100; e.dead = false; e.fall = 0; e.spawnAt = now() + Math.max(0, (match ? match.def.t - Date.now() : 0) / 1000);
   const cl = e === me ? clsOf(S.ch) : null;   // the class picked on the death screen
   if (cl && (cl.primary !== e.weps[0] || cl.secondary !== e.weps[1])) { e.weps = [cl.primary, cl.secondary]; e.w = 0; }
@@ -996,9 +1044,53 @@ function respawn(e) {
 }
 
 /* ---------------- bots (practice only) ---------------- */
+// bots don't step off cliffs or bridges
+function edgeAhead(b, wx, wz) {
+  const L = Math.hypot(wx, wz); if (L < 0.05) return false;
+  // stairs may climb on the way there, and a crack is not a cliff: two spots in a row must be a long drop
+  const drop = [0.7, 1, 1.3].map(k => supportY(b.pos.x + wx / L * k, b.pos.z + wz / L * k, b.pos.y + k * 0.7) < b.pos.y - 3.2);
+  return drop[1] && (drop[0] || drop[2]);
+}
+/* maps with stairs, bridges and tunnels give a walking graph: graph = { n: [[x, y, z], ...], e: [[i, j], ...] }.
+   A bot picks a far-off node and follows the shortest way there. */
+function graphOf(m) {
+  if (m._g) return m._g;
+  const G = m.graph, adj = G.n.map(() => []), len = (i, j) => Math.hypot(G.n[i][0] - G.n[j][0], G.n[i][1] - G.n[j][1], G.n[i][2] - G.n[j][2]);
+  G.e.forEach(([i, j]) => { adj[i].push([j, len(i, j)]); adj[j].push([i, len(i, j)]); });
+  return (m._g = { n: G.n, adj });
+}
+function graphPath(g, a, b) {
+  const D = g.n.map(() => 1e9), prev = {}, open = [a]; D[a] = 0;
+  while (open.length) {
+    let bi = 0; for (let i = 1; i < open.length; i++) if (D[open[i]] < D[open[bi]]) bi = i;
+    const u = open.splice(bi, 1)[0]; if (u === b) break;
+    for (const [v, L] of g.adj[u]) if (D[u] + L < D[v]) { D[v] = D[u] + L; prev[v] = u; if (!open.includes(v)) open.push(v); }
+  }
+  if (a !== b && prev[b] == null) return [a];
+  const out = [b]; while (out[0] !== a) out.unshift(prev[out[0]]);
+  return out;
+}
+function graphWaypoint(b) {
+  const g = graphOf(world.map), ai = b.ai, near = n => Math.hypot(n[0] - b.pos.x, n[2] - b.pos.z) + 3 * Math.abs(n[1] - b.pos.y);
+  const p = ai.path;
+  if (p && p.length && ai.stuck <= 1.2 && near(g.n[p[0]]) < 2.6) { p.shift(); if (p.length) return [g.n[p[0]][0], g.n[p[0]][2]]; }
+  // start again from the closest node in plain view
+  let best = -1, bs = 1e9;
+  g.n.forEach((n, i) => {
+    const dx = n[0] - b.pos.x, dy = n[1] - b.pos.y, dz = n[2] - b.pos.z, L = Math.hypot(dx, dy, dz) || 1, s = near(n) + (ai.stuck > 1.2 ? Math.random() * 8 : 0);
+    if (Math.abs(dy) > 1 && Math.hypot(dx, dz) < Math.abs(dy)) return;   // straight above or below: no walking there
+    if (s < bs && (L < 1 || [0.65, 1.7].every(h => rayWorld([b.pos.x, b.pos.y + h, b.pos.z], [dx / L, dy / L, dz / L], L, true) >= L - 0.4))) { bs = s; best = i; }
+  });
+  if (best < 0) return world.map.spawns[(Math.random() * world.map.spawns.length) | 0];
+  let goal = best; for (let k = 0; k < 6; k++) { const c = (Math.random() * g.n.length) | 0; if (near(g.n[c]) > near(g.n[goal])) { goal = c; if (k > 1) break; } }
+  ai.path = graphPath(g, best, goal);
+  if (ai.path.length > 1 && near(g.n[best]) < 1.5) ai.path.shift();
+  return [g.n[ai.path[0]][0], g.n[ai.path[0]][2]];
+}
 // next place to walk to: on maps with a nav list, prefer a point the bot can reach in a straight line
 function botWaypoint(b) {
   const m = world.map, sp = m.spawns;
+  if (m.graph) return graphWaypoint(b);
   if (!m.nav) return Math.random() < 0.5 ? sp[(Math.random() * sp.length) | 0] : [rnd(-20, 20), rnd(-20, 20)];
   const pool = m.nav.concat(sp); let best = null;
   for (let k = 0; k < 8; k++) {
@@ -1017,7 +1109,7 @@ function botThink(b, dt) {
     let best = null, bd = 1e9;
     for (const e of ents) if (e !== b && !e.dead && (match.def.mode !== 'team' || e.team !== b.team)) { const d = e.pos.distanceTo(b.pos); if (d < bd && d < 70 && los(b, e)) { bd = d; best = e; } }
     if (best !== ai.target) { ai.target = best; ai.react = t + 0.35 + Math.random() * 0.45; }
-    if (!best && (!ai.wp || Math.hypot(ai.wp[0] - b.pos.x, ai.wp[1] - b.pos.z) < 2 || ai.stuck > 1.2)) {
+    if (!best && (!ai.wp || Math.hypot(ai.wp[0] - b.pos.x, ai.wp[1] - b.pos.z) < (world.map.graph ? 0.9 : 2) || ai.stuck > 1.2)) {
       ai.wp = botWaypoint(b); ai.stuck = 0;
     }
     if (Math.random() < 0.25) ai.strafe = -ai.strafe;
@@ -1037,9 +1129,10 @@ function botThink(b, dt) {
   } else if (ai.wp) { const dx = ai.wp[0] - b.pos.x, dz = ai.wp[1] - b.pos.z; dyaw = Math.atan2(-dx, -dz); fwd = 1; side = ai.stuck > 0.6 ? ai.strafe : 0; b.ads = false; }
   b.yaw += clamp(angDiff(b.yaw, dyaw), -5 * dt, 5 * dt); b.pitch = lerp(b.pitch, dp, 0.2);
   const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw);
-  const wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side;
+  let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side;
   const ox = b.pos.x, oz = b.pos.z;
-  physics(b, wx, wz, 5.0, ai.jump, dt); ai.jump = false;
+  if (world.terr && b.onGround && edgeAhead(b, wx, wz)) { wx = wz = 0; ai.stuck += dt * 2; ai.strafe = -ai.strafe; ai.jump = false; }
+  physics(b, wx, wz, 5.0, ai.jump, dt); ai.jump = false; fellOff(b); if (b.dead) return;
   b.moving = Math.abs(fwd) + Math.abs(side) > 0.1;
   if (b.moving && Math.hypot(b.pos.x - ox, b.pos.z - oz) < 0.5 * 5 * dt) { ai.stuck += dt; if (ai.stuck > 0.5) ai.jump = true; } else ai.stuck = Math.max(0, ai.stuck - dt);
   if (b.ammo[b.w] <= 0) startReload(b);
@@ -1477,7 +1570,7 @@ function updateHud(dt) {
   else { const mine = sc.rows.find(r => r.e === me), top = sc.rows.find(r => r.e !== me); setText('scoreL', 'You ' + (mine ? mine.k : 0)); setText('scoreR', top ? top.k + ' ' + top.e.name.replace(/ \(bot\)$/, '').slice(0, 12) : ''); }
   const scoped = me.ads && w.scope && !S.tp && !me.dead;
   $('scope').style.display = scoped ? 'block' : 'none';
-  vm.group.visible = !S.tp && !scoped && !me.dead && !window.VB_PCAM;
+  vm.group.visible = !S.tp && !scoped && !me.dead && !me.lip && !window.VB_PCAM;
   // the crosshair opens to the real cone the next shot can land in
   const gap = 3 + Math.tan(spreadOf(me)) / Math.tan(camera.fov * Math.PI / 360) * (innerHeight / 2);
   const xh = $('xh').children; xh[0].style.top = (-gap - 8) + 'px'; xh[1].style.top = gap + 'px'; xh[2].style.left = (-gap - 8) + 'px'; xh[3].style.left = gap + 'px';
@@ -1639,7 +1732,7 @@ function buildMenuScene() {
   const sc = world.map.showcase;
   C.characters.forEach((c, i) => {
     const m = makeSoldier(c.id); setModelGun(m, (clsOf(c.id) || c).primary);
-    m.root.position.set(sc.x + (1.5 - i) * 1.3, 0, sc.z); m.root.rotation.y = sc.yaw + (1.5 - i) * -0.12;
+    m.root.position.set(sc.x + (1.5 - i) * 1.3, sc.y || 0, sc.z); m.root.rotation.y = sc.yaw + (1.5 - i) * -0.12;
     m.id = c.id; scene.add(m.root); menuModels.push(m);
   });
   menuOffset = true; resize(); highlightMenu();
@@ -1653,7 +1746,7 @@ function menuFrame(t, dt) {
   const fx = -Math.sin(sc.yaw), fz = -Math.cos(sc.yaw);
   const a = Math.sin(t * 0.15) * 0.35;
   const cx = sc.x + (fx * Math.cos(a) - fz * Math.sin(a)) * 6.2, cz = sc.z + (fz * Math.cos(a) + fx * Math.sin(a)) * 6.2;
-  camera.position.set(cx, 1.75, cz); camera.lookAt(sc.x, 1.15, sc.z);
+  const sy = sc.y || 0; camera.position.set(cx, sy + 1.75, cz); camera.lookAt(sc.x, sy + 1.15, sc.z);
   if (window.VB_CAM) { const vc = typeof window.VB_CAM === 'function' ? window.VB_CAM() : window.VB_CAM; camera.position.set(...vc[0]); camera.lookAt(...vc[1]); }
   camera.fov = window.VB_FOV || 55; camera.updateProjectionMatrix();
   menuModels.forEach((m, i) => {
@@ -1729,6 +1822,7 @@ function gameFrame(t, dt) {
       const sprint = i.sprint && f > 0.5 && !me.ads && !me.stance;
       physics(me, wx, wz, (me.ads ? 3.2 : sprint ? 7.2 : 5.6) * (me.wep.slow || 1) * STANCE_SPD[me.stance || 0], jump, simDt);
       me.moving = Math.abs(f) + Math.abs(s) > 0.15;
+      fellOff(me);
       if (canAct && started) {
         if (i.swap) swapWeapon(me);
         if (i.reload) startReload(me);
@@ -1795,7 +1889,13 @@ function gameFrame(t, dt) {
   const fovT = 75 / (me.ads ? w.zoom : 1);
   camera.fov = lerp(camera.fov, fovT, 1 - Math.exp(-18 * dt)); camera.updateProjectionMatrix();
   const eye = new V3(me.pos.x, me.pos.y + eyeOf(me), me.pos.z);
-  if (me.dead) {
+  // fell over the cliff: watch from beside the edge as you drop into the clouds
+  const falling = !!world.terr && me.pos.y < -3 && groundY(me.pos.x, me.pos.z) === VOID;
+  if (!falling) me.lip = null;
+  else if (!me.lip) { const L = Math.hypot(me.pos.x, me.pos.z) || 1; me.lip = new V3(me.pos.x + me.pos.x / L * 6 + 1.5, me.pos.y + 1.5, me.pos.z + me.pos.z / L * 6 - 1.5); }
+  if (falling) {
+    camera.position.copy(me.lip); camera.lookAt(me.pos.x, Math.max(me.pos.y, -16) + 1, me.pos.z); vm.group.visible = false;
+  } else if (me.dead) {
     camera.position.lerp(new V3(me.pos.x + 2.5, me.pos.y + 4, me.pos.z + 2.5), 0.05); camera.lookAt(me.pos); camera.rotateX(-dk.tilt);
   } else if (S.tp) {
     camera.position.copy(tpCamPos(eye, aimYaw, aimPitch));
@@ -1834,7 +1934,7 @@ function gameFrame(t, dt) {
   if (me.reloadUntil > t && vm.gun) vm.gun.rotation.x = -0.5 * Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload));
   if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
-  me.model.root.visible = S.tp || me.dead;
+  me.model.root.visible = S.tp || me.dead || falling;
   checkFeed();
   updateHud(dt);
   // end?
@@ -1918,5 +2018,5 @@ if (!/claude\.(ai|site)|claudeusercontent/.test(location.hostname) && location.p
 }
 window.addEventListener('gamepadconnected', () => { padActive = true; showTouch(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play' && match && match.practice && !paused) togglePause(); });
-window.VB_DEBUG = { get renderer() { return renderer; }, get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net, get world() { return world; }, inFoot, physics, rayWorld };
+window.VB_DEBUG = { get renderer() { return renderer; }, get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net, get world() { return world; }, inFoot, physics, botThink, rayWorld, groundY, supportY };
 })();

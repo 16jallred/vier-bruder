@@ -37,7 +37,7 @@ function frame(x, z, a = 0) {
 // a collider for a local box (centre lx, lz; size w x d; from y to y + h); right-angle turns stay plain boxes
 function colBox(colf, f, lx, lz, w, d, h, y = 0, see = false) {
   if (!colf || w <= 0.01 || d <= 0.01 || h <= 0.01) return;
-  const p = f.at(lx, lz), q = ((Math.round(f.a) % 360) + 360) % 360;
+  const p = f.at(lx, lz), q = ((Math.round(f.a) % 360) + 360) % 360; y += Y0;
   if (q === 0 || q === 180) colf({ x: p[0], z: p[1], w, d, h, y, see });
   else if (q === 90 || q === 270) colf({ x: p[0], z: p[1], w: d, d: w, h, y, see });
   else colf({ x: p[0], z: p[1], w, d, h, y, a: f.a, see });
@@ -46,12 +46,19 @@ function colBox(colf, f, lx, lz, w, d, h, y = 0, see = false) {
 /* ---------- batches: one merged mesh per material ---------- */
 let B = null;
 const MC = {};
+// Y0: height the piece being drawn stands on (a decor entry's y0). SUB: on maps with baked light (lightmap: true in the
+// map), faces are cut into squares of at most SUB metres so lamps and corners can shade them (alpine.js bakes the light).
+let Y0 = 0, SUB = 0, LIT = false;
 function batch(key) {
   let b = B[key];
   if (!b) {
-    const mk = MATS[key] || MATS.concrete;
-    const mat = MC[key] || (MC[key] = mk());
-    b = B[key] = { mat, vc: !!mat.vertexColors, P: [], N: [], U: [], C: [], I: [], n: 0 };
+    const mk = MATS[key] || MATS.concrete, ck = LIT ? 'lit:' + key : key;
+    let mat = MC[ck];
+    if (!mat) {
+      mat = MC[ck] = mk();
+      if (LIT && mat.isMeshStandardMaterial) W.litMat(mat);
+    }
+    b = B[key] = { mat, vc: !!mat.vertexColors, lit: LIT && mat.isMeshStandardMaterial, P: [], N: [], U: [], C: [], I: [], n: 0 };
   }
   return b;
 }
@@ -72,11 +79,27 @@ function cub(key, f, x0, y0, z0, x1, y1, z1, o = {}) {
   const uo = o.uo || 0, vo = o.vo || 0, us = o.us || 1;
   FACES.forEach(([nrm, corners, ua, va, flip], fi) => {
     if (skip.includes('xXyYzZ'[fi])) return;          // x = +x face, X = -x face, y = top, Y = bottom, z = +z, Z = -z
-    const base = b.n;
     const nx = nrm[0] * c - nrm[2] * s, nz = nrm[0] * s + nrm[2] * c;
+    if (SUB && b.lit) {
+      const at = k => [k[0] ? hi[0] : lo[0], k[1] ? hi[1] : lo[1], k[2] ? hi[2] : lo[2]], q = corners.map(at);
+      const len = (i, j) => Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1], q[i][2] - q[j][2]);
+      const na = Math.max(1, Math.ceil(len(0, 1) / SUB - 0.2)), nb = Math.max(1, Math.ceil(len(0, 3) / SUB - 0.2));
+      if (na > 1 || nb > 1) {
+        const base = b.n;
+        for (let j = 0; j <= nb; j++) for (let i = 0; i <= na; i++) {
+          const L = [0, 1, 2].map(a => q[0][a] + (q[1][a] - q[0][a]) * i / na + (q[3][a] - q[0][a]) * j / nb);
+          b.P.push(f.x + L[0] * c - L[2] * s, L[1] + Y0, f.z + L[0] * s + L[2] * c); b.N.push(nx, nrm[1], nz);
+          const A = { x: L[0], y: L[1], z: L[2] }; b.U.push((A[ua] * flip) * us + uo, A[va] + vo);
+          if (b.vc) { const cc = o.col || WHITE; b.C.push(cc.r, cc.g, cc.b); }
+        }
+        for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const a = base + j * (na + 1) + i, d = a + na + 1; b.I.push(a, a + 1, d + 1, a, d + 1, d); }
+        b.n += (na + 1) * (nb + 1); return;
+      }
+    }
+    const base = b.n;
     for (const k of corners) {
       const lx = k[0] ? hi[0] : lo[0], ly = k[1] ? hi[1] : lo[1], lz = k[2] ? hi[2] : lo[2];
-      b.P.push(f.x + lx * c - lz * s, ly, f.z + lx * s + lz * c); b.N.push(nx, nrm[1], nz);
+      b.P.push(f.x + lx * c - lz * s, ly + Y0, f.z + lx * s + lz * c); b.N.push(nx, nrm[1], nz);
       const L = { x: lx, y: ly, z: lz };
       b.U.push((L[ua] * flip) * us + uo, L[va] + vo);
       if (b.vc) { const cc = o.col || WHITE; b.C.push(cc.r, cc.g, cc.b); }
@@ -91,7 +114,7 @@ function put(key, geo, m, col) {
   const p = g.attributes.position, nr = g.attributes.normal, uv = g.attributes.uv, nm = new T.Matrix3().getNormalMatrix(m);
   const v = new V3(), base = b.n;
   for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).applyMatrix4(m); b.P.push(v.x, v.y, v.z);
+    v.fromBufferAttribute(p, i).applyMatrix4(m); b.P.push(v.x, v.y + Y0, v.z);
     v.fromBufferAttribute(nr, i).applyMatrix3(nm).normalize(); b.N.push(v.x, v.y, v.z);
     b.U.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
     if (b.vc) { const cc = col || WHITE; b.C.push(cc.r, cc.g, cc.b); }
@@ -99,7 +122,7 @@ function put(key, geo, m, col) {
   const idx = g.index.array; for (let i = 0; i < idx.length; i++) b.I.push(idx[i] + base);
   b.n += p.count;
 }
-W.hooks.begin.push(() => { B = {}; seed = 11; });
+W.hooks.begin.push(m => { B = {}; seed = 11; Y0 = 0; LIT = !!m.lightmap && !!W.bake; SUB = LIT ? 1.3 : 0; });
 W.hooks.end.push((m, g) => {
   if (!B) return;
   for (const k in B) {
@@ -108,10 +131,11 @@ W.hooks.end.push((m, g) => {
     geo.setAttribute('position', new T.Float32BufferAttribute(b.P, 3)); geo.setAttribute('normal', new T.Float32BufferAttribute(b.N, 3));
     geo.setAttribute('uv', new T.Float32BufferAttribute(b.U, 2));
     if (b.vc) geo.setAttribute('color', new T.Float32BufferAttribute(b.C, 3));
+    if (b.lit) geo.setAttribute('aLit', new T.BufferAttribute(W.bake(b.P, b.N), 3));
     geo.setIndex(b.n > 65000 ? new T.Uint32BufferAttribute(b.I, 1) : new T.Uint16BufferAttribute(b.I, 1)); geo.computeBoundingSphere();
     const mat = b.mat; if (mat.userData.env) { mat.envMap = W.env; mat.needsUpdate = true; }
     const me = new T.Mesh(geo, mat); me.castShadow = !mat.userData.noShadow; me.receiveShadow = !mat.userData.noRecv;
-    me.userData.mil = k; g.add(me);
+    me.userData.mil = k; me.userData.lit = b.lit; g.add(me);
   }
   B = null;
 });
@@ -324,6 +348,7 @@ function wallLamp(ff, y) {
   cub('steelDk', ff, -0.02, y + 0.04, 0.03, 0.02, y + 0.08, 0.28);
   cub('steelDk', ff, -0.13, y - 0.02, 0.2, 0.13, y + 0.05, 0.38);
   cub('lamp', ff, -0.1, y - 0.05, 0.22, 0.1, y - 0.02, 0.36);
+  if (LIT) { const p = ff.at(0, 0.32); W.addLamp(p[0], y - 0.2 + Y0, p[1], [1.0, 0.68, 0.36], 7, 1.5); }
 }
 function eBox(ff, y) {
   cub('trim', ff, -0.25, y, 0, 0.25, y + 0.6, 0.18);
@@ -351,6 +376,11 @@ function building(d, colf) {
     const S = sides[s], holes = holesOf(s);
     // n and e faces look the other way: openings are given in the building's own x (n, s) or z (w, e)
     wallX(S.f, S.u0, S.u1, 0, t, { top: H, holes, mat: wm, col: colf, noCol: d.noCol });
+    if (d.lining) {   // [lower, upper, height of the join]: painted boards on the inside
+      const [lo, up, hj] = d.lining, zi = -OUT[s] * (t / 2 + 0.015), a = S.u0 + (s === 'n' || s === 's' ? t : 0), b = S.u1 - (s === 'n' || s === 's' ? t : 0);
+      wallX(S.f, a, b, zi, 0.03, { top: hj, holes, mat: lo, noCol: true });
+      wallX(S.f, a, b, zi, 0.03, { top: H, holes: holes.concat([{ a, b, y0: -1, y1: hj }]), mat: up, noCol: true });
+    }
     // plinth band along the bottom of the outside face
     if (d.base !== false) {
       const out = OUT[s], zf = out * (t / 2), u0 = S.u0 - (s === 'w' || s === 'e' ? t : 0), u1 = S.u1 + (s === 'w' || s === 'e' ? t : 0);
@@ -360,11 +390,11 @@ function building(d, colf) {
     holes.forEach(h => openingTrim(S.f, h, t, OUT[s], d));
   }
   // floor and ceiling
-  cub(d.floor || 'floorin', f, -w / 2 + t, 0, -dp / 2 + t, w / 2 - t, 0.03, dp / 2 - t, { skip: 'xXYzZ' });
+  if (d.floor !== false) cub(d.floor || 'floorin', f, -w / 2 + t, 0, -dp / 2 + t, w / 2 - t, 0.03, dp / 2 - t, { skip: 'xXYzZ' });
   if (d.roof === 'gable') gable(f, d, colf); else if (!d.noRoof) flatRoof(f, d, colf);
   // interior lights (emissive panels under the ceiling)
   const L = d.inside && d.inside.lights || 0;
-  for (let i = 0; i < L; i++) { const lx = (i + 0.5) / L * (w - 2 * t) - (w / 2 - t); cub('lightPanel', f, lx - 0.5, H - 0.06, -0.12, lx + 0.5, H - 0.02, 0.12); cub('steelDk', f, lx - 0.55, H - 0.02, -0.15, lx + 0.55, H, 0.15); }
+  for (let i = 0; i < L; i++) { const lx = (i + 0.5) / L * (w - 2 * t) - (w / 2 - t); if (LIT) { const p = f.at(lx, 0); W.addLamp(p[0], H - 0.3 + Y0, p[1], d.inside.col || [1.0, 0.93, 0.78], d.inside.r || 9, d.inside.k || 1.6); } cub('lightPanel', f, lx - 0.5, H - 0.06, -0.12, lx + 0.5, H - 0.02, 0.12); cub('steelDk', f, lx - 0.55, H - 0.02, -0.15, lx + 0.55, H, 0.15); }
   (d.signs || []).forEach(([side, off, y, text, sw, sh]) => sign(faceFrame(f, w, dp, side, off), text, y, sw, sh));
   (d.lamps || []).forEach(([side, off, y]) => wallLamp(faceFrame(f, w, dp, side, off), y));
   (d.ac || []).forEach(([side, off, y]) => acUnit(faceFrame(f, w, dp, side, off), y, snow));
@@ -447,7 +477,7 @@ function gable(f, d, colf) {
   }
   // steel trusses across the inside
   const n = Math.max(1, Math.round(w / 4));
-  for (let i = 1; i < n; i++) { const x = -w / 2 + w * i / n; cub('steelDk', f, x - 0.06, H - 0.25, -dp / 2 + t, x + 0.06, H, dp / 2 - t); }
+  for (let i = 1; i < n; i++) { const x = -w / 2 + w * i / n; cub(d.truss || 'steelDk', f, x - 0.06, H - 0.25, -dp / 2 + t, x + 0.06, H, dp / 2 - t); }
   // down pipes at the corners
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) cub('steelDk', f, sx * (w / 2 + 0.02) - 0.05, 0.1, sz * (dp / 2 + 0.06) - 0.05, sx * (w / 2 + 0.02) + 0.05, H, sz * (dp / 2 + 0.06) + 0.05);
   colBox(colf, f, 0, 0, w, dp, rh, H);
@@ -940,5 +970,16 @@ W.kinds.skyline = (d) => {
     cub('towerConc', f, -w / 2 - 0.4, h * 0.25, -dp / 2 - 0.4, w / 2 + 0.4, h * 0.25 + 0.6, dp / 2 + 0.4);
   }
   return true;
+};
+
+/* ---------- shared with alpine.js, and pieces that stand above height 0 (decor entries with y0) ---------- */
+for (const k of ['bldg', 'stairs', 'rail', 'canopy', 'net', 'truck', 'cabin', 'genset', 'slab', 'column', 'floor']) {
+  const kind = W.kinds[k];
+  W.kinds[k] = (d, g, anim, col) => { Y0 = d.y0 || 0; try { return kind(d, g, anim, col); } finally { Y0 = 0; } };
+}
+W.mil = {
+  frame, M, cub, put, colBox, wallX, wallZ, wallRects, openingTrim, faceFrame, sign, wallLamp, acUnit, eBox, dish, texMat, pm, kc, ctex, flipGeo, rnd, rr, MATS, FACES,
+  at: (y, fn) => { const o = Y0; Y0 = y; try { return fn(); } finally { Y0 = o; } },     // draw everything in fn standing on height y
+  sub: v => { const o = SUB; SUB = v; return o; },
 };
 })();
