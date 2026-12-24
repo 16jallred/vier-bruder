@@ -4,7 +4,7 @@
    can read them, join in or listen. When two phones can't reach each other directly (some mobile networks), their
    voice goes over the relay instead, locked with the same key.
    Who hears whom is decided in one place, route(): lobby = everyone, free for all = nearby players or everyone
-   (picked in the menu), 2 v 2 = teammates only. A voice that shouldn't be heard is not sent at all.
+   (picked in the menu), Team Deathmatch = your own team only. A voice that shouldn't be heard is not sent at all.
    The code never goes into the game files: the repository is public. */
 (() => {
 'use strict';
