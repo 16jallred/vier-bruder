@@ -1406,7 +1406,10 @@ async function netInit() {
   r.onPeers(ch => {
     Net.peers = ch.peers;
     for (const p of ch.peers) if (p.sameTab) Net.me = p.peer;
-    if (me && Net.me && me.id !== Net.me && match && !match.practice) me.id = Net.me;
+    if (me && Net.me && me.id !== Net.me && match && !match.practice) {   // connected after the match began: the kills made so far move to the new id
+      const old = me.id; me.id = Net.me;
+      for (const d of [match.gone.by, ...ents.flatMap(e => [e.dby, e.seen])]) if (d[old]) { d[me.id] = (d[me.id] || 0) + d[old]; delete d[old]; }
+    }
     renderLobby();
   }, () => {});
   sendPresence(true);
@@ -1484,7 +1487,7 @@ function syncRemotes() {
    out when its team is full and comes back when there is room again (balanceBots).
    Online, one phone runs all the bots: first the one that started the match, and when that phone leaves or goes quiet, the
    next one takes over where it left off. It sends them in its presence field bo; everyone else draws them like any other
-   player (kind 'remote', bot true). If two phones ever run bots at once, the later term wins.
+   player (kind 'remote', bot true). If two phones ever run bots at once (one was cut off for a while), beats() says whose count.
    A bot's id ('bA0' to 'bB3') says its team and place, and botSpec works out who that is, the same on every phone. */
 const botId = (team, i) => 'b' + team + i;
 function botSpec(def, team, i) {
@@ -1508,7 +1511,10 @@ function balanceBots() {
     const want = botSlots(match.def, team, n, people).map(i => botId(team, i));
     if (have.length > n) {
       const out = have.sort((a, b) => want.includes(a.id) - want.includes(b.id) || b.dead - a.dead).slice(0, have.length - n);
-      out.forEach(e => { match.gone[foeOf(team)] += deathsOf(e); e.remove(); });   // the other team keeps the points it made on that bot
+      out.forEach(e => {   // whoever eliminated that bot keeps the points
+        match.gone[foeOf(team)] += deathsOf(e); for (const k in e.dby) if (k !== '_') match.gone.by[k] = (match.gone.by[k] || 0) + e.dby[k];
+        e.remove();
+      });
     } else for (const id of want) {
       if (have.length >= n) break;
       if (have.some(e => e.id === id)) continue;
@@ -1536,7 +1542,7 @@ function addBotHit(to, dmg, head, blast, by) {
   while (L.length > 40 || L.length && t - L[0].t > 1.5) L.shift();
 }
 /* what the other phones need to draw the bots and to be hit by them. Numbers are whole (centimetres, hundredths) to keep it small:
-   t term, q counter, g points kept from soldiers who left, k who eliminated somebody, h hits,
+   t term, q counter, a 1 = heard nobody lately, g points kept from soldiers who left, k who eliminated somebody, h hits,
    b per bot [place 0-7, x, y, z, yaw, pitch, health, 1 out + 2 moving + 4 reloading, weapon in hand, shots fired, where the last one went x y z, times eliminated by each of k] */
 function botState() {
   const cm = v => Math.round(v * 100), k = [], b = [], t = now();
@@ -1548,9 +1554,9 @@ function botState() {
   }
   const G = match.gone, h = match.botHits.filter(x => t - x.t < 1.5).map(x => x.h);
   const ids = {}; for (const id in G.ids) ids[id] = G.ids[id].slice(0, 2);
-  return { t: match.term, q: match.botQ = (match.botQ || 0) + 1, g: [G.A, G.B, ids], k, b, ...(h.length ? { h } : null) };
+  return { t: match.term, q: match.botQ = (match.botQ || 0) + 1, a: alone() ? 1 : 0, g: [G.A, G.B, ids, G.by], k, b, ...(h.length ? { h } : null) };
 }
-/* points made on soldiers who left stay on the board: gone.A and gone.B, plus gone.ids = [team, times eliminated] for a real
+/* points made on soldiers who left stay on the board: gone.A and gone.B (gone.by = who made them, for bots that stepped out), plus gone.ids = [team, times eliminated] for a real
    player who may only have lost the connection. The phone running the bots keeps the list, the others copy it */
 const deathsOf = e => { let n = 0; for (const k in e.dby) if (k !== '_') n += e.dby[k]; return n; };
 function wentAway(e) { if (match.def.mode === 'team' && deathsOf(e)) match.gone.ids[e.id] = [e.team, deathsOf(e), now()]; }
@@ -1576,21 +1582,36 @@ function dropBots() {      // another phone runs them now
   match.host = false; match.botHits = [];
   for (const e of ents) if (e.kind === 'bot') { e.kind = 'remote'; e.tgt.copy(e.pos); e.tyaw = e.yaw; e.hpShown = e.hp; e.lastShot = e.shotN || 0; e.reloadUntil = 0; e.ads = false; }
 }
+/* Two phones that both run the bots: one of them was cut off or asleep. The one that kept hearing the others counts, then the one
+   with more points (they only ever go up, so nobody loses any), then the later one */
+const beats = (x, y) => x.a !== y.a ? x.a < y.a : x.n !== y.n ? x.n > y.n : x.t !== y.t ? x.t > y.t : x.id < y.id;
+const alone = () => now() - (match.aloneAt || -99) < 4;
+function claimOf(id, o) {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.b) || !(+o.t > 0)) return null;
+  const n = v => clamp(+v || 0, 0, 999) | 0, k = Array.isArray(o.k) ? o.k : [], g = Array.isArray(o.g) ? o.g : [];
+  let pts = n(g[0]) + n(g[1]);
+  for (const q of o.b.slice(0, 8)) if (Array.isArray(q)) k.forEach((who, i) => { if (who !== '_') pts += n(q[13 + i]); });
+  return { id, o, t: Math.min(+o.t, 1e6), a: o.a ? 1 : 0, n: pts };
+}
 function syncBots() {
   if (match.def.mode !== 'team') return;
-  const id = match.def.id, t = now(), here = otherPeers().filter(p => p.presence.mi === id);
-  let c = null;   // the newest claim to run the bots
+  const id = match.def.id, t = now(), here = otherPeers().filter(p => p.presence.mi === id), seen = match.lastPr;
+  if (t - (match.syncAt || t) > 1) match.botAt = match.heardAt = match.aloneAt = t;   // this phone itself was asleep: listen first, before calling the others quiet
+  match.syncAt = t;
+  let c = null, top = match.term;   // the claim to run the bots that counts, among phones heard in the last second
   for (const p of here) {
-    const o = p.presence.bo; if (!o || typeof o !== 'object' || !Array.isArray(o.b) || !(+o.t > 0)) continue;
-    if (!c || +o.t > c.t || +o.t === c.t && p.peer < c.id) c = { t: +o.t, id: p.peer, o };
+    let h = seen.get(p.peer); if (!h || h.pr !== p.presence) { seen.set(p.peer, h = { pr: p.presence, at: t }); match.heardAt = t; }
+    const q = t - h.at < 1 && claimOf(p.peer, p.presence.bo); if (!q) continue;
+    top = Math.max(top, q.t); if (!c || beats(q, c)) c = q;
   }
+  match.term = match.host ? match.term : top;
   if (match.host) {
-    if (c && (c.t > match.term || c.t === match.term && c.id < Net.me)) dropBots();
+    if (t - (match.heardAt || 0) > 2) match.aloneAt = t;
+    const mine = { id: Net.me, t: match.term, a: alone() ? 1 : 0, n: match.gone.A + match.gone.B + ents.reduce((a, e) => a + (e.bot ? deathsOf(e) : 0), 0) };
+    if (c && beats(c, mine)) dropBots();
     else { if (t - (match.balAt || 0) > 0.5 && !match.over) balanceBots(); return; }
   }
-  if (c && c.t >= match.term) {
-    if (c.o !== match.bo) { const fresh = c.id !== match.hostId || c.t !== match.term; match.bo = c.o; match.term = c.t; match.hostId = c.id; match.botAt = t; drawBots(c.o, fresh); }
-  }
+  if (c && c.o !== match.bo) { const fresh = c.id !== match.hostId || c.t !== match.hostTerm; match.bo = c.o; match.hostTerm = c.t; match.hostId = c.id; match.botAt = t; drawBots(c.o, fresh); }
   if (match.over) return;
   // nobody has moved them for a while: the players in line take over, one after the other
   const line = here.filter(p => p.peer !== match.hostId && p.peer < Net.me).length, left = match.hostId && !here.some(p => p.peer === match.hostId);
@@ -1600,7 +1621,7 @@ function syncBots() {
 function drawBots(o, fresh) {
   const num = v => Number.isFinite(+v) ? +v : 0, m = v => clamp(num(v) / 100, -500, 500), here = new Set(), k = Array.isArray(o.k) ? o.k.slice(0, 40).map(String) : [];
   if (Array.isArray(o.g)) {
-    match.gone.A = clamp(num(o.g[0]) | 0, 0, 999); match.gone.B = clamp(num(o.g[1]) | 0, 0, 999);
+    match.gone.A = clamp(num(o.g[0]) | 0, 0, 999); match.gone.B = clamp(num(o.g[1]) | 0, 0, 999); match.gone.by = sanitizeDby(o.g[3]);
     const ids = {}, old = match.gone.ids; match.gone.ids = ids;
     for (const id in old) if (now() - (old[id][2] || 0) < 3) ids[id] = old[id];   // left a moment ago, and the other phone may not know yet
     if (o.g[2] && typeof o.g[2] === 'object') for (const id in o.g[2]) { const v = o.g[2][id]; if (Array.isArray(v)) ids[id] = [v[0] === 'B' ? 'B' : 'A', clamp(num(v[1]) | 0, 0, 999)]; }
@@ -1670,7 +1691,7 @@ function startMatch(def, practice, first) {   // first: this phone started the m
   audioInit();
   clearMenuScene(); clearEnts();
   buildMap(def.map);
-  match = { def, practice, over: false, startLocal: now(), host: false, hostId: null, term: 0, botHits: [], botHitN: 0, gone: { A: 0, B: 0, ids: {} } };
+  match = { def, practice, over: false, startLocal: now(), host: false, hostId: null, term: 0, botHits: [], botHitN: 0, gone: { A: 0, B: 0, ids: {}, by: {} }, lastPr: new Map() };
   me = new Ent({ id: practice ? 'me' : (Net.me || 'me'), name: S.name || 'You', ch: S.ch, team: S.tm, kind: 'me' });
   ents.push(me);
   const team = def.mode === 'team', early = def.t > Date.now();
@@ -1693,16 +1714,17 @@ function startMatch(def, practice, first) {   // first: this phone started the m
   try { if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {}); } catch (e) {}
   sendPresence(true);
 }
-function newMatchDef() {
+function newMatchDef(practice) {
   // more soldiers make more kills: teamKills is for 2 against 2 and grows with the match, in steps of 5 (4 against 4 = twice as many)
-  const all = 1 + otherPeers().filter(p => p.presence.st === 'lobby').length, soldiers = Math.min(2 * TEAM_MAX, all + S.bf + S.be);
+  const nb = botCounts(), sides = [S.tm, ...(practice ? [] : otherPeers().filter(p => p.presence.st === 'lobby').slice(0, SQUAD - 1).map(p => p.presence.tm === 'B' ? 'B' : 'A'))];
+  const soldiers = ['A', 'B'].reduce((s, t, i) => { const n = sides.filter(x => x === t).length; return s + n + roomFor4(nb[i], n); }, 0);
   const lim = S.mode === 'team' ? Math.max(10, Math.round(R.teamKills * soldiers / 4 / 5) * 5) : R.ffaKills;
   return { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode, t: Date.now() + 4000, dur: R.minutes * 60, lim, vr: S.vr,
     ...(S.mode === 'team' ? { nb: botCounts(), ht: S.tm, hc: S.ch } : null) };   // bots per team, and whose brothers the friendly ones are
 }
 function scores() {
   const rows = ents.map(e => ({ e, k: 0, d: Object.values(e.dby).reduce((a, b) => a + b, 0) }));
-  for (const r of rows) for (const o of ents) r.k += o.dby[r.e.id] || 0;
+  for (const r of rows) { for (const o of ents) r.k += o.dby[r.e.id] || 0; r.k += match.gone.by[r.e.id] || 0; }
   rows.sort((a, b) => b.k - a.k || a.d - b.d);
   const team = { A: 0, B: 0 };   // counted from who was eliminated, so points stay when the one who made them leaves
   if (match.def.mode === 'team') { for (const e of ents) team[foeOf(e.team)] += deathsOf(e); team.A += goneScore('A'); team.B += goneScore('B'); }
@@ -1799,7 +1821,7 @@ function updateHud(dt) {
   const sc = scores(), def = match.def;
   const left = Math.max(0, def.t + def.dur * 1000 - Date.now()) / 1000;
   setText('timer', `${(left / 60) | 0}:${String((left % 60) | 0).padStart(2, '0')}`);
-  if (def.mode === 'team') { const foe = foeOf(me.team); setText('scoreL', teamName(me.team) + ' · ' + sc.team[me.team]); setText('scoreR', sc.team[foe] + ' · ' + teamName(foe)); }   // yours is always on the left
+  if (def.mode === 'team') { const foe = foeOf(me.team), nm = t => innerWidth < 800 ? teamName(t).replace('eam ', '') : teamName(t); setText('scoreL', nm(me.team) + ' · ' + sc.team[me.team]); setText('scoreR', sc.team[foe] + ' · ' + nm(foe)); }   // yours is always on the left
   else { const mine = sc.rows.find(r => r.e === me), top = sc.rows.find(r => r.e !== me); setText('scoreL', 'You ' + (mine ? mine.k : 0)); setText('scoreR', top ? top.k + ' ' + top.e.name.replace(/ \(bot\)$/, '').slice(0, 12) : ''); }
   const scoped = me.ads && w.scope && !S.tp && !me.dead;
   $('scope').style.display = scoped ? 'block' : 'none';
@@ -1941,15 +1963,15 @@ function renderLobby() {
   const live = peers.map(p => p.presence).filter(pr => pr.m && pr.st === 'play' && MAPS[pr.m.map] && typeof pr.m.t === 'number' && pr.m.t + pr.m.dur * 1000 > Date.now());
   const jb = $('joinBar');
   if (live.length) {
-    const m = live[0].m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = inIt.length >= SQUAD; jb.classList.remove('hide');
+    const m = live[0].m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = isTeam && inIt.length >= SQUAD; jb.classList.remove('hide');
     const names = t => inIt.filter(pr => (pr.tm === 'B' ? 'B' : 'A') === t).map(pr => String(pr.n || 'Soldier').slice(0, 14)).join(', ');
     $('joinTxt').textContent = `${String(live[0].n || 'Someone').slice(0, 14)} is playing ${MAPS[m.map].name} (${isTeam ? 'Team Deathmatch' : 'free for all'}).`
       + (full ? ` The match is full: ${SQUAD} of ${SQUAD} players.` : isTeam ? ['A', 'B'].map(t => names(t) ? ` ${teamName(t)}: ${names(t)}.` : '').join('') : '');
     $('joinBtn').classList.toggle('hide', full || isTeam); $('joinTeams').classList.toggle('hide', full || !isTeam);
     jb.dataset.m = JSON.stringify(m);
-    // a new match brings the lobby along, up to four real players: those in it plus the ones ahead of me in line
+    // a new match brings the lobby along. Team Deathmatch has room for four real players: those in it plus the ones ahead of me in line
     const line = peers.filter(p => p.presence.st === 'lobby' && p.peer < Net.me).length;
-    if (!joinedIds.has(m.id) && Date.now() - m.t < 8000 && inIt.length + line < SQUAD) { joinedIds.add(m.id); joinMatch(m); }
+    if (!joinedIds.has(m.id) && Date.now() - m.t < 8000 && (!isTeam || inIt.length + line < SQUAD)) { joinedIds.add(m.id); joinMatch(m); }
   } else jb.classList.add('hide');
 }
 const joinedIds = new Set();
@@ -1981,7 +2003,7 @@ function setupMenu() {
   $('startTp').addEventListener('change', e => { S.tp = e.target.checked; save('tp'); });
   $('hq').addEventListener('change', e => { S.hq = e.target.checked; save('hq'); Sharp.start(S.hq); if (window.VB_CHARS && VB_CHARS.setLowDetail) VB_CHARS.setLowDetail(!S.hq); resize(); buildMenuScene(); });
   $('startBtn').addEventListener('click', () => { const d = newMatchDef(); joinedIds.add(d.id); startMatch(d, false, true); });
-  $('practiceBtn').addEventListener('click', () => { const d = newMatchDef(); d.id = 'practice'; d.t = Date.now() + 2000; startMatch(d, true); });
+  $('practiceBtn').addEventListener('click', () => { const d = newMatchDef(true); d.id = 'practice'; d.t = Date.now() + 2000; startMatch(d, true); });
   $('joinBtn').addEventListener('click', () => { try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} });
   $('pauseBtn').addEventListener('click', togglePause);
   setupDeath();
