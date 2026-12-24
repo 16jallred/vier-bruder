@@ -117,8 +117,15 @@ function bounce(b, n, soft, onHit) {
   if (n.y > 0.6) { b.down = true; if (sqrt(b.v.x * b.v.x + b.v.y * b.v.y + b.v.z * b.v.z) < 0.07) b.still++; }
   if (!roll && onHit) onHit(hit, soft);
 }
+// sand, snow and grass swallow the bounce; asked again only after the grenade has moved a little
+function softAt(b) {
+  const x = b.p.x - b.sx, y = b.p.y - b.sy, z = b.p.z - b.sz;
+  if (!(x * x + y * y + z * z < 0.04)) { b.sx = b.p.x; b.sy = b.p.y; b.sz = b.p.z; b.sf = G.soft(b.p.x, b.p.y, b.p.z); }
+  return b.sf;
+}
 function step(b, onHit) {
   if (b.still > 6) return;
+  const ox = b.p.x, oy = b.p.y, oz = b.p.z;
   const w = G.waterAt(b.p.x, b.p.z), wet = !!w && b.p.y < w.surf;
   if (wet && !b.wet && onHit) onHit(-1, false, w);   // into the pool
   b.wet = wet; b.down = false;
@@ -139,17 +146,21 @@ function step(b, onHit) {
     if (!hit) { b.p.addScaledVector(_d, L); rem = 0; }
     else {
       b.p.addScaledVector(_d, t).addScaledVector(_n, deep + 1e-4); rem *= 1 - t / L; if (deep > 0.05) b.pick = 0;
-      bounce(b, _n, _n.y > 0.6 && top < G.groundY(b.p.x, b.p.z) + 0.03 && G.soft(b.p.x, b.p.y, b.p.z), onHit);
+      bounce(b, _n, _n.y > 0.6 && top < G.groundY(b.p.x, b.p.z) + 0.03 && softAt(b), onHit);
     }
   }
-  const fl = (w ? w.floor : G.groundY(b.p.x, b.p.z)) + RB;
+  let fl = (w ? w.floor : G.groundY(b.p.x, b.p.z)) + RB;
   if (b.p.y < fl && fl > -900) {
-    const terr = !w && G.world.terr;
-    if (terr && fl - b.p.y > 1.2) { b.v.multiplyScalar(-0.2); b.p.x += b.v.x * H; b.p.z += b.v.z * H; }   // ran into a cliff face from the side
-    b.p.y = fl;
-    if (terr) { const q = 0.12, gx = G.groundY(b.p.x + q, b.p.z) - G.groundY(b.p.x - q, b.p.z), gz = G.groundY(b.p.x, b.p.z + q) - G.groundY(b.p.x, b.p.z - q); if (gx > -20 && gx < 20 && gz > -20 && gz < 20) { _n.set(-gx, 2 * q, -gz); _n.multiplyScalar(1 / sqrt(_n.x * _n.x + _n.y * _n.y + _n.z * _n.z)); } else _n.set(0, 1, 0); }
-    else _n.set(0, 1, 0);
-    bounce(b, _n, !w && G.soft(b.p.x, b.p.y, b.p.z), onHit);
+    _n.set(0, 1, 0);
+    if (!w && G.world.terr) {
+      const q = 0.12, gx = G.groundY(b.p.x + q, b.p.z) - G.groundY(b.p.x - q, b.p.z), gz = G.groundY(b.p.x, b.p.z + q) - G.groundY(b.p.x, b.p.z - q), g2 = gx * gx + gz * gz, ok = g2 < 400;
+      if (oy < fl - 0.3 || (ok && g2 > 0.15)) {   // steeper than 58 degrees, or met from below: a wall of ice or rock, never a way up
+        b.p.x = ox; b.p.z = oz;
+        if (ok && g2 > 1e-4) { const k = 1 / sqrt(g2); _n.set(-gx * k, 0, -gz * k); bounce(b, _n, false, onHit); _n.set(0, 1, 0); } else { b.v.x *= -0.3; b.v.z *= -0.3; }
+        fl = G.groundY(ox, oz) + RB; if (b.p.y >= fl || oy < fl - 0.3) return;
+      } else if (ok) { _n.set(-gx, 2 * q, -gz); _n.multiplyScalar(1 / sqrt(_n.x * _n.x + _n.y * _n.y + _n.z * _n.z)); }
+    }
+    b.p.y = fl; bounce(b, _n, !w && softAt(b), onHit);
   }
 }
 // colliders within reach of a flight that starts at p with speed v
@@ -157,15 +168,15 @@ function reachable(p, v) {
   const r = 2 + sqrt(v.x * v.x + v.z * v.z) * CFG.fuse;
   return G.world.boxes.filter(b => b.mx[0] > p.x - r && b.mn[0] < p.x + r && b.mx[2] > p.z - r && b.mn[2] < p.z + r);
 }
-const body = (p, v) => ({ p: p.clone(), v: v.clone(), boxes: reachable(p, v), pick: 0, near: null, still: 0, wet: false, down: false });
-/* where a throw would go. pts: a point every 1/24 s until the second knock; end: where it lies when it goes off */
-function predict(p, v, secs = CFG.fuse) {
+const body = (p, v) => ({ p: p.clone(), v: v.clone(), boxes: reachable(p, v), pick: 0, near: null, still: 0, wet: false, down: false, sx: 1e9, sy: 0, sz: 0, sf: false });
+/* where a throw would go. pts: a point every 1/24 s until the second knock; end: where it lies when it goes off (not worked out if brief) */
+function predict(p, v, brief) {
   const b = body(p, v), pts = [b.p.clone()]; let knocks = 0, first = null;
-  const n = Math.round(secs / H);
+  const n = Math.round(CFG.fuse / H);
   for (let i = 1; i <= n; i++) {
     step(b, () => { knocks++; if (!first) first = b.p.clone(); });
     if (knocks < 2 && i % 5 === 0) pts.push(b.p.clone());
-    if (b.still > 6 || b.p.y < -60) break;
+    if (b.still > 6 || b.p.y < -60 || (brief && knocks > 1)) break;
   }
   return { pts, first, end: b.p };
 }
@@ -237,7 +248,7 @@ function blast(b) {
 }
 /* damage falls off with distance and needs a clear line from the blast to the body: whoever is behind cover is safe */
 function exposed(e, p) {
-  const o = [p.x, p.y + 0.12, p.z], h = G.tallOf(e); let k = 0;
+  const o = [p.x, p.y + Math.max(0, Math.min(0.12, G.rayWorld([p.x, p.y, p.z], [0, 1, 0], 0.2) - 0.03)), p.z], h = G.tallOf(e); let k = 0;
   for (const [f, w] of [[0.88, 0.3], [0.6, 0.45], [0.18, 0.25]]) {
     const dx = e.pos.x - o[0], dy = e.pos.y + h * f - o[1], dz = e.pos.z - o[2], L = sqrt(dx * dx + dy * dy + dz * dz);
     if (L < 0.4 || G.rayWorld(o, [dx / L, dy / L, dz / L], L) >= L - 0.3) k += w;
@@ -417,15 +428,16 @@ function release(e, a) {
 }
 
 /* the arc while the button is held: dots along the flight and a ring where it first lands */
-let dots = null, ring = null; const N = 30;
+let dots = null, ring = null; const N = 34;
 function arc(e) {
   if (!e) { if (dots) dots.visible = ring.visible = false; return; }
   if (!dots) {
     dots = new T.InstancedMesh(new T.SphereGeometry(1, 6, 5), new T.MeshBasicMaterial({ color: '#fff0d6', transparent: true, opacity: 0.85, depthWrite: false, fog: false }), N); dots.frustumCulled = false; dots.renderOrder = 7; G.scene.add(dots);
     ring = new T.Mesh(new T.RingGeometry(0.68, 1, 32).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0.8, depthWrite: false, depthTest: false, fog: false, side: T.DoubleSide })); ring.renderOrder = 7; G.scene.add(ring);
   }
-  const a = aim(e), r = predict(a.p, a.v, 2.2), cam = G.camera.position; dots.visible = true; let k = 0;
-  for (let i = 1; i < r.pts.length && k < N; i++) { const p = r.pts[i], d = p.distanceTo(cam); if (d < 0.9) continue; _m.compose(p, _q.set(0, 0, 0, 1), _s.setScalar(0.0078 * clamp(d, 1.5, 40))); dots.setMatrixAt(k++, _m); }
+  const a = aim(e), r = predict(a.p, a.v, true), cam = G.camera.position; dots.visible = true; let k = 0;
+  const L = r.pts.length - 1, n = Math.min(N, L);   // a long flight gets the same dots, further apart
+  for (let i = 1; i <= n; i++) { const f = i * L / n, a0 = Math.min(L - 1, Math.floor(f)), p = _p.copy(r.pts[a0]).lerp(r.pts[a0 + 1], f - a0), d = p.distanceTo(cam); if (d < 0.9) continue; _m.compose(p, _q.set(0, 0, 0, 1), _s.setScalar(0.0078 * clamp(d, 1.5, 40))); dots.setMatrixAt(k++, _m); }
   dots.count = k; dots.instanceMatrix.needsUpdate = true;
   ring.visible = !!r.first; if (r.first) { ring.position.copy(r.first); ring.position.y += 0.02 - RB; ring.scale.setScalar(clamp(r.first.distanceTo(cam) * 0.034, 0.22, 0.8)); }
 }
@@ -469,7 +481,6 @@ function bot(b, target, t) {   // called a few times a second
   const to = s.p.clone().add(new V3(rnd(-1.3, 1.3), 0.1, rnd(-1.3, 1.3))).addScaledVector(_p.set(s.e.vel.x, 0, s.e.vel.z), target ? 1.2 : 0.4), yaw = Math.atan2(-(to.x - b.pos.x), -(to.z - b.pos.z)), y0 = b.yaw; b.yaw = yaw;
   const p = hand(b, new V3(b.pos.x, b.pos.y + G.eyeOf(b), b.pos.z)); b.yaw = y0;
   const w = speedFor(p, to); ai.nadeAt = t + rnd(w ? 9 : 1.5, w ? 22 : 4); if (!w || w.end.distanceTo(b.pos) < CFG.splash + 1) return;
-  if (G.team() && G.ents.some(e => e !== b && !e.dead && e.team === b.team && e === G.me() && e.pos.distanceTo(w.end) < 3)) return;
   if (start(b)) { b.nd.v = w.v; b.nd.yaw = yaw; }
 }
 function botRelease(b) { const o = new V3(b.pos.x, b.pos.y + G.eyeOf(b), b.pos.z); return release(b, { p: hand(b, o), v: b.nd.v }); }
