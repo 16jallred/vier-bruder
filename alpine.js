@@ -65,7 +65,9 @@ W.litMat = m => {
           vbGlint = step(0.93, sp) * smoothstep(0.80, 0.98, tw) * (1.0 - smoothstep(4.0, 13.0, vd)) * ${num(L.glint)};
         #endif
         }`)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directDiffuse *= 1.0 + vbGlint;\nreflectedLight.indirectDiffuse *= vLit.rgb;\nreflectedLight.indirectSpecular *= min(vLit.g, 1.0);');
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directDiffuse *= 1.0 + vbGlint;\nreflectedLight.indirectDiffuse *= vLit.rgb;\nreflectedLight.indirectSpecular *= min(vLit.g, 1.0);')
+      // very bright places (snow in the full sun) keep their grain instead of burning out to plain white
+      .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = min(gl_FragColor.rgb, 0.76) + 0.24 * (1.0 - exp(-max(gl_FragColor.rgb - 0.76, 0.0) / 0.30));\n#include <tonemapping_fragment>');
   };
   return m;
 };
@@ -382,8 +384,13 @@ function vault(c) {
       P[k].push([p.x + p.nx * o, y, p.z + p.nz * o]); C[k].push(mixC(iceDeep, icePale, clamp(0.25 + 0.6 * noise(p.s * 0.5, k * 0.5 + 9), 0, 1)));
     }
   });
-  // its mouth in the crevasse: a collar of ice from the first ring out to the wall round it
-  { const i0 = P[0].findIndex(v => v); if (i0 > 0) { const p = A[i0], q = TR.cutAt(c, p.x, p.z); for (let k = 0; k <= n; k++) { const a = PI * k / n, o = Math.cos(a) * (c.pts[0][3] + c.run + 0.9); P[k][i0 - 1] = [p.x - p.tx * 0.04 + p.nx * o, q[1] - 0.15 + Math.pow(Math.sin(a), 0.4) * (c.roof + 1.0), p.z - p.tz * 0.04 + p.nz * o]; C[k][i0 - 1] = iceDeep; } } }
+  // at both ends a collar of ice from the last ring out to the wall round it
+  let i1 = P[0].length - 1; while (i1 > 0 && !P[0][i1]) i1--;
+  for (const [i, s] of [[P[0].findIndex(v => v), -1], [i1, 1]]) {
+    if (i < 0 || !P[0][i]) continue; if (s > 0 && i + 1 === P[0].length) P.forEach((r, k) => { r.push(null); C[k].push(WH); }); if (i + s < 0) continue;
+    const p = A[i], q = TR.cutAt(c, p.x, p.z);
+    for (let k = 0; k <= n; k++) { const a = PI * k / n, o = Math.cos(a) * (c.pts[0][3] + c.run + 0.9); P[k][i + s] = [p.x + s * p.tx * 0.04 + p.nx * o, q[1] - 0.15 + Math.pow(Math.sin(a), 0.4) * (c.roof + 1.0), p.z + s * p.tz * 0.04 + p.nz * o]; C[k][i + s] = iceDeep; }
+  }
   sheet('aIce', P, C, p => [p[0] + p[2] * 0.6, p[1] + p[2] * 0.5], { flip: true, flat: true });
 }
 // what the tunnel's roof is to players and bullets: short slabs from its vault up to the snow above
@@ -920,6 +927,8 @@ K.walkway = (d, g, anim, col) => {
       const m = Math.max(1, Math.round(L / 1.5)), Y = u => y0 + (y1 - y0) * u, R0 = turn(i, s), R1 = turn(i + 1, s), at = u => [lerp(R0[0], R1[0], u), lerp(R0[1], R1[1], u)], cut = u => no.some(q => u * L > q[2] && u * L < q[3]), LR = Math.hypot(R1[0] - R0[0], R1[1] - R0[1]), fr = frame(R0[0], R0[1], Math.atan2(R1[1] - R0[1], R1[0] - R0[0]) / D2R);
       for (let j = 0; j < m; j++) { const a = j / m, b = (j + 1) / m; if (cut((a + b) / 2)) continue; const A = at(a), B_ = at(b); rod('aP', [A[0], top(a) - 0.08, A[1]], [A[0], Y(a) + 1.05, A[1]], 0.026, k, 6); if (j === m - 1 || cut(b + 0.5 / m)) rod('aP', [B_[0], top(b) - 0.08, B_[1]], [B_[0], Y(b) + 1.05, B_[1]], 0.026, k, 6); for (const h of [0.55, 1.05]) rod('aP', [A[0], Y(a) + h, A[1]], [B_[0], Y(b) + h, B_[1]], 0.022, k, 6); colBox(col, fr, (a + b) / 2 * LR, 0, LR / m, 0.08, 1.1 + Math.abs(Y(b) - Y(a)), Math.min(Y(a), Y(b))); }
     }
+    // arms: [[metres along, side]]: brackets from the wall on that side carry the deck
+    for (const [u, s] of (!i && d.arms) || []) { const k = c('#4a5154'), W_ = f.at(u, s * (hw + 0.06)), O = f.at(u, -s * (hw - 0.1)), e = f.sub(u, s * (hw + 0.09), 0); box('aP', e, -0.11, y0 - 1.42, -0.05, 0.11, y0 - 0.1, 0.05, k); beam('aP', [W_[0], y0 - 0.17, W_[1]], [O[0], y0 - 0.17, O[1]], 0.08, 0.1, k); beam('aP', [W_[0], y0 - 1.25, W_[1]], [lerp(W_[0], O[0], 0.88), y0 - 0.2, lerp(W_[1], O[1], 0.88)], 0.07, 0.07, k); for (const b of [-1.3, -0.95, -0.4]) for (const q of [-0.07, 0.07]) box('aM', e, q - 0.018, y0 + b - 0.018, -s * 0.09, q + 0.018, y0 + b + 0.018, s * 0.05, c('#8a8f92')); }
     // legs down to the ground: legs: [[metres along, side]]
     for (const [u, s] of (!i && d.legs) || []) { const q = f.at(u, s * (hw - 0.07)), e = f.sub(u, s * (hw - 0.07), 0), lo = gy(...q); box('aP', e, -0.05, lo - 0.3, -0.05, 0.05, y0 - 0.1, 0.05, c('#4a5154')); box('aConcD', e, -0.2, lo - 0.3, -0.2, 0.2, lo + 0.08, 0.2); colBox(col, e, 0, 0, 0.12, 0.12, y0 - lo, lo); const w = f.at(u, -s * (hw - 0.07)); beam('aP', [q[0], y0 - 0.75, q[1]], [lerp(q[0], w[0], 0.45), y0 - 0.14, lerp(q[1], w[1], 0.45)], 0.06, 0.06, c('#4a5154')); }
     // brackets back to the rock

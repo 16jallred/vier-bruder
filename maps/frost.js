@@ -130,7 +130,7 @@ D.push({ t: 'snowcat', x: -19.6, z: 3.4, a: -28 }, { t: 'sled', x: -27.5, z: 7.6
 // east: generator hall, helipad, radio terrace
 D.push({ t: 'genhall', x: 22, z: 13.5 }, { t: 'helipad', x: 38.2, z: -0.5, y: 1.1, w: 13.6, d: 13.4 },
   { t: 'walkway', pts: [[29.4, 2.95, 17.85], [34.6, 2.95, 17.6], [35.4, 2.6, 13.2], [35.0, 1.1, 6.0]], w: 1.5, brace: 1 },
-  { t: 'stairs', x: 29.3, z: EZ + 0.95, dir: 'w', top: ET, w: 1.5, steps: 11, run: 0.55 }, { t: 'walkway', pts: [[23.3, ET, EZ + 0.95], [21.3, ET, EZ + 0.95]], w: 1.5, open: [[0, 1, 0, 2]], legs: [[1.9, -1]] },
+  { t: 'stairs', x: 29.3, z: EZ + 0.95, dir: 'w', top: ET, w: 1.5, steps: 11, run: 0.55 }, { t: 'walkway', pts: [[23.3, ET, EZ + 0.95], [21.3, ET, EZ + 0.95]], w: 1.5, open: [[0, 1, 0, 2]], arms: [[0.25, 1], [1.8, 1]] },
   { t: 'mast', x: 29.5, z: -20, h: 21, guys: [[23.2, -26.2], [35.6, -24.4], [30.4, -12.2]] }, { t: 'bigdish', x: 21.6, z: -22.4 }, { t: 'lookout', x: 33.2, z: -15.4 }, { t: 'flag', x: 16.4, z: -24.5, h: 9 });
 // cover, landmarks and small things
 D.push({ t: 'crateBox', x: -18.6, z: -21.2, a: 9, open: 'both', color: '#3f6b86' }, { t: 'crateBox', x: 13.9, z: 3.6, a: 4, open: 'one', color: '#b06a24', text: 'VB-04 KERNLAGER 2' },
