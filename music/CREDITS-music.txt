@@ -1,0 +1,8 @@
+VIER BRÜDER: where the menu music comes from
+
+menu.mp3
+  "Assassin" by Rafael Krux, from FreePD (https://freepd.com/), given to the public domain under CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/): free for any use, no credit needed. Thank you anyway.
+  copy used: https://github.com/0lhi/FreePD, Epic/Assassin.mp3
+
+The track was shortened, evened out in loudness and cut so that it loops without a gap.
