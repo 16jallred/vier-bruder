@@ -131,7 +131,7 @@ function step(b, onHit) {
   b.wet = wet; b.down = false;
   b.v.y -= CFG.gravity * H * (wet ? 0.45 : 1); if (wet) b.v.multiplyScalar(0.965);
   // every tenth of a second, pick the colliders it could touch before the next pick
-  if (--b.pick < 0) { b.pick = 11; const m = 0.6 + 0.1 * sqrt(b.v.x * b.v.x + b.v.z * b.v.z), x = b.p.x, z = b.p.z; b.near = b.boxes.filter(c => c.mx[0] > x - m && c.mn[0] < x + m && c.mx[2] > z - m && c.mn[2] < z + m); }
+  if (--b.pick < 0) { b.pick = 11; const m = 0.6 + 0.1 * sqrt(b.v.x * b.v.x + b.v.z * b.v.z), x = b.p.x, z = b.p.z; b.near = b.boxes.filter(c => c.mx[0] > x - m && c.mn[0] < x + m && c.mx[2] > z - m && c.mn[2] < z + m && (!c.heli || G.world.boxes.includes(c))); }   // the helicopter may have taken off
   let rem = H;
   for (let k = 0; k < 4 && rem > 1e-7; k++) {
     const sp = sqrt(b.v.x * b.v.x + b.v.y * b.v.y + b.v.z * b.v.z), L = sp * rem; if (L < 1e-7) break;
@@ -166,7 +166,13 @@ function step(b, onHit) {
 // colliders within reach of a flight that starts at p with speed v
 function reachable(p, v) {
   const r = 2 + sqrt(v.x * v.x + v.z * v.z) * CFG.fuse;
-  return G.world.boxes.filter(b => b.mx[0] > p.x - r && b.mn[0] < p.x + r && b.mx[2] > p.z - r && b.mn[2] < p.z + r);
+  return G.world.boxes.filter(b => b.mx[0] > p.x - r && b.mn[0] < p.x + r && b.mx[2] > p.z - r && b.mn[2] < p.z + r && !(b.heli && within(b, p)));
+}
+// thrown from inside the parked helicopter: out through the open door
+function within(b, p) {
+  let x = p.x - (b.mn[0] + b.mx[0]) / 2, z = p.z - (b.mn[2] + b.mx[2]) / 2, hx = (b.mx[0] - b.mn[0]) / 2, hz = (b.mx[2] - b.mn[2]) / 2;
+  if (b.o) { const qx = p.x - b.o.x, qz = p.z - b.o.z; x = qx * b.o.c + qz * b.o.s; z = -qx * b.o.s + qz * b.o.c; hx = b.o.hx; hz = b.o.hz; }
+  return Math.abs(x) < hx + RB && Math.abs(z) < hz + RB && p.y > b.mn[1] - RB && p.y < b.mx[1] + RB;
 }
 const body = (p, v) => ({ p: p.clone(), v: v.clone(), boxes: reachable(p, v), pick: 0, near: null, still: 0, wet: false, down: false, sx: 1e9, sy: 0, sz: 0, sf: false });
 /* where a throw would go. pts: a point every 1/24 s until the second knock; end: where it lies when it goes off (not worked out if brief) */
@@ -412,6 +418,7 @@ function tick(e, dt, hold, onThrow) {
 function aim(e) {
   const o = new V3(e.pos.x, e.pos.y + G.eyeOf(e), e.pos.z), pitch = e.pitch + 0.17 * Math.cos(e.pitch), d = G.dirFrom(e.yaw, clamp(pitch, -1.5, 1.5));
   const v = d.multiplyScalar(CFG.speed * ((e.stance || 0) > 1 ? 0.78 : 1)); v.x += e.vel.x * 0.5; v.z += e.vel.z * 0.5;
+  if (e.seat && window.VB_HELI) v.add(VB_HELI.s.vel);   // from the back of the helicopter it keeps the helicopter's speed
   return { p: hand(e, o), v };
 }
 // the open hand beside the head, never on the far side of a wall

@@ -1,7 +1,7 @@
-Kid's Room: where the pieces come from
+Toy Room: where the pieces come from
 
-Most of the room was modelled for this game: the walls, windows, door, closet, desk, bookshelf, dresser, bed, bricks and
-forts, letter blocks, cup, crayons, dice, cards, posters, book covers and the picture on the monitor. All drawings, names
+Most of the room was modelled for this game: the walls, windows, door, closet, desk, wooden chair, bookshelf, dresser, bed,
+teddy bear, helicopter and its landing pad, bricks and forts, letter blocks, cup, crayons, dice, cards, posters, book covers and the picture on the monitor. All drawings, names
 and letters on them are original.
 
 3D-scanned toys and household items: "Google Scanned Objects" by Google Research, licensed under
@@ -11,9 +11,9 @@ Changed for this game: fewer triangles, smaller pictures, some recoloured. Items
   Dino_3, Dino_4, Dino_5, SCHOOL_BUS, ROAD_CONSTRUCTION_SET, FIRE_ENGINE, SORTING_TRAIN, STACKING_RING,
   Weisshai_Great_White_Shark, Schleich_African_Black_Rhino, Schleich_Lion_Action_Figure, HeavyDuty_Flashlight,
   Mens_Striper_Sneaker_in_White_rnp8HUli59Y, Jansport_School_Backpack_Blue_Streak, Racoon, Elephant,
-  Lovable_Huggable_Cuddly_Boutique_Teddy_Bear_Beige, TURBOPROP_AIRPLANE_WITH_PILOT, Crosley_Alarm_Clock_Vintage_Metal
+  TURBOPROP_AIRPLANE_WITH_PILOT, Crosley_Alarm_Clock_Vintage_Metal
 
-Office chair, bean bag and the photo textures of the wood and the rug: "Amazon Berkeley Objects" (c) Amazon.com,
+Bean bag and the photo textures of the wood and the rug: "Amazon Berkeley Objects" (c) Amazon.com,
 licensed under Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/),
 https://amazon-berkeley-objects.s3.amazonaws.com/index.html
 Changed for this game: fewer triangles, recoloured, textures cut into boards and made to repeat.

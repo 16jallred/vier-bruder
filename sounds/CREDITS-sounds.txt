@@ -31,4 +31,7 @@ Water (splash_*, wade_*, plip_*)
 Grenades (nade_*)
   layered from the bolts, magazines, shells, boots and cloth above
 
+Helicopter (loop_heli)
+  made only from the blast and rocket launcher recordings listed above
+
 The recordings were cut, layered and mixed for this game.

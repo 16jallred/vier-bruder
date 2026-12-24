@@ -53,7 +53,7 @@ function material(m, gun) {
   if (e.side) nm.side = T.DoubleSide;
   if (e.flat) nm.flatShading = true;
   if (e.transparent) { nm.transparent = true; nm.opacity = e.opacity != null ? e.opacity : 1; nm.depthWrite = false; }
-  API.materials.push({ m: nm, gun: !!gun });          // room.js repaints them as green plastic on the Kid's Room map
+  API.materials.push({ m: nm, gun: !!gun });          // room.js repaints them as green plastic on the Toy Room map
   return nm;
 }
 
@@ -565,9 +565,20 @@ function make(chId, CH) {
     const s = Math.min(1, Math.max(0, (r - K[i][0]) / (K[i + 1][0] - K[i][0]))), e = s * s * (3 - 2 * s);
     return { leftGrip: K[i][1].clone().lerp(K[i + 1][1], e), leftPose: 'under' };
   }
+  /* in the pilot's seat: hips on the cushion, knees up, right hand on the stick, left hand on the lever beside the seat */
+  let wasSit = false;
+  function seatPose(right, pitch) {
+    wasSit = true; holder.visible = false;
+    for (const s of ['L', 'R']) { rotateWorld(bones[s + '_Thigh'], right, 1.42); rotateWorld(bones[s + '_Calf'], right, -1.12); rotateWorld(bones[s + '_Foot'], right, -0.12); }
+    rotateWorld(bones.L_Thigh, up, 0.12); rotateWorld(bones.R_Thigh, up, -0.12); rotateWorld(bones.Head, right, pitch * 0.3);
+    model.position.y = 0.47 - pel0; dropS = 0; shS = null; root.updateMatrixWorld(true);
+    const at = (x, y, z) => root.localToWorld(new V3(x, y, z));
+    ik(bones.R_UpperArm, bones.R_Forearm, bones.R_Hand, at(0.03, 0.66, -0.30), at(0.6, 0.3, 0.1));
+    ik(bones.L_UpperArm, bones.L_Forearm, bones.L_Hand, at(-0.30, 0.47, -0.12), at(-0.7, 0.3, 0.2));
+  }
   const soldier = {
     ragdoll,
-    die(o) { if (soldier.nade) soldier.nade.visible = false; root.updateMatrixWorld(true); ragdoll.start(o || {}); },
+    die(o) { if (soldier.nade) soldier.nade.visible = false; holder.visible = true; root.updateMatrixWorld(true); ragdoll.start(o || {}); },
     revive() { ragdoll.stop(); },
     dbg: { bones },
     root, aim, holder, head: headProxy, legs: [new T.Group(), new T.Group()], gun: null, gunId: null, real: true,
@@ -663,6 +674,8 @@ function make(chId, CH) {
           aim.position.set(aimBase.x, aimBase.y + (shS.y - 0.02 - aimBase.y) * k2, aimBase.z + shS.z * k2);
         } else { aim.position.copy(aimBase); shS = null; }
       }
+      if (o.sit) return seatPose(right, pitch);
+      if (wasSit) { wasSit = false; holder.visible = true; }
       // upper body and head follow the aim
       rotateWorld(bones.Spine1, right, pitch * 0.25);
       rotateWorld(bones.Spine2, right, pitch * 0.25);

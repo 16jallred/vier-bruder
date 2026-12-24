@@ -263,11 +263,32 @@ svg .slash{display:none}
 #bReload{width:52px;height:52px;right:calc(env(safe-area-inset-right) + 100px);bottom:calc(env(safe-area-inset-bottom) + 214px)}
 #bSwap{width:52px;height:52px;right:calc(env(safe-area-inset-right) + 232px);bottom:calc(env(safe-area-inset-bottom) + 26px)}
 #bNade{width:54px;height:54px;right:calc(env(safe-area-inset-right) + 268px);bottom:calc(env(safe-area-inset-bottom) + 164px)}
-@media (max-width:740px){#bNade{right:calc(env(safe-area-inset-right) + 65px);bottom:calc(env(safe-area-inset-bottom) + 268px)}}   /* a short phone: off the crosshair, above jump */
+@media (max-width:740px){#bNade{right:calc(env(safe-area-inset-right) + 65px);bottom:calc(env(safe-area-inset-bottom) + 268px)}#feed{right:calc(env(safe-area-inset-right) + 128px)}#feed div:nth-child(n+3){display:none}}   /* a short phone: off the crosshair, above jump, and the kill list moves over for it */
 #bNade svg{width:56%;height:56%}
 #bNade u{position:absolute;right:-4px;top:-5px;min-width:21px;height:21px;border-radius:11px;background:#1b1613;border:1.5px solid var(--fire2);font:400 13px/18px "Black Ops One",Impact,sans-serif;text-align:center;text-decoration:none}
 #bNade.none{opacity:.4}
 #bCam{width:48px;height:48px;right:calc(env(safe-area-inset-right) + 238px);bottom:calc(env(safe-area-inset-bottom) + 106px)}
+/* helicopter: get in and out, its health, and the pilot's larger up and down buttons */
+#heliBar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 14px);transform:translateX(-50%);display:flex;gap:10px;align-items:center;justify-content:center;white-space:nowrap}
+.hb{pointer-events:auto;touch-action:none;padding:12px 18px;border-radius:12px;border:1.5px solid rgba(190,225,150,.75);background:linear-gradient(180deg,rgba(74,120,48,.9),rgba(38,66,24,.92));color:#fff;font-family:"Black Ops One";font-size:17px;letter-spacing:.03em;text-shadow:0 1px 2px #000;box-shadow:0 3px 12px rgba(0,0,0,.45)}
+#touch.on~#heliBar{left:calc(50% - 54px);flex-wrap:wrap;width:calc(100vw - 466px);gap:8px}   /* between the stick and the buttons on the right, one above the other on small phones */
+.hb+.hb{background:rgba(9,8,7,.72);border-color:rgba(255,255,255,.4)}
+.hb.down{background:linear-gradient(180deg,#8fc55e,#4c8c33)}
+.hb b{display:inline-block;min-width:22px;margin-right:8px;padding:0 6px;border-radius:5px;background:#efe7dc;color:#1a1612;text-shadow:none;font-weight:400;text-align:center}
+.pilot .hb,.rider .hb{padding:8px 13px;font-size:14px;background:rgba(9,8,7,.62);border-color:rgba(255,255,255,.35)}
+#heliHp{position:absolute;left:max(12px,env(safe-area-inset-left));top:calc(max(8px,env(safe-area-inset-top)) + 54px);width:min(31vw,236px);padding:3px 10px 6px;border-left-color:#7fb24f}
+#heliHp span{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:#dbe8c9;text-shadow:0 1px 2px #000}
+#heliHp div{height:6px;background:rgba(255,255,255,.13)}#heliFill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#4c8c33,#a9d873);transition:width .12s}
+#heliHp.low #heliFill{background:linear-gradient(90deg,#c8261c,#ff6a4a)}
+#heliHint{position:absolute;left:50%;top:max(22%,112px);transform:translateX(-50%);padding:6px 14px;border-radius:10px;background:rgba(9,8,7,.66);font-size:17px;letter-spacing:.02em;white-space:nowrap;max-width:94vw;text-shadow:0 1px 2px #000}
+.pilot #ammo,.pilot #bFire,.pilot #bFire2,.pilot #bNade,.pilot #bAim,.pilot #bReload,.pilot #bSwap,.rider #bCrouch,.rider #bJump,.rider #bCam{display:none}
+.pilot #bJump,.pilot #bCrouch{width:92px;height:92px;right:calc(env(safe-area-inset-right) + 34px);border-color:rgba(190,225,150,.75)}
+.pilot #bJump{bottom:calc(env(safe-area-inset-bottom) + 142px)}.pilot #bCrouch{bottom:calc(env(safe-area-inset-bottom) + 30px)}
+.pilot #bJump svg{display:none}.pilot #bCrouch svg{display:none!important}
+.pilot #bJump::before,.pilot #bCrouch::before{content:"";width:0;height:0;border:17px solid transparent;border-top:0;border-bottom:24px solid #fff}
+.pilot #bCrouch::before{border-bottom:0;border-top:24px solid #fff}
+.pilot #bCam{right:calc(env(safe-area-inset-right) + 150px);bottom:calc(env(safe-area-inset-bottom) + 30px)}
+#hud.dead #heliBar{display:none}
 
 /* ---------- overlays ---------- */
 .ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(8,5,4,.72);padding:16px;overflow:auto;touch-action:pan-y}
@@ -380,11 +401,12 @@ tr.me td{color:var(--fire2)}
         <li>Xbox controller: left stick move, right stick look, RT fire, LT aim, A jump, B crouch (twice to lie down), X reload, Y or LB swap weapon, RB grenade (hold to aim, let go to throw), R3 first or third person, D-pad down mic on or off, Menu pause.</li>
         <li>Computer: WASD move, mouse look (click to lock), left click fire, right click aim, Space jump, C or Ctrl crouch (twice to lie down), R reload, Q or 1/2 swap, G grenade (hold to aim, let go to throw), V camera, M mic on or off, Esc pause.</li>
         <li>Grenades: you get 2 for every life. They go off about 3 seconds after you throw. A red grenade sign round the crosshair means one is close: run away from it or get behind cover. Swapping your weapon while you hold one puts it back.</li>
+        <li>Helicopter (Toy Room): stand next to it and tap Fly, or Ride in the back to shoot from it. The pilot's left thumb flies, swiping turns, and the two arrows go up and down. Controller: X to get in or out, D-pad up for the other seat, A or RT up, B or LT down. Computer: F to get in or out, E for the other seat, Space up, C down.</li>
         <li>Team Deathmatch: tap Team 1 or Team 2, and choose 0 to 3 friendly bots and 0 to 4 enemy bots. A team has four places and a match takes up to four real players. Teammates have blue names and can't hurt each other. Practice vs bots is just you; Start match also lets your squad join.</li>
         <li>When you are eliminated: pick any weapon class for your next life, then press Deploy (A on a controller, Space on a computer). You go back in on your own after a few seconds.</li>
       </ul>
       <p>Voice: your mic is off every time the game opens, until you turn it on. It goes quiet while the game is in the background. Headphones stop the others hearing your game sounds.</p>
-      <p style="font-size:14px;color:var(--dim)">Credits: soldiers, motion-capture animations and the pistol come from the Microsoft Rocketbox avatar library (MIT licence), recoloured and fitted with gear for this game. Other weapons were modelled for this game. The Kid's Room map uses scanned toys and materials from Google Scanned Objects and Amazon Berkeley Objects (CC BY 4.0, changed; list in maps/toyroom/CREDITS.txt). 3D engine three.js (MIT).</p>
+      <p style="font-size:14px;color:var(--dim)">Credits: soldiers, motion-capture animations and the pistol come from the Microsoft Rocketbox avatar library (MIT licence), recoloured and fitted with gear for this game. Other weapons were modelled for this game. The Toy Room map uses scanned toys and materials from Google Scanned Objects and Amazon Berkeley Objects (CC BY 4.0, changed; list in maps/toyroom/CREDITS.txt). 3D engine three.js (MIT).</p>
     </details>
   </div>
 </div>
@@ -401,6 +423,8 @@ tr.me td{color:var(--fire2)}
   <div id="center"></div>
   <div id="toast"></div>
   <div id="ammo"><div class="n"><b id="ammoN">30</b><i id="ammoM">/ 30</i></div><span id="ammoW">Rifle</span><div id="nades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="15" r="6.4" fill="currentColor" fill-opacity=".28"/><path d="M4.8 15h12.4M8.7 8.8V5.6h4.6v3.2M9.4 5.4V3.2h4.2l4.3 3.1 1.2 6.2"/><circle cx="5.6" cy="5.4" r="2.3"/></svg><b id="nadeN">2</b></div><div id="rl"><i id="rlFill"></i></div></div>
+  <div id="heliHp" class="hudp hide"><span>Helicopter</span><div><i id="heliFill"></i></div></div>
+  <div id="heliHint" class="hide"></div>
   <div id="touch">
     <div id="lookZone"></div>
     <div id="stickZone"></div>
@@ -415,6 +439,7 @@ tr.me td{color:var(--fire2)}
     <div class="tb" id="bNade" data-b="nade" aria-label="Throw a grenade, hold to aim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="15" r="6.4" fill="currentColor" fill-opacity=".28"/><path d="M4.8 15h12.4M8.7 8.8V5.6h4.6v3.2M9.4 5.4V3.2h4.2l4.3 3.1 1.2 6.2"/><circle cx="5.6" cy="5.4" r="2.3"/></svg><u id="bNadeN">2</u></div>
     <div class="tb" id="bCam" data-b="cam" aria-label="First or third person"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.7-6.4 10-6.4S22 12 22 12s-3.7 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg><em>1P/3P</em></div>
   </div>
+  <div id="heliBar"><div class="hb hide" id="heliUse" data-b="use" role="button"></div><div class="hb hide" id="heliUse2" data-b="use2" role="button"></div></div>
   <div id="dead" class="hide" role="dialog" aria-label="Eliminated. Choose your weapon class">
     <div class="dhead"><h2>Eliminated</h2><span id="deadBy"></span><span class="dpick">Choose your class</span></div>
     <div class="classes" id="deadCls"></div>
@@ -460,6 +485,6 @@ tr.me td{color:var(--fire2)}
 <script src="voice.js"></script>
 <script src="sfx.js"></script>
 <script src="grenade.js"></script>
-<script src="room.js"></script><script src="game.js"></script>
+<script src="room.js"></script><script src="heli.js"></script><script src="game.js"></script>
 </body>
 </html>
