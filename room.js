@@ -1,4 +1,4 @@
-/* VIER BRÜDER — indoor maps with baked light (Kid's Room).
+/* VIER BRÜDER — indoor maps with baked light (Toy Room).
    A map with a `room` folder is one packed file (room.json: geometry, light per corner, floor light, light probes and a
    height map of what stands on the floor) plus a few textures. Everything is lit in linear light and tone mapped here:
    sun through the windows (blind slats and all), baked bounce light, a reflection panorama fitted to the room's walls,
@@ -10,7 +10,7 @@
 const T = window.THREE, W = window.VB_WORLD, CH = window.VB_CHARS;
 if (!T || !W || !W.kinds) return;
 const V3 = T.Vector3, V4 = T.Vector4;
-const PLASTIC = '#4c8c33';
+const PLASTIC = '#4c8c33', TAN = '#b58a4e', NF = 8;   // Team 1, Team 2; soldiers with a shadow and a mirror image
 
 /* ---------- unpacking ---------- */
 // small inflate for browsers without DecompressionStream
@@ -99,11 +99,12 @@ let active = null;
 const U = {   // shared by everything on the map
   rLM: { value: null }, rPB: { value: null }, rHF: { value: null }, rDT: { value: null }, rFL: { value: null },
   rSun: { value: new V3(-0.5554, 0.5554, -0.6172).normalize() }, rSunC: { value: new V3(4.6, 3.35, 2.05) }, rExp: { value: 1 }, rEM: { value: 4 }, rHQ: { value: 1 }, rT: { value: 0 },
-  rFeet: { value: [0, 1, 2, 3].map(() => new V4(0, -99, 0, 0)) }, rPl: { value: new T.Color(PLASTIC) },
+  rFeet: { value: Array.from({ length: NF }, () => new V4(0, -99, 0, 0)) }, rFN: { value: 0 }, rPl: { value: new T.Color(PLASTIC) }, rPlG: { value: new T.Color(PLASTIC) }, rPlT: { value: new T.Color(TAN) },
+  rHe: { value: new V4(0, -99, 0, 0) }, rHd: { value: new V4(1, 0, 0, 0) },   // the helicopter: x y z and how solid (0 = none); its heading
 };
 const COMMON = `
 uniform sampler2D rLM; uniform sampler2D rPB; uniform sampler2D rHF; uniform sampler2D rDT; uniform sampler2D rFL;
-uniform vec3 rSun; uniform vec3 rSunC; uniform float rExp; uniform float rEM; uniform float rHQ; uniform float rT; uniform vec4 rFeet[4]; uniform vec3 rPl;
+uniform vec3 rSun; uniform vec3 rSunC; uniform float rExp; uniform float rEM; uniform float rHQ; uniform float rT; uniform vec4 rFeet[8]; uniform int rFN; uniform vec3 rPl; uniform vec3 rPlG; uniform vec3 rPlT; uniform vec4 rHe; uniform vec4 rHd;
 varying vec3 vRW;
 vec3 rLin(vec3 c){ return c*(c*(c*0.305306011+0.682171111)+0.012522878); }
 float rWin(float t, float u, float y, float u0, float u1){
@@ -129,7 +130,10 @@ vec4 rProbe(vec3 p){   // bounce light at any point: five layers
 }
 vec3 rBox(vec3 p,vec3 r){ vec3 b=mix(vec3(-50.0,0.0,-44.0),vec3(50.0,76.0,44.0),step(vec3(0.0),r)); vec3 t=(b-p)/(r+vec3(equal(r,vec3(0.0)))*1e-4); return p+r*min(min(t.x,t.y),t.z)-vec3(-3.0,7.5,4.0); }
 vec2 rAB(float r,float nv){ vec4 q=r*vec4(-1.0,-0.0275,-0.572,0.022)+vec4(1.0,0.0425,1.04,-0.04); float a=min(q.x*q.x,exp2(-9.28*nv))*q.x+q.y; return vec2(-1.04,1.04)*a+q.zw; }
-float rFeetDark(vec3 p){ float o=1.0; for(int i=0;i<4;i++){ vec4 f=rFeet[i]; float h=f.y-p.y; vec2 d=p.xz-f.xz; o*=1.0-0.62*exp(-dot(d,d)/(0.13*f.w))*smoothstep(0.7,0.0,h)*smoothstep(-1.4,-0.2,h)*step(0.01,f.w); } return o; }
+float rFeetDark(vec3 p){ float o=1.0;
+  for(int i=0;i<8;i++){ if(i>=rFN) break; vec4 f=rFeet[i]; float h=f.y-p.y; vec2 d=p.xz-f.xz; o*=1.0-0.62*exp(-dot(d,d)/0.13)*smoothstep(0.7,0.0,h)*smoothstep(-1.4,-0.2,h); }
+  if(rHe.w>0.0){ float h=rHe.y-p.y; vec2 d=p.xz-rHe.xz; float a=dot(d,rHd.xy), b=dot(d,vec2(-rHd.y,rHd.x)), w=1.0+max(h,0.0)*0.55; float bd=exp(-(b*b/(1.5*w)+pow(max(abs(a-0.4)-1.6,0.0),2.0)/(1.6*w))), bm=exp(-(b*b/(0.35*w)+pow(max(abs(a+4.6)-2.8,0.0),2.0)/(0.8*w)))*0.45; o*=1.0-(0.70*bd+0.70*bm*(1.0-bd))*rHe.w*step(-0.1,h)/(1.0+0.16*max(h,0.0)); }
+  return o; }
 vec3 rTone(vec3 x){ x*=rExp; x=pow(clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0),vec3(1.0/2.2)); x=mix(vec3(dot(x,vec3(0.3,0.59,0.11))),x,1.05); return x*mix(vec3(1.02,0.99,0.95),vec3(1.0,0.985,0.94),x.g); }
 `;
 const OCT = 'vec3 rOct(vec2 e){ e=e*2.0-1.0; vec3 n=vec3(e.x,1.0-abs(e.x)-abs(e.y),e.y); if(n.y<0.0) n.xz=(1.0-abs(n.zx))*vec2(n.x>=0.0?1.0:-1.0,n.z>=0.0?1.0:-1.0); return normalize(n); }\n';
@@ -165,7 +169,8 @@ const FLOORREF = `
     float t=0.10; float cov=0.0; vec3 hc=vec3(0.0); float j=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715)))); t*=1.0+0.10*j;
     for(int i=0;i<16;i++){ vec3 q=vRW+rRf*t; if(q.y>8.0||cov>0.98) break; vec4 h=texture2D(rHF,vec2((q.x+50.0)/100.0,(q.z+44.0)/88.0)); float hh=h.a*h.a*9.0; float c=smoothstep(q.y-0.20-0.05*t,q.y+0.16+0.05*t,hh)*step(0.03,hh); hc+=(1.0-cov)*c*h.rgb*h.rgb*2.0; cov+=(1.0-cov)*c; t*=1.28; }
     vec2 rd=rRf.xz; float rl=max(dot(rd,rd),1e-4);
-    for(int i=0;i<4;i++){ vec4 f=rFeet[i]; if(f.w<0.01) continue; vec2 d=f.xz-vRW.xz; float s=dot(d,rd)/rl; if(s<0.0) continue; float y=vRW.y+rRf.y*s-f.y, m=length(d-rd*s); float k=smoothstep(0.40,0.16,m)*step(-0.05,y)*smoothstep(1.86,1.6,y)*smoothstep(0.0,0.25,s); hc=mix(hc,rLin(rPl)*(rE*1.2+0.05),k); cov=mix(cov,1.0,k); }
+    for(int i=0;i<8;i++){ if(i>=rFN) break; vec4 f=rFeet[i]; vec2 d=f.xz-vRW.xz; float s=dot(d,rd)/rl; if(s<0.0) continue; float y=vRW.y+rRf.y*s-f.y, m=length(d-rd*s); float k=smoothstep(0.40,0.16,m)*step(-0.05,y)*smoothstep(1.86,1.6,y)*smoothstep(0.0,0.25,s); hc=mix(hc,rLin(f.w>1.5?rPlT:rPlG)*(rE*1.2+0.05),k); cov=mix(cov,1.0,k); }
+    if(rHe.w>0.0){ vec3 rm=vec3(1.25,1.15,2.9), o3=vRW-vec3(rHe.x,rHe.y+1.75,rHe.z), q=vec3(dot(o3.xz,vec2(-rHd.y,rHd.x)),o3.y,dot(o3.xz,rHd.xy)-0.6)/rm, e=vec3(dot(rRf.xz,vec2(-rHd.y,rHd.x)),rRf.y,dot(rRf.xz,rHd.xy))/rm; float qe=dot(q,e), ee=dot(e,e), m2=dot(q,q)-qe*qe/ee; float k=smoothstep(1.05,0.75,m2)*step(qe,0.0)*rHe.w; hc=mix(hc,rLin(rPlG)*(rE*1.1+0.05),k); cov=mix(cov,1.0,k); }
     rL=mix(rL*rO,hc/max(cov,0.001),cov); rO=1.0;
   }
 `;
@@ -176,7 +181,7 @@ const mats = [];
 /* k: plain, tile (bump), art, scan, rug, glow, floor (static, light baked in) or dyn (soldiers, guns, the hanging plane) */
 function patch(m, k, o = {}) {
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U);
+    Object.assign(sh.uniforms, U); if (m.userData.tan) sh.uniforms.rPl = U.rPlT;
     const st = k !== 'dyn', fl = k === 'floor';
     sh.vertexShader = (st && !fl ? 'attribute vec4 aN; attribute vec4 aC; attribute vec4 aL;\n' + OCT : '') + 'varying vec3 vRW; varying vec4 vRN; varying vec4 vRC; varying vec4 vRL;\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', st && !fl ? 'vec3 objectNormal = rOct(aN.xy);' : '#include <beginnormal_vertex>')
@@ -210,10 +215,11 @@ function patch(m, k, o = {}) {
     for(int i=0;i<6;i++){ float n=float(i); float y=sin(rT*(0.11+0.031*n)+n*2.1)*3.1, x=0.42*sin(rT*0.17+n*1.7), r=0.50+0.22*fract(n*0.618); vec2 d=q-vec2(x,y); fld+=r*r/(dot(d,d)+0.02); }
     fld+=0.55*smoothstep(-2.6,-3.6,c.y)+0.25*smoothstep(3.0,3.6,c.y); float wx=smoothstep(0.85,1.25,fld); rA=mix(vec3(0.62,0.05,0.10),vec3(1.0,0.50,0.12),wx); rGl=mix(2.4,5.2,wx)*(0.85+0.15*sin(rT*0.7)); }`;
     } else {
-      a = o.keep ? '\n  vec3 rA=rLin(diffuseColor.rgb);' : `\n  float rLu=dot(diffuseColor.rgb,vec3(0.3,0.59,0.11)); vec3 rA=rLin(rPl)*clamp(0.72+0.62*sqrt(rLu),0.6,1.35);`;
+      a = o.keep ? '\n  vec3 rA=rLin(diffuseColor.rgb);' : o.ao ? '\n  vec3 rA=rLin(rPlG)*(0.52+0.96*diffuseColor.r);' : `\n  float rLu=dot(diffuseColor.rgb,vec3(0.3,0.59,0.11)); vec3 rA=rLin(rPl)*clamp(0.72+0.62*sqrt(rLu),0.6,1.35);`;
       b = `\n  vec4 rp=rProbe(vRW); vec3 rn0=inverseTransformDirection(normal,viewMatrix), wa=normalize(vec3(-22.0,44.0,-44.0)-vRW), wb=normalize(vec3(-50.0,44.0,0.0)-vRW);
   vec3 rE=rp.rgb*1.15*(0.60+0.62*max(0.0,dot(rn0,wa))+0.42*max(0.0,dot(rn0,wb))+0.18*rn0.y+0.05); float rSV=rp.a*rGate(vRW); float rGl=0.0;`;
-      if (!o.keep) b += '\n  roughnessFactor=' + (o.rough || 0.34).toFixed(3) + '; metalnessFactor=0.0;';
+      if (o.ao) b += '\n  rE*=diffuseColor.g; roughnessFactor=mix(0.62,0.30,diffuseColor.b); metalnessFactor=0.0; diffuseColor.rgb=vec3(1.0);';
+      else if (!o.keep) b += '\n  roughnessFactor=' + (o.rough || 0.34).toFixed(3) + '; metalnessFactor=0.0;';
     }
     f = COMMON + BUMP + (st && !fl ? OCT.replace('rOct(', 'rOct(') : '') + 'varying vec4 vRN; varying vec4 vRC; varying vec4 vRL;\n' + f;
     const i0 = f.indexOf('#include <lights_physical_fragment>'), i1 = f.indexOf('#include <tonemapping_fragment>');
@@ -222,28 +228,50 @@ function patch(m, k, o = {}) {
       .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>' + a);
     sh.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => 'room-' + k + (o.keep ? 'k' : '') + (o.bump || '') + (o.rough || '');
+  m.customProgramCacheKey = () => 'room-' + k + (o.keep ? 'k' : '') + (o.ao ? 'a' : '') + (o.bump || '') + (o.rough || '');
   return m;
 }
 
 /* ---------- the green plastic look ---------- */
 const FIELDS = ['roughness', 'metalness', 'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaTest', 'transparent', 'opacity', 'depthWrite', 'side', 'envMap', 'envMapIntensity', 'visible', 'onBeforeCompile', 'customProgramCacheKey'];
-let plastic = false;
+let plastic = false, plasticEnv = null;
+function green(m) {
+  if (!m.userData.stock) { const s = {}; FIELDS.forEach(k => { s[k] = m[k]; }); s.color = m.color.clone(); s.ns = m.normalScale.clone(); m.userData.stock = s; }
+  if (/_reticle$|_glass$|glens$/.test(m.name)) return;                 // sight glass and red dots still work as sights
+  const s = m.userData.stock, bd = m.name.match(/beard(\d+)$/); m.envMap = plasticEnv; m.envMapIntensity = 1;
+  if (bd) { m.visible = +bd[1] === 2; m.alphaTest = 0; }              // beards are moulded in one piece
+  m.color.set('#ffffff'); if (!m.map) m.color.set('#6a6a6a');
+  m.normalScale.set(s.ns.x * 1.15, s.ns.y * 1.15); m.roughnessMap = m.metalnessMap = null;
+  patch(m, 'dyn', { rough: /_lens$|slens$/.test(m.name) ? 0.12 : 0.33 }); m.needsUpdate = true;
+}
 function setPlastic(on, env) {
   if (!CH || !CH.materials || (!on && !plastic)) return;
-  plastic = on;
+  plastic = on; plasticEnv = env || null;
   CH.materials.forEach(({ m }) => {
-    if (!m.userData.stock) { const s = {}; FIELDS.forEach(k => { s[k] = m[k]; }); s.color = m.color.clone(); s.ns = m.normalScale.clone(); m.userData.stock = s; }
-    const s = m.userData.stock;
-    if (!on) { FIELDS.forEach(k => { if (k === 'onBeforeCompile' || k === 'customProgramCacheKey') { delete m[k]; return; } m[k] = s[k]; }); m.color.copy(s.color); m.normalScale.copy(s.ns); if (CH.env && s.envMap) m.envMap = CH.env; m.needsUpdate = true; return; }
-    if (/_reticle$|_glass$|glens$/.test(m.name)) return;                 // sight glass and red dots still work as sights
-    const bd = m.name.match(/beard(\d+)$/); m.envMap = env; m.envMapIntensity = 1;
-    if (bd) { m.visible = +bd[1] === 2; m.alphaTest = 0; }              // beards are moulded in one piece
-    m.color.set('#ffffff'); if (!m.map) m.color.set('#6a6a6a');
-    m.normalScale.set(s.ns.x * 1.15, s.ns.y * 1.15); m.roughnessMap = m.metalnessMap = null;
-    patch(m, 'dyn', { rough: /_lens$|slens$/.test(m.name) ? 0.12 : 0.33 }); m.needsUpdate = true;
+    if (on) return green(m);
+    const s = m.userData.stock; if (!s) return;
+    FIELDS.forEach(k => { if (k === 'onBeforeCompile' || k === 'customProgramCacheKey') { delete m[k]; return; } m[k] = s[k]; }); m.color.copy(s.color); m.normalScale.copy(s.ns); if (CH.env && s.envMap) m.envMap = CH.env; m.needsUpdate = true;
   });
 }
+/* Team 2 is tan: their soldiers, guns and arms wear a second set of the same materials (same shader, other colour) */
+function twin(m) {
+  if (m.userData.tan || /_reticle$|_glass$|glens$/.test(m.name)) return m;
+  if (!m.userData.twin) {
+    const u = m.userData; m.userData = {}; const t = m.clone(); m.userData = u; t.userData = { tan: true, green: m }; u.twin = t;
+    patch(t, 'dyn', { rough: /_lens$|slens$/.test(m.name) ? 0.12 : 0.33 });
+  }
+  return m.userData.twin;
+}
+function tint(o, side) {   // o: any object made of soldier or gun materials; side 2 = tan, anything else green
+  if (!plastic || !o) return;
+  o.traverse(q => {
+    let m = q.material; if (!q.isMesh || !m || Array.isArray(m)) return;
+    if (!m.userData.stock && !m.userData.tan) { if (!CH.materials.some(c => c.m === m)) return; green(m); }   // made after the room was built
+    q.material = side === 2 ? twin(m) : m.userData.green || m;
+  });
+}
+W.tint = (o, ent) => tint(o, ent && ent.side);
+W.hooks.end.push(() => { CH && CH.materials && CH.materials.forEach(({ m }) => { if (m.userData.twin) { m.userData.twin.dispose(); delete m.userData.twin; } }); });   // rebuilt with the next room
 
 /* ---------- building the room ---------- */
 let envRT = null;
@@ -272,6 +300,8 @@ function build(r, m, g, anim) {
     const me = new T.Mesh(geo.clone(), r.mats[c.m]); me.scale.setScalar(D.q); me.position.y = 38; me.castShadow = !!c.s; me.receiveShadow = true; me.updateMatrix(); me.matrixAutoUpdate = false; me.geometry.boundingSphere = geo.boundingSphere; room.add(me);
   });
   const fg = new T.PlaneGeometry(100, 88); fg.rotateX(-Math.PI / 2); const fl = new T.Mesh(fg, r.mats.floor); fl.receiveShadow = true; room.add(fl);
+  if (!r.heli) { r.heli = { mat: patch(std({ envMap: env, vertexColors: true }), 'dyn', { ao: true }), glass: patch(std({ envMap: env, color: '#8fb07a', roughness: 0.06, transparent: true, opacity: 0.20, depthWrite: false, side: T.DoubleSide }), 'dyn', { keep: true }) }; }
+  if (W.onRoom) W.onRoom(m, g, r.heli);
   outside(room, X); if (hq) { shafts(room, anim); dust(room, anim); }
   anim.push(t => { U.rT.value = t; });
 }
@@ -304,10 +334,10 @@ function dust(room, anim) {
 
 /* ---------- hooks ---------- */
 const ground0 = W.ground; W.ground = m => (m.room ? new T.MeshBasicMaterial({ visible: false }) : ground0(m));   // the room brings its own floor
-const bases = []; let baseGeo = null, baseMat = null;
+const bases = []; let baseGeo = null, baseMat = null, baseTan = null, vmGun = null, vmSide = 0, vmArms = null;
 W.hooks.end.push((m, g) => {
   while (bases.length) { const b = bases.pop(); if (b.parent) b.parent.remove(b); }
-  if (!m.room) { active = null; bar(null); setPlastic(false); return; }
+  vmGun = null; if (!m.room) { active = null; bar(null); setPlastic(false); return; }
   const r = active = load(m.room), anim = VB_DEBUG.world.anim; bar(r);
   const go = () => { if (active !== r || VB_DEBUG.world.group !== g) return; build(r, m, g, anim); setPlastic(true, r.envTex); };
   if (r.ready) go(); else r.wait.push(go);
@@ -317,14 +347,26 @@ W.frame = (list, menu) => {
   if (!active || !active.ready) return;
   U.rHQ.value = VB_DEBUG.renderer.shadowMap.enabled ? 1 : 0;
   if (menu) list.forEach(q => {
-    if (!q.root || q.base) return; if (!baseGeo) { baseGeo = new T.CylinderGeometry(0.5, 0.56, 0.05, 28); baseGeo.scale(1.05, 1, 0.8); baseMat = patch(std({ envMap: active.envTex }), 'dyn', { rough: 0.33 }); }
+    if (!q.root || q.base) return; if (!baseGeo) { baseGeo = new T.CylinderGeometry(0.5, 0.56, 0.05, 28); baseGeo.scale(1.05, 1, 0.8); baseMat = patch(std({ envMap: active.envTex }), 'dyn', { rough: 0.33 }); baseTan = std({ envMap: active.envTex }); baseTan.userData.tan = true; patch(baseTan, 'dyn', { rough: 0.33 }); }
     q.base = new T.Mesh(baseGeo, baseMat); q.base.position.y = 0.025; q.base.receiveShadow = true; q.root.add(q.base); bases.push(q.base); q.root.children.forEach(c => { if (c !== q.base) c.position.y += 0.04; });
   });
-  for (let i = 0; i < 4; i++) { const e = list[i] && (list[i].model || list[i]), f = U.rFeet.value[i]; if (!e || list[i].dead || !e.root || !e.root.visible) { f.set(0, -99, 0, 0); continue; } const p = e.root.position; f.set(p.x, p.y, p.z, 1); }
+  // the soldiers nearest the camera get a contact shadow and a mirror image; w: 1 green, 2 tan
+  const cam = VB_DEBUG.camera.position, near = [];
+  for (const q of list) {
+    const e = q.model || q; if (!e.root) continue; const side = q.side === 2 ? 2 : 1;
+    if (q.tintKey !== side + '|' + e.gunId + '|' + (e.gun ? e.gun.uuid : '')) { q.tintKey = side + '|' + e.gunId + '|' + (e.gun ? e.gun.uuid : ''); tint(e.root, side); if (q.base) q.base.material = side === 2 ? baseTan : baseMat; }
+    if (!q.dead && !q.seat && e.root.visible) near.push([e.root.position.distanceToSquared(cam), e.root.position, side]);
+  }
+  const D = VB_DEBUG, vm = D.vm, mine = !menu && D.me ? (D.me.side === 2 ? 2 : 1) : 0;   // first-person arms and gun
+  if (mine && vm && vm.group && (vm.gun !== vmGun || mine !== vmSide || vm.arms !== vmArms)) { vmGun = vm.gun; vmSide = mine; vmArms = vm.arms; tint(vm.group, mine); }
+  near.sort((a, b) => a[0] - b[0]); const n = Math.min(near.length, U.rHQ.value ? NF : 4);
+  for (let i = 0; i < n; i++) { const p = near[i][1]; U.rFeet.value[i].set(p.x, p.y, p.z, near[i][2]); }
+  U.rFN.value = n;
+  const H = window.VB_HELI; if (H && H.on && H.model) { U.rHe.value.set(H.s.pos.x, H.s.pos.y, H.s.pos.z, 1); U.rHd.value.set(-Math.sin(H.s.yaw), -Math.cos(H.s.yaw), 0, 0); } else U.rHe.value.set(0, -99, 0, 0);
 };
 // fetch the files quietly while people sit in the menu, so a friend who picks this map does not keep the others waiting
 addEventListener('load', () => setTimeout(async () => {
   const c = navigator.connection; if (c && (c.saveData || /2g/.test(c.effectiveType || ''))) return;
-  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.room && !rooms[m.room]) for (const f of ['room.json', 'floor.jpg', 'oak.jpg', 'pale.jpg', 'rug.jpg', 'plaid.jpg', 'art.jpg', 'scan.jpg', 'detail.jpg', 'env.jpg']) { try { await (await fetch(m.room + f)).arrayBuffer(); } catch (e) { return; } }
+  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.room && !rooms[m.room]) for (const f of ['room.json', 'floor.jpg', 'oak.jpg', 'pale.jpg', 'rug.jpg', 'plaid.jpg', 'art.jpg', 'scan.jpg', 'detail.jpg', 'env.jpg', ...(m.heli ? ['heli.json'] : [])]) { try { await (await fetch(m.room + f)).arrayBuffer(); } catch (e) { return; } }
 }, 9000));
 })();

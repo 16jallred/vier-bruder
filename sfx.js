@@ -3,6 +3,7 @@
    A weapon's sounds are found by its sound id (content.js weapons: sound.id):
      shot_<id>_1..  the gun up close      shot_<id>_far  the same gun from a distance
      <id>_out, <id>_in, <id>_bolt         magazine out, magazine in, bolt or slide (see RELOAD)
+     loop_<name>                          goes on until it is stopped (see LOOPS)
    A sound that is missing or still loading is simply silent. */
 (function () {
 'use strict';
@@ -170,6 +171,22 @@ function land(e, o) {
   if (o.me) { play('land', { v: 0.45 }); play('step_' + o.ground, { v: 0.3 }); } else if (place(e.pos).d < 24) { at('land', e.pos, 0.5); at('step_' + o.ground, e.pos, 0.35); }
 }
 
+/* a sound that goes on and on, such as an engine: loop('heli') plays loop_heli.mp3 until stop(). LOOPS = seconds after which the recording repeats */
+const LOOPS = { heli: 110240 / 44100 };
+function loop(name) {
+  const b = AC && AC.state === 'running' && buf.get('loop_' + name); if (!b || !LOOPS[name]) return null;
+  const src = AC.createBufferSource(), lp = AC.createBiquadFilter(), g = AC.createGain(), pan = AC.createStereoPanner ? AC.createStereoPanner() : null;
+  src.buffer = b.a; src.loop = true; src.loopStart = 0.12; src.loopEnd = 0.12 + LOOPS[name]; lp.type = 'lowpass'; lp.Q.value = 0.3; g.gain.value = 0;
+  src.connect(lp); lp.connect(g); if (pan) { g.connect(pan); pan.connect(bus); } else g.connect(bus); src.start(0, 0.12); let off = false;
+  return {
+    set(pos, v, rate = 1, inside = false) {   // call it every frame
+      if (off) return; const t = AC.currentTime, p = place(pos), k = 0.06;
+      g.gain.setTargetAtTime(v * (inside ? 1 : falloff(p.d)), t, k); lp.frequency.setTargetAtTime(inside ? 5200 : 15000 * Math.exp(-p.d / 32) + 500, t, k); src.playbackRate.setTargetAtTime(rate, t, k); if (pan) pan.pan.setTargetAtTime(inside ? 0 : clamp(p.pan, -1, 1), t, k);
+    },
+    stop() { if (off) return; off = true; const t = AC.currentTime; g.gain.setTargetAtTime(0, t, 0.08); src.stop(t + 0.5); },
+  };
+}
+
 /* ---------------- menu: every button clicks like a safety catch ---------------- */
 const GO = '#startBtn,#practiceBtn,#joinBtn', BACK = '#pauseBtn,#leaveBtn,#backBtn,#resumeBtn,[data-back]';
 let clickT = 0;
@@ -180,7 +197,7 @@ document.addEventListener('click', ev => {
 }, true);
 
 window.VB_SFX = {
-  attach, play, at, shot, boom, reload, cycle, cancel, bullet, chip, walk, loading, RELOAD,
+  attach, play, at, loop, shot, boom, reload, cycle, cancel, bullet, chip, walk, loading, RELOAD,
   use(cam) { camera = cam; },
   setVolume(v) { volume = v; if (bus) bus.gain.setTargetAtTime(v, AC.currentTime, 0.03); },
   talk(on) { if (duck) duck.gain.setTargetAtTime(on ? 0.5 : 1, AC.currentTime, on ? 0.05 : 0.25); },   // guns drop back while a squad mate is talking

@@ -28,5 +28,7 @@ Hits and bullet strikes (hit_*, head_*, kill_*, hurt_*, chip_*)
 Water (splash_*, wade_*, plip_*)
   "Ocean splash" by Thimras, https://opengameart.org/content/ocean-splash
   "40 CC0 water / splash / slime SFX" by rubberduck, https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+Helicopter (loop_heli)
+  made only from the blast and rocket launcher recordings listed above
 
 The recordings were cut, layered and mixed for this game.
