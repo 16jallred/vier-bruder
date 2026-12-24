@@ -106,6 +106,12 @@ const weapons = [
     sound: { id: 'dmr', v: 0.92 } },
 ];
 
+/* ---------- GRENADES ----------
+   every soldier (bots too) starts each life with perLife hand grenades. fuse = seconds from the throw to the blast,
+   dmg = damage right on top of it, falling to nothing at splash metres; cover between you and the blast protects you.
+   speed = throwing speed (m/s), gravity = how fast it drops (m/s each second) */
+const grenade = { perLife: 2, fuse: 2.8, dmg: 150, splash: 7, speed: 19, gravity: 14 };
+
 /* ---------- WEAPON CLASSES ----------
    picked in the menu after the soldier, or on the death screen; each soldier starts on their own class (characters[].cls).
    The card shows guns/pic_<primary>.webp (400 x 112, see-through); a weapon can name another picture with pic: 'path' */
@@ -286,5 +292,5 @@ const bots = [
   { name: 'Dachs', ch: 'boom', cls: 'gunner' },
 ];
 
-window.VB_CONTENT = { characters, weapons, classes, bots, maps: [ruins, dust], rules };
+window.VB_CONTENT = { characters, weapons, grenade, classes, bots, maps: [ruins, dust], rules };
 })();

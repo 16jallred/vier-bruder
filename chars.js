@@ -35,6 +35,7 @@ function tex(file, rep, dir) {
 /* reflections: materials that ask for them get the current map's sky as an environment map */
 const envMats = [];
 API.env = null; API.materials = [];
+API.addMaterial = (m, envI) => { if (envI) { m.envMapIntensity = envI; m.envMap = API.env; envMats.push(m); } API.materials.push({ m, gun: true }); return m; };   // for gear made elsewhere (grenade.js)
 API.setEnv = t => { API.env = t; envMats.forEach(m => { m.envMap = t; m.needsUpdate = true; }); };
 function material(m, gun) {
   const e = m.userData || {}, dir = gun ? GDIR : DIR;
@@ -278,10 +279,10 @@ const CAPS = {
   dmr: { r: { d: [0, -0.94, 0.34], R: 0.016 }, l: { d: [0, 0, 1], R: 0.024 } },
 };
 const DEG = Math.PI / 180;
-function wrapFingers(h, s, C, D, R, trigger, fwd) {
+function wrapFingers(h, s, C, D, R, trigger, fwd, k = 1) {   // k: scale of the rig (first person is drawn small)
   const hq = h.hand.getWorldQuaternion(new Q()), nW = h.nH.clone().applyQuaternion(hq), axF = h.curlH.clone().applyQuaternion(hq);
   const v = new V3(), dist = p => { v.copy(p).sub(C); return v.addScaledVector(D, -v.dot(D)).length(); };
-  const touch = R + 0.0085;
+  const touch = (R + 0.0085) * k;
   for (const F of h.fingers) {
     F.bones.forEach((b, k) => b.quaternion.copy(F.bind[k])); F.bones[0].updateMatrixWorld(true);
     const thumb = F.f === 0, trig = trigger && s === 'R' && F.f === 1;
@@ -336,6 +337,49 @@ function holdTo(bones, h, g, hold, move, gq, pole, ctx) {
   setWorldQuat(h.hand, frameQuat(hold.f.clone().applyQuaternion(gq), hold.n.clone().applyQuaternion(gq)).multiply(h.localFrameInv));
   if (h.wrapKey !== hold) { h.fingers.forEach(F => F.bones.forEach((b, k) => b.quaternion.copy(F.bind[k]).multiply(hold.q[F.f * 3 + k]))); h.wrapKey = hold; }
 }
+/* throwing a grenade: the support hand leaves the gun, takes the grenade to the pouch, cocks it back by the ear, throws and comes back.
+   nd.p = 0..1 winding up (1 = cocked and waiting), 1..2 the throw; it leaves the hand at VB_NADES.LET into the throw.
+   Keys: [p, palm from the left shoulder (right, up, forward), finger direction, palm direction]; first and last are the hand on the gun */
+const K3 = (p, c, f, n) => [p, new V3(...c), new V3(...f).normalize(), new V3(...n).normalize()];
+const THROW = {
+  tp: [K3(0.42, [0.13, -0.2, 0.26], [0.75, 0.25, 0.6], [0.1, 0.3, -0.95]), K3(1, [-0.2, 0.2, -0.1], [0.05, 0.62, -0.78], [0.25, 0.78, 0.6]), K3(1.25, [0.03, 0.34, 0.42], [0.1, 0.72, 0.69], [0.05, -0.69, 0.72]), K3(1.5, [0.16, -0.14, 0.44], [0.35, -0.55, 0.76], [-0.15, -0.8, -0.55])],
+  fp: [K3(0.42, [0.0, -0.02, 0.5], [0.55, 0.62, 0.56], [0.3, 0.42, -0.86]), K3(1, [-0.13, 0.12, 0.42], [0.28, 0.9, 0.12], [0.86, -0.16, -0.3]), K3(1.25, [0.1, 0.24, 0.62], [0.15, 0.62, 0.77], [0.05, -0.77, 0.62]), K3(1.5, [0.2, -0.16, 0.5], [0.4, -0.5, 0.77], [-0.2, -0.8, -0.5])],
+};
+const ease = s => s * s * (3 - 2 * s), _tm = new T.Matrix4();
+function throwHand(bones, h, g, hold, gq, nd, ax, keys, ctx) {
+  const up = bones.L_UpperArm, lo = bones.L_Forearm, k = ax.k, S = up.getWorldPosition(new V3());
+  if (!h.size) h.size = h.hand.getWorldScale(new V3()).x / g.getWorldScale(new V3()).x;
+  const W = c => S.clone().addScaledVector(ax.right, c.x * k).addScaledVector(ax.up, c.y * k).addScaledVector(ax.fwd, c.z * k);
+  const D = c => new V3().addScaledVector(ax.right, c.x).addScaledVector(ax.up, c.y).addScaledVector(ax.fwd, c.z);
+  // every key as a wrist position and a hand orientation; the gun hold closes the loop
+  const gun = [hold.w.clone().sub(hold.c).multiplyScalar(h.size).add(hold.c), frameQuat(hold.f.clone().applyQuaternion(gq), hold.n.clone().applyQuaternion(gq))]; g.localToWorld(gun[0]);
+  const palm = 0.62 * h.len * k, at = i => { if (i <= 0 || i > keys.length) return gun; const K = keys[i - 1], f = D(K[2]); return [W(K[1]).addScaledVector(f, -palm), frameQuat(f, D(K[3]))]; };
+  const T0 = [0, ...keys.map(q => q[0]), 2]; let i = 0; while (i < T0.length - 2 && nd.p > T0[i + 1]) i++;
+  let s = Math.min(1, Math.max(0, (nd.p - T0[i]) / (T0[i + 1] - T0[i])));
+  const swing = i === 2 || i === 3; s = i === 2 ? s * s * 0.45 + s * 0.55 : i === 3 ? s : ease(s);   // no stop where it lets go
+  const a = at(i), b = at(i + 1), P = a[0].clone();
+  if (swing) {   // one curve through cocked, let go and follow-through
+    const pa = i === 2 ? a[0] : at(2)[0], pd = i === 2 ? at(4)[0] : b[0], s2 = s * s, s3 = s2 * s;
+    P.set(0, 0, 0).addScaledVector(pa, (-s3 + 2 * s2 - s) / 2).addScaledVector(a[0], (3 * s3 - 5 * s2 + 2) / 2).addScaledVector(b[0], (-3 * s3 + 4 * s2 + s) / 2).addScaledVector(pd, (s3 - s2) / 2);
+  } else P.lerp(b[0], s);
+  const q = a[1].clone().slerp(b[1], s);
+  reach(h, up, lo, P, (ctx && ctx.reach) || 0.5, (ctx && ctx.bend) || 0.96);
+  ik(up, lo, h.hand, P, S.clone().addScaledVector(ax.right, -0.6 * k).addScaledVector(ax.up, (nd.p > 0.6 && nd.p < 1.3 ? -0.1 : -0.55) * k));
+  setWorldQuat(h.hand, q.clone().multiply(h.localFrameInv));
+  // fingers: closed round the grenade, thrown open, then back to the grip
+  const f = new V3(1, 0, 0).applyQuaternion(q), n = new V3(0, 1, 0).applyQuaternion(q), c = h.hand.getWorldPosition(new V3()).addScaledVector(f, palm).addScaledVector(n, 0.047 * k), side = new V3().crossVectors(n, f);
+  const LET = window.VB_NADES ? VB_NADES.LET : 0.25, has = nd.p > 0.2 && nd.p < 1 + LET;
+  if (has && h.wrapKey !== nd) { wrapFingers(h, 'L', c, side, 0.031, false, f, k); h.wrapKey = nd; h.shut = h.fingers.map(F => F.bones.map(x => x.quaternion.clone())); }
+  else if (nd.p >= 1 + LET && h.wrapKey === nd && h.shut) { const o = Math.min(1, (nd.p - 1 - LET) / 0.1), r = Math.max(0, (nd.p - 1.6) / 0.4); h.fingers.forEach((F, i) => F.bones.forEach((x, j) => { x.quaternion.copy(h.shut[i][j]).slerp(F.bind[j], o * 0.8); if (r > 0) x.quaternion.slerp(F.bind[j].clone().multiply(hold.q[F.f * 3 + j]), ease(r)); })); }
+  return { has, c, q: new Q().setFromRotationMatrix(_tm.makeBasis(new V3().crossVectors(side, n), side, n)) };
+}
+/* the grenade in the hand: a child of root, shown only while it is held */
+function heldNade(o, root, r, nd) {
+  if (!r || !r.has) { if (o.nade) o.nade.visible = false; return; }
+  if (!o.nade) { if (!window.VB_NADES) return; o.nade = VB_NADES.make(1.06); root.add(o.nade); if (window.VB_WORLD && VB_WORLD.tint) VB_WORLD.tint(o.nade, nd.e); }
+  o.nade.visible = true; o.nade.userData.show(nd.p > 0.42, true);
+  o.nade.position.copy(root.worldToLocal(r.c)); o.nade.quaternion.copy(root.getWorldQuaternion(new Q()).invert()).multiply(r.q);
+}
 /* put both hands on the weapon: wrist placed back from the grip along the hand, palm facing the grip */
 function armsTo(bones, hands, g, right, down, ctx) {
   const u = g.userData, gr = u.grips || {}, ps = u.poses || {}, hd = u.hand || {};
@@ -344,6 +388,8 @@ function armsTo(bones, hands, g, right, down, ctx) {
     const pr = (ctx && ctx.poleR) || [0.45, 0.5], pl = (ctx && ctx.poleL) || [0.3, 0.6];
     const pole = (s, x, y) => bones[s + '_UpperArm'].getWorldPosition(new V3()).addScaledVector(right, x).addScaledVector(down, y);
     holdTo(bones, hands.R, g, u.fit.r, null, gq, pole('R', pr[0], pr[1]), ctx);
+    if (ctx && ctx.nade) return throwHand(bones, hands.L, g, u.fit.l, gq, ctx.nade, ctx.ax, ctx.keys, ctx);
+    if (hands.L.shut) { hands.L.shut = null; hands.L.wrapKey = null; }
     holdTo(bones, hands.L, g, u.fit.l, ctx && ctx.leftGrip ? ctx.leftGrip.clone().sub(gr.l) : null, gq, pole('L', -pl[0], pl[1]), ctx);
     return;
   }
@@ -506,7 +552,7 @@ function make(chId, CH) {
   const ragdoll = makeRagdoll(bones, model);
   // procedural layers on top of the motion capture
   const HB = holder.position.clone();
-  let hipYaw = 0, legLag = 0, prevYaw = null, airW = 0, sprW = 0, rlW = 0, dropS = 0, crawlP = 0, shS = null;
+  let hipYaw = 0, legLag = 0, prevYaw = null, airW = 0, sprW = 0, rlW = 0, ndW = 0, dropS = 0, crawlP = 0, shS = null;
   const aimBase = aim.position.clone();
   /* reloads: the support hand goes to the magazine, out to the belt for a fresh one, back in, then onto the handguard */
   const MAGS = { rifle: [0, -0.15, -0.045], smg: [0, -0.14, -0.05], dmr: [0, -0.15, -0.05], lmg: [0, -0.13, -0.07], sniper: [0, -0.13, -0.01], shotgun: [0, -0.075, -0.06], launcher: [0, -0.02, -0.74] };
@@ -532,11 +578,11 @@ function make(chId, CH) {
   }
   const soldier = {
     ragdoll,
-    die(o) { holder.visible = true; root.updateMatrixWorld(true); ragdoll.start(o || {}); },
+    die(o) { if (soldier.nade) soldier.nade.visible = false; holder.visible = true; root.updateMatrixWorld(true); ragdoll.start(o || {}); },
     revive() { ragdoll.stop(); },
     dbg: { bones },
     root, aim, holder, head: headProxy, legs: [new T.Group(), new T.Group()], gun: null, gunId: null, real: true,
-    /* o: { mv: move direction from facing (0 ahead, +pi/2 right), air, kick (recoil 0..1), rl (reload 0..1, or -1), sprint } */
+    /* o: { mv: move direction from facing (0 ahead, +pi/2 right), air, kick (recoil 0..1), rl (reload 0..1, or -1), sprint, nade (a grenade throw, see throwHand) } */
     animate(dt, speed, back, pitch, o) {
       if (ragdoll.on) { ragdoll.step(dt); return; }
       o = o || {};
@@ -641,13 +687,21 @@ function make(chId, CH) {
       const twin = g.userData.model === 'twin', kick = o.kick || 0, rl = o.rl != null && o.rl >= 0 ? Math.min(1, o.rl) : -1;
       sprW += ((o.sprint && rl < 0 ? 1 : 0) - sprW) * Math.min(1, dt * 7);
       rlW += ((rl >= 0 && rl < 0.9 ? 1 : 0) - rlW) * Math.min(1, dt * 8);
+      const nd = o.nade || null; ndW += ((nd && nd.p < 1.65 ? 1 : 0) - ndW) * Math.min(1, dt * 9);
       const bob = (w.walk + w.jog + w.run) * Math.sin(phase * Math.PI * 4) * 0.012;
-      holder.position.set(HB.x - 0.04 * sprW - 0.03 * rlW, HB.y - 0.07 * sprW - 0.05 * rlW + 0.06 * pr + bob, HB.z + 0.1 * sprW + 0.05 * kick + 0.03 * rlW);
+      holder.position.set(HB.x - 0.04 * sprW - 0.03 * rlW + 0.03 * ndW, HB.y - 0.07 * sprW - 0.05 * rlW - 0.05 * ndW * (1 - pr) + 0.06 * pr + bob, HB.z + 0.1 * sprW + 0.05 * kick + 0.03 * rlW);
       if (twin) holder.rotation.set(-0.75 * sprW - 0.5 * rlW + 0.16 * kick, 0, 0);
       else holder.rotation.set(-0.5 * sprW - 0.3 * rlW + 0.1 * kick, 0.55 * sprW, 0.2 * sprW - 0.45 * rlW);
+      if (ndW > 0.001) { holder.rotation.x -= 0.22 * ndW * (1 - pr); holder.rotation.z -= 0.18 * ndW; }
+      if (twin && g.children[0]) g.children[0].visible = !nd || nd.p > 1.78;   // the left pistol is put away for the throw
       if (kick > 0.05) rotateWorld(bones.Spine2, right, 0.04 * kick);
+      if (nd) {      // the chest winds up to the left and whips round with the arm
+        const t = nd.p < 1 ? 0.34 * ease(nd.p) : nd.p < 1.4 ? 0.34 - 0.66 * ease((nd.p - 1) / 0.4) : -0.32 * (1 - ease(Math.min(1, (nd.p - 1.4) / 0.6)));
+        rotateWorld(bones.Spine1, up, t * 0.5); rotateWorld(bones.Spine2, up, t * 0.5); rotateWorld(bones.Head, up, -t * 0.85);
+      }
       root.updateMatrixWorld(true);
-      armsTo(bones, hands, g, right, down, rl >= 0 && !twin ? reloadHand(g, rl) : undefined);
+      const held = armsTo(bones, hands, g, right, down, nd ? { nade: nd, keys: THROW.tp, ax: { right, up, fwd: new V3().crossVectors(up, right), k: 1 } } : rl >= 0 && !twin ? reloadHand(g, rl) : undefined);
+      heldNade(soldier, root, held, nd);
     },
   };
   return soldier;
@@ -701,15 +755,19 @@ API.makeArms = (chId, CH) => {
   const outer = new T.Group(); outer.add(torso);
   torso.rotation.y = FP.yaw; outer.position.set(...FP.shoulder);
   const right = new V3(), down = new V3(), cq = new Q();
-  return {
+  const view = {
     root: outer, bones, cfg: FP,
-    update(g, ctx) {
+    update(g, nade) {
       torso.rotation.y = FP.yaw; outer.position.set(...FP.shoulder);
       outer.updateMatrixWorld(true);
       outer.parent.getWorldQuaternion(cq);
       right.set(1, 0, 0).applyQuaternion(cq); down.set(0, -1, 0).applyQuaternion(cq);
-      armsTo(bones, hands, g, right, down, ctx || { poleR: [0.6, 0.45], poleL: [0.35, 0.7], reach: 1.1, bend: 0.985 });
+      const c = { poleR: [0.6, 0.45], poleL: [0.35, 0.7], reach: 1.1, bend: 0.985 };
+      if (nade) { const u = down.clone().negate(); Object.assign(c, { nade, keys: THROW.fp, ax: { right, up: u, fwd: new V3().crossVectors(u, right), k: root.getWorldScale(new V3()).x } }); }
+      if (g.userData.model === 'twin' && g.children[0]) g.children[0].visible = !nade || nade.p > 1.78;
+      heldNade(view, root, armsTo(bones, hands, g, right, down, c), nade);
     },
   };
+  return view;
 };
 })();
