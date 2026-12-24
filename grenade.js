@@ -123,20 +123,22 @@ function step(b, onHit) {
   if (wet && !b.wet && onHit) onHit(-1, false, w);   // into the pool
   b.wet = wet; b.down = false;
   b.v.y -= CFG.gravity * H * (wet ? 0.45 : 1); if (wet) b.v.multiplyScalar(0.965);
+  // every tenth of a second, pick the colliders it could touch before the next pick
+  if (--b.pick < 0) { b.pick = 11; const m = 0.6 + 0.1 * sqrt(b.v.x * b.v.x + b.v.z * b.v.z), x = b.p.x, z = b.p.z; b.near = b.boxes.filter(c => c.mx[0] > x - m && c.mn[0] < x + m && c.mx[2] > z - m && c.mn[2] < z + m); }
   let rem = H;
   for (let k = 0; k < 4 && rem > 1e-7; k++) {
     const sp = sqrt(b.v.x * b.v.x + b.v.y * b.v.y + b.v.z * b.v.z), L = sp * rem; if (L < 1e-7) break;
     _d.set(b.v.x / sp, b.v.y / sp, b.v.z / sp);
     let t = L + 1e-9, deep = 0, hit = false, top = 0;
     const x0 = Math.min(b.p.x, b.p.x + _d.x * L) - RB, x1 = Math.max(b.p.x, b.p.x + _d.x * L) + RB, z0 = Math.min(b.p.z, b.p.z + _d.z * L) - RB, z1 = Math.max(b.p.z, b.p.z + _d.z * L) + RB;
-    for (const c of b.boxes) {
+    for (const c of b.near) {
       if (x1 < c.mn[0] || x0 > c.mx[0] || z1 < c.mn[2] || z0 > c.mx[2]) continue;
       if (!sweepBox(b.p, _d, c, L)) continue;
       if (_hit.t < t || (_hit.deep > 0 && _hit.deep > deep)) { t = _hit.t; deep = _hit.deep; _n.set(_hit.x, _hit.y, _hit.z); hit = true; top = c.mx[1]; }
     }
     if (!hit) { b.p.addScaledVector(_d, L); rem = 0; }
     else {
-      b.p.addScaledVector(_d, t).addScaledVector(_n, deep + 1e-4); rem *= 1 - t / L;
+      b.p.addScaledVector(_d, t).addScaledVector(_n, deep + 1e-4); rem *= 1 - t / L; if (deep > 0.05) b.pick = 0;
       bounce(b, _n, _n.y > 0.6 && top < G.groundY(b.p.x, b.p.z) + 0.03 && G.soft(b.p.x, b.p.y, b.p.z), onHit);
     }
   }
@@ -155,7 +157,7 @@ function reachable(p, v) {
   const r = 2 + sqrt(v.x * v.x + v.z * v.z) * CFG.fuse;
   return G.world.boxes.filter(b => b.mx[0] > p.x - r && b.mn[0] < p.x + r && b.mx[2] > p.z - r && b.mn[2] < p.z + r);
 }
-const body = (p, v) => ({ p: p.clone(), v: v.clone(), boxes: reachable(p, v), still: 0, wet: false, down: false });
+const body = (p, v) => ({ p: p.clone(), v: v.clone(), boxes: reachable(p, v), pick: 0, near: null, still: 0, wet: false, down: false });
 /* where a throw would go. pts: a point every 1/24 s until the second knock; end: where it lies when it goes off */
 function predict(p, v, secs = CFG.fuse) {
   const b = body(p, v), pts = [b.p.clone()]; let knocks = 0, first = null;
@@ -171,10 +173,11 @@ function predict(p, v, secs = CFG.fuse) {
 /* ---------------- live grenades ---------------- */
 const live = [];
 let seq = 0;
-/* p, v: where it leaves the hand and how fast (rounded, so every phone starts from the same numbers); local: this phone deals the damage */
-function launch(owner, p, v, local) {
+/* p, v: where it leaves the hand and how fast (rounded, so every phone starts from the same numbers); local: this phone deals the damage;
+   age: how long ago it was thrown, when word of it came late */
+function launch(owner, p, v, local, age) {
   const b = body(p, v), m = make(SIZE); m.userData.show(true, false); tint(m, owner); m.position.copy(p); m.quaternion.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), 1).normalize(); G.scene.add(m);
-  Object.assign(b, { owner, local, m, t: 0, acc: 0, id: ++seq, spin: new V3(rnd(-1, 1), rnd(-0.4, 0.4), rnd(-1, 1)).normalize(), rate: rnd(9, 14), clinkT: 0 });
+  Object.assign(b, { owner, local, m, t: 0, acc: 0, id: ++seq, at: performance.now() / 1000 - (age || 0), spin: new V3(rnd(-1, 1), rnd(-0.4, 0.4), rnd(-1, 1)).normalize(), rate: rnd(9, 14), clinkT: 0 });
   b.team = owner.team;
   live.push(b); lever(p, v, owner);
   G.SFX.at('nade_lever', p, 0.5); return b;
@@ -204,15 +207,18 @@ function knock(b, speed, soft, water) {
   if (speed > 3 && G.near(b.p, 30)) G.puff(b.p.clone(), dustOf(b.p), 0.13, 0.4, 0.5);
 }
 function update(dt) {
+  const real = G.online(), t = performance.now() / 1000;
   for (let i = live.length - 1; i >= 0; i--) {
-    const b = live[i]; b.t += dt; b.acc += dt;
+    const b = live[i], due = t - b.at - CFG.fuse;
+    // online the fuse burns in real time, so it goes off together on every phone, slow ones too. A phone that was away comes back too late to do harm
+    const d = real ? Math.max(0, Math.min(t - b.at, CFG.fuse) - b.t) : dt; b.t += d; b.acc += d; if (real && due > 0.7) b.local = false;
     while (b.acc >= H) { b.acc -= H; step(b, (s, soft, w) => { if (b.land == null) b.land = b.t; knock(b, s, soft, w); }); }
     b.m.position.copy(b.p);
     const sp = sqrt(b.v.x * b.v.x + b.v.z * b.v.z);
     if (b.down) { if (sp > 0.05) { _ax.set(b.v.z, 0, -b.v.x).multiplyScalar(1 / sp); _q.setFromAxisAngle(_ax, sp / RB * dt); b.m.quaternion.premultiply(_q); } }   // rolls the way it moves
     else if (b.still < 6) { _q.setFromAxisAngle(b.spin, b.rate * dt); b.m.quaternion.premultiply(_q); }
     if (b.p.y < -60) { G.scene.remove(b.m); live.splice(i, 1); continue; }   // over the cliff
-    if (b.t >= CFG.fuse) { G.scene.remove(b.m); live.splice(i, 1); blast(b); }
+    if (b.t >= CFG.fuse - 1e-6) { G.scene.remove(b.m); live.splice(i, 1); blast(b); }
   }
   stepBits(dt); stepFx(dt);
 }
@@ -273,15 +279,17 @@ const _m = new T.Matrix4(), _s = new V3(), _p = new V3();
 const STONES = 18, SPARKS = 22;
 let shakeV = 0;
 function sprite(tex, col, p, size, life, o) {
-  const m = new T.Sprite(new T.SpriteMaterial({ map: tex, color: col, transparent: true, opacity: o.op, depthWrite: false, blending: o.add ? T.AdditiveBlending : T.NormalBlending, rotation: Math.random() * 6.28 }));
+  const m = new T.Sprite(new T.SpriteMaterial({ map: tex, color: col, transparent: true, opacity: o.op, depthWrite: false, depthTest: !o.over, blending: o.add ? T.AdditiveBlending : T.NormalBlending, rotation: Math.random() * 6.28 }));
   m.position.copy(p); m.scale.setScalar(size); m.renderOrder = o.add ? 4 : 3; G.scene.add(m);
   return Object.assign({ m, t: -(o.wait || 0), life, size, grow: 1.6, v: new V3(), turn: rnd(-0.5, 0.5), drag: 2.5 }, o);
 }
 function explosion(p) {
   const dust = dustOf(p), fl = G.supportY(p.x, p.z, p.y), up = p.clone(); up.y = Math.max(p.y, fl) + 0.25;
   const B = { t: 0, sp: [], y0: fl };
-  B.sp.push(sprite(flashTex, '#fff2d0', up.clone().add(new V3(0, 0.35, 0)), 6.5, 0.12, { op: 1, add: true, grow: 0.5 }));
-  for (let i = 0; i < 5; i++) { const a = i * 1.257 + rnd(-0.4, 0.4); B.sp.push(sprite(smokeTex, i % 2 ? '#ff9a38' : '#ffc766', up.clone().add(new V3(Math.cos(a) * 0.4, rnd(0, 0.7), Math.sin(a) * 0.4)), rnd(1.5, 2.2), rnd(0.2, 0.34), { op: 0.95, add: true, grow: 1.1, v: new V3(Math.cos(a) * 4, rnd(1.5, 4.5), Math.sin(a) * 4), drag: 6 })); }
+  // in plain sight the fire is drawn over the ground, or the floor would cut it off in a straight line
+  const c = G.camera.position, dx = up.x - c.x, dy = up.y + 0.2 - c.y, dz = up.z - c.z, far = sqrt(dx * dx + dy * dy + dz * dz), over = far > 0.5 && G.rayWorld([c.x, c.y, c.z], [dx / far, dy / far, dz / far], far) > far - 0.25;
+  B.sp.push(sprite(flashTex, '#fff2d0', up.clone().add(new V3(0, 0.35, 0)), 6.5, 0.12, { op: 1, add: true, over, grow: 0.5 }));
+  for (let i = 0; i < 5; i++) { const a = i * 1.257 + rnd(-0.4, 0.4); B.sp.push(sprite(smokeTex, i % 2 ? '#ff9a38' : '#ffc766', up.clone().add(new V3(Math.cos(a) * 0.4, rnd(0, 0.7), Math.sin(a) * 0.4)), rnd(1.5, 2.2), rnd(0.2, 0.34), { op: 0.95, add: true, over, grow: 1.1, v: new V3(Math.cos(a) * 4, rnd(1.5, 4.5), Math.sin(a) * 4), drag: 6 })); }
   // dirt thrown up: low and wide in the colour of the ground, then the dark smoke of the charge climbing through it
   for (let i = 0; i < 6; i++) { const a = i * 1.047 + rnd(-0.3, 0.3), s = rnd(4, 7); B.sp.push(sprite(smokeTex, dust, up.clone().add(new V3(Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5)), rnd(1.3, 1.9), rnd(1.1, 1.7), { op: 0.8, grow: 1.5, v: new V3(Math.cos(a) * s, rnd(0.8, 2.6), Math.sin(a) * s), drag: 3.6 })); }
   for (let i = 0; i < 5; i++) B.sp.push(sprite(smokeTex, i < 2 ? '#3a3732' : '#5a564f', up.clone().add(new V3(rnd(-0.4, 0.4), 0.3 + i * 0.35, rnd(-0.4, 0.4))), rnd(1.6, 2.2), rnd(1.9, 3.0), { op: 0.78, grow: 1.7, v: new V3(rnd(-0.6, 0.6), 1.6 + i * 0.75, rnd(-0.6, 0.6)), drag: 1.5, wait: 0.03 }));
@@ -320,7 +328,6 @@ function endBurst(B) {
   if (B.rg) { G.scene.remove(B.rg); B.rg.material.dispose(); }
 }
 function stepFx(dt) {
-  shakeV = Math.max(0, shakeV - dt * 1.9);
   for (let i = marks.length - 1; i >= 0; i--) { const k = marks[i]; k.t += dt; k.m.material.opacity = 0.85 * clamp((16 - k.t) / 4, 0, 1); if (k.t > 16) { G.scene.remove(k.m); k.m.material.dispose(); marks.splice(i, 1); } }
   for (let i = parts2.length - 1; i >= 0; i--) {
     const B = parts2[i]; B.t += dt;
@@ -344,7 +351,7 @@ function stepFx(dt) {
 }
 /* the first blast of a match must not make a phone stutter: every kind of material used here is drawn once, tiny, while the match starts,
    and one of each is kept, so that the graphics chip never has to prepare them again */
-let kit = null, warmN = 0;
+let kit = null, warmN = 0, frameT = 0;
 function warm() {
   if (!kit) {
     kit = new T.Group(); kit.scale.setScalar(1e-4); arc(G.me()); arc(null);
@@ -359,6 +366,7 @@ function warm() {
 }
 function frame(t, winder) {   // every drawn frame, after the camera is set
   if (warmN) { if (--warmN) G.camera.getWorldDirection(kit.position).multiplyScalar(2).add(G.camera.position); else G.scene.remove(kit); }
+  shakeV = Math.max(0, shakeV - Math.max(0, t - frameT) * 1.9); frameT = t;
   shake(G.camera, t); arc(winder);
 }
 const calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches ? 0.25 : 1;
@@ -414,7 +422,7 @@ function arc(e) {
   if (!e) { if (dots) dots.visible = ring.visible = false; return; }
   if (!dots) {
     dots = new T.InstancedMesh(new T.SphereGeometry(1, 6, 5), new T.MeshBasicMaterial({ color: '#fff0d6', transparent: true, opacity: 0.85, depthWrite: false, fog: false }), N); dots.frustumCulled = false; dots.renderOrder = 7; G.scene.add(dots);
-    ring = new T.Mesh(new T.RingGeometry(0.8, 1, 32).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0.8, depthWrite: false, depthTest: false, fog: false, side: T.DoubleSide })); ring.renderOrder = 7; G.scene.add(ring);
+    ring = new T.Mesh(new T.RingGeometry(0.68, 1, 32).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0.8, depthWrite: false, depthTest: false, fog: false, side: T.DoubleSide })); ring.renderOrder = 7; G.scene.add(ring);
   }
   const a = aim(e), r = predict(a.p, a.v, 2.2), cam = G.camera.position; dots.visible = true; let k = 0;
   for (let i = 1; i < r.pts.length && k < N; i++) { const p = r.pts[i], d = p.distanceTo(cam); if (d < 0.9) continue; _m.compose(p, _q.set(0, 0, 0, 1), _s.setScalar(0.0078 * clamp(d, 1.5, 40))); dots.setMatrixAt(k++, _m); }

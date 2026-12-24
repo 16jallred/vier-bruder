@@ -828,7 +828,7 @@ const NADES = window.VB_NADES;
 NADES.init({
   scene, world, camera, ents, SFX, groundY, supportY, waterAt, rayWorld, dirFrom, eyeOf, tallOf, puff, splash,
   me: () => me, damageEnt: (...a) => damageEnt(...a), team: () => !!match && match.def.mode === 'team',
-  near: (p, d) => camera.position.distanceTo(p) < d,
+  near: (p, d) => camera.position.distanceTo(p) < d, online: () => !!match && !match.practice,
   soft: (x, y, z) => softGround(x, y, z),
 });
 /* ---------------- ragdolls and dropped weapons ---------------- */
@@ -1188,6 +1188,7 @@ function botThink(b, dt) {
 const inp = { mx: 0, mz: 0, lx: 0, ly: 0, fire: false, aim: false, jump: false, reload: false, swap: false, cam: false, sprint: false, crouch: false, nade: false };
 const touchState = { stick: null, look: new Map(), btn: new Map(), fireHeld: 0, nadeHeld: false, aimToggle: false, lastT: -1e9 };
 const keys = new Set();
+const putBack = () => { if (me && me.nd && me.nd.held) NADES.cancel(me); };   // a hold that was cut off (pause, call, lost controller) is not a throw
 let isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 let padActive = false, padPrev = [];
 
@@ -1217,13 +1218,14 @@ function setupTouch() {
   const rest = () => { place(home()); knob.style.transform = ''; stick.classList.remove('active'); };
   const releaseStick = () => { touchState.stick = null; inp.tmx = inp.tmz = 0; inp.tsprint = false; rest(); };
   touchState.reset = () => {
+    putBack();
     releaseStick(); touchState.look.clear();
     touchState.btn.forEach(b => b.el.classList.remove('down')); touchState.btn.clear(); touchState.fireHeld = 0; touchState.nadeHeld = false;
   };
   touchState.rest = () => { if (!touchState.stick) rest(); };
   rest();
   window.addEventListener('resize', () => setTimeout(touchState.rest, 50));
-  window.addEventListener('blur', touchState.reset);
+  window.addEventListener('blur', () => { keys.clear(); touchState.reset(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) touchState.reset(); });
   hud.addEventListener('pointerdown', ev => {
     if (state !== 'play' || ev.pointerType === 'mouse') return;
@@ -1264,7 +1266,7 @@ function setupTouch() {
     if (touchState.stick && touchState.stick.id === ev.pointerId) releaseStick();
     touchState.look.delete(ev.pointerId);
     const b = touchState.btn.get(ev.pointerId);
-    if (b) { b.el.classList.remove('down'); if (b.b === 'fire') touchState.fireHeld = Math.max(0, touchState.fireHeld - 1); if (b.b === 'nade') touchState.nadeHeld = false; touchState.btn.delete(ev.pointerId); }
+    if (b) { b.el.classList.remove('down'); if (b.b === 'fire') touchState.fireHeld = Math.max(0, touchState.fireHeld - 1); if (b.b === 'nade') { touchState.nadeHeld = false; if (ev.type === 'pointercancel') putBack(); } touchState.btn.delete(ev.pointerId); }
   };
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   zone.addEventListener('lostpointercapture', ev => { if (touchState.stick && touchState.stick.id === ev.pointerId) releaseStick(); });
@@ -1308,7 +1310,7 @@ const dz = (v, d = 0.15) => Math.abs(v) < d ? 0 : Math.sign(v) * (Math.abs(v) - 
 function pollPad(dt) {
   const p = readPad();
   const st = $('padStatus');
-  if (!p) { if (st && st.dataset.on) { st.textContent = 'No controller found. Pair an Xbox controller over Bluetooth, then press any button on it.'; delete st.dataset.on; } return null; }
+  if (!p) { if (padPrev[5]) putBack(); padPrev = []; if (st && st.dataset.on) { st.textContent = 'No controller found. Pair an Xbox controller over Bluetooth, then press any button on it.'; delete st.dataset.on; } return null; }
   if (st && !st.dataset.on) { st.textContent = 'Controller connected: ' + p.id.slice(0, 40); st.dataset.on = 1; }
   const btn = i => p.buttons[i] ? (p.buttons[i].value > 0.3 || p.buttons[i].pressed) : false;
   const edge = i => btn(i) && !padPrev[i];
@@ -1333,17 +1335,19 @@ const Net = {
   // at: for a grenade, where it went off
   addHit(to, dmg, head, at) { this.hitSeq++; this.hits.push([this.hitSeq, to, dmg, head ? 1 : 0].concat(at ? [r2(at.x), r2(at.y), r2(at.z)] : [])); if (this.hits.length > 12) this.hits.shift(); },
 };
-// tell the others about a throw: [number, who (0 = me, else the id of a bot this phone runs), where from x3, how fast x3]
-function netNade(e, a) { Net.gr.push([++Net.nadeSeq, e === me ? 0 : e.id, ...a]); if (Net.gr.length > 4) Net.gr.shift(); sendPresence(true); }
+// tell the others about a throw: [number, who (0 = me, else the id of a bot this phone runs), where from x3, how fast x3, seconds ago]
+function netNade(e, a) { Net.gr.push([++Net.nadeSeq, e === me ? 0 : e.id, ...a, now()]); sendPresence(true); }
+function nadesOut() { const t = now(); Net.gr = Net.gr.filter(g => t - g[8] < NADES.CFG.fuse); return Net.gr.length ? Net.gr.slice(-8).map(g => [...g.slice(0, 8), r2(t - g[8])]) : null; }
 const lastSeq = l => Array.isArray(l) ? Math.max(0, ...l.map(h => +(h && h[0]) || 0)) : 0;
 // throws the others tell about: the same flight is worked out here, the damage comes from the thrower
 function syncNades(e, pr) {
   e.winding = !!pr.gw;
   for (const g of Array.isArray(pr.gr) ? pr.gr : []) {
-    if (!Array.isArray(g) || g.length !== 8 || !(+g[0] > e.lastNade)) continue;
+    if (!Array.isArray(g) || g.length !== 9 || !(+g[0] > e.lastNade)) continue;
     e.lastNade = +g[0]; const n = g.slice(2).map(Number); if (!n.every(v => Number.isFinite(v) && Math.abs(v) < 500)) continue;
+    if (n[6] < 0 || n[6] >= NADES.CFG.fuse) continue;   // long gone
     const by = g[1] ? ents.find(x => x.id === g[1] && x !== me) : e; if (!by) continue;
-    NADES.launch(by, new V3(n[0], n[1], n[2]), new V3(n[3], n[4], n[5]), false);
+    NADES.launch(by, new V3(n[0], n[1], n[2]), new V3(n[3], n[4], n[5]), false, n[6]);
     if (!by.nd) by.nd = { e: by }; by.nd.p = 1 + NADES.LET; by.nd.held = false; by.nd.armed = true;
   }
   if (!e.winding && e.nd && e.nd.held) e.nd = null;   // they put it back
@@ -1422,7 +1426,7 @@ function presenceObj() {
     st: inM ? (match.over ? 'done' : 'play') : 'lobby', m: inM ? match.def : null, mi: inM ? match.def.id : null,
     p: live ? [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)] : null, yw: live ? r2(me.yaw + (me.rcY || 0)) : null, pt: live ? r2(me.pitch + (me.rcP || 0)) : null,
     po: live ? (me.stance || 0) : 0, hp: live ? Math.round(me.hp) : null, dd: live ? (me.dead ? 1 : 0) : null, w: live ? me.wep.id : null, mv: live ? (me.moving ? 1 : 0) : null, rl: live && me.reloadUntil > now() ? 1 : 0,
-    gw: live && NADES.armed(me) ? 1 : null, gr: live && Net.gr.length ? Net.gr : null,
+    gw: live && NADES.armed(me) ? 1 : null, gr: live ? nadesOut() : null,
     ...(window.VB_VOICE ? VB_VOICE.presence() : null),
     sh: live ? Net.sh : null, hits: live && Net.hits.length ? Net.hits : null, dby: live ? me.dby : null,
   };
@@ -1574,7 +1578,7 @@ function toMenu() {
 }
 function togglePause() {
   if (state !== 'play' || match.over) return;
-  paused = !paused; if (me && me.nd && me.nd.held) NADES.cancel(me);
+  paused = !paused; putBack();
   if (touchState.reset) touchState.reset();
   $('pause').classList.toggle('hide', !paused);
   if (paused) { $('pauseScores').innerHTML = scoreTable(scores()); if (document.pointerLockElement) document.exitPointerLock(); }
@@ -1991,7 +1995,7 @@ function gameFrame(t, dt) {
   } else {
     camera.position.copy(eye); camera.rotation.set(aimPitch, aimYaw, 0);
   }
-  NADES.frame(t, me.nd && me.nd.held && me.nd.p >= 1 && !me.dead ? me : null);
+  NADES.frame(t, me.nd && me.nd.held && me.nd.p >= 1 && i.nadeHold && !me.dead ? me : null);
   if (window.VB_PCAM) { const c = typeof window.VB_PCAM === 'function' ? window.VB_PCAM() : window.VB_PCAM; camera.position.set(...c[0]); camera.lookAt(...c[1]); vm.group.visible = false; }
   // viewmodel
   if (vm.gun) {
