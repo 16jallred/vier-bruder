@@ -1,6 +1,6 @@
 # VIER BRÜDER
 
-A private 4-player military shooter for phones and computers. You can play free-for-all or 2 v 2 on five maps, in first or third person, with touch controls, keyboard and mouse, or an Xbox controller.
+A private 4-player military shooter for phones and computers. You can play free-for-all or Team Deathmatch (Team 1 against Team 2, up to four soldiers each, with bots for the places your squad leaves open) on five maps, in first or third person, with touch controls, keyboard and mouse, or an Xbox controller.
 
 - Play: open the GitHub Pages link, then tap **Add to Home Screen** to get an app icon.
 - Toy Room map: `room.js` draws the ready-lit room in `maps/toyroom/` and turns every soldier and weapon into plastic there (Team 1 green, Team 2 tan); `maps/toyroom.js` holds its spawns and collision boxes. It uses models and materials from Google Scanned Objects and Amazon Berkeley Objects (CC BY 4.0); see [maps/toyroom/CREDITS.txt](maps/toyroom/CREDITS.txt).

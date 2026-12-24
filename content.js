@@ -265,7 +265,9 @@ const dust = {
 const rules = {
   minutes: 5,          // match length
   ffaKills: 15,        // free-for-all: first to this many kills wins
-  teamKills: 25,       // 2 v 2: first team to this many kills wins
+  teamKills: 25,       // Team Deathmatch: first team to this many kills wins, with 4 soldiers. It grows with the match: 8 soldiers = 50
+  teamSize: 4,         // Team Deathmatch: most soldiers on one team, bots included (each map has at least this many start points per team)
+  squadSize: 4,        // most real players in one match
   respawnSeconds: 3,   // earliest you can go back in after you are eliminated
   classPickSeconds: 4, // extra time to pick a class on the death screen before you are sent back in on your own
   regenDelay: 4,       // seconds without damage before health refills
@@ -274,5 +276,15 @@ const rules = {
   voiceFar: 30,        // ... fading to silence at this distance
 };
 
-window.VB_CONTENT = { characters, weapons, classes, maps: [ruins, dust], rules };
+/* ---------- BOTS IN TEAM DEATHMATCH ----------
+   Bots on the side of whoever starts the match are that player's three brothers, with their own weapons.
+   These four fill the other side. ch = which soldier they look like, cls = weapon class */
+const bots = [
+  { name: 'Wolf', ch: 'rust', cls: 'assault' },
+  { name: 'Falke', ch: 'hawk', cls: 'marksman' },
+  { name: 'Luchs', ch: 'blitz', cls: 'rusher' },
+  { name: 'Dachs', ch: 'boom', cls: 'gunner' },
+];
+
+window.VB_CONTENT = { characters, weapons, classes, bots, maps: [ruins, dust], rules };
 })();
