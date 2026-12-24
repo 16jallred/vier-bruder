@@ -1,8 +1,8 @@
 VIER BRÜDER: where the menu music comes from
 
 menu.mp3
-  "Storm Chasers" by Eldritch Grim, https://opengameart.org/content/storm-chasers, given to the public domain under CC0 1.0
-  (https://creativecommons.org/publicdomain/zero/1.0/): free for any use, no credit needed. Thank you anyway.
-  copy used: https://github.com/zuujis-cc0/opengameart-music-24, storm-chasers/
+  "Fight Them Until We Can't" by Zander Noriega, https://opengameart.org/content/fight-them-until-we-cant
+  licence: Creative Commons Attribution 3.0 (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
+  copy used: the Quetoo game data, https://github.com/jdolan/quetoo-data
 
-The track was evened out in loudness and cut so that it loops without a gap.
+Changes made for this game: shortened and cut so that it loops without a gap, treble raised a little, loudness evened out.

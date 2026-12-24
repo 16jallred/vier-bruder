@@ -1,9 +1,9 @@
 /* VIER BRÜDER menu music: music/menu.mp3, one track for the title tap and the lobby.
-   It starts with the tap that leaves the title screen, plays its build-up once, then loops until a match starts, and starts over back in the lobby.
+   It starts with the tap that leaves the title screen, plays its opening once, then loops until a match starts, and starts over back in the lobby.
    Another track: replace music/menu.mp3 and set LOOP to where its loop starts and ends (seconds after its first sound). */
 (function () {
 'use strict';
-const SRC = 'music/menu.mp3', LOOP = [24.8, 79.9999];   // the file repeats itself around both points, so the jump can't be heard
+const SRC = 'music/menu.mp3', LOOP = [10.6669, 80.0003];   // the file repeats itself around both points, so the jump can't be heard
 let AC = null, out = null, talk = null, file = null, net = null, buf = null, job = null, first = 0;
 let want = false, drop = false, src = null, vol = 0.7, at = 0, t0 = 0, busy = 1, tries = 0;
 const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
