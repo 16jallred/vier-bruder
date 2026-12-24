@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>VIER BRÜDER</title>
-<meta name="claude:search" content="A private four-player military shooter for phones and computers, played in first or third person. Players pick one of four bearded soldiers, then fight free-for-all or two-versus-two on three maps: burning city ruins, a desert depot and a snowy base. Works with touch controls, keyboard and mouse, or a Bluetooth game controller, with a practice mode against bots.">
+<meta name="claude:search" content="A private four-player military shooter for phones and computers, played in first or third person. Players pick one of four bearded soldiers, then fight free-for-all or in Team Deathmatch, up to four against four with bots, on maps such as burning city ruins, a desert depot and a snowy base. Works with touch controls, keyboard and mouse, or a Bluetooth game controller, with a practice mode against bots.">
 <meta name="theme-color" content="#120d0b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -96,6 +96,24 @@ label.set input[type=checkbox]{width:22px;height:22px;accent-color:var(--fire)}
 claude-share{margin-left:auto}
 .vrow{margin-top:8px;align-items:center;color:var(--dim);font-size:15px}
 .vrow .pill{color:var(--ink);font-size:17px}
+/* Team Deathmatch: the two teams with their four places, and how many bots */
+#teamBox{margin-top:8px}
+.teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tmc{background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:12px;padding:8px 10px 9px;text-align:left;display:grid;gap:3px;position:relative;transition:transform .12s}
+.tmc:active{transform:scale(.98)}
+.tmc b{font-family:"Black Ops One";font-weight:400;font-size:18px;line-height:1.2;margin-bottom:2px}
+.tmc span{font-size:15px;line-height:1.25;padding:1px 8px;border-left:3px solid rgba(255,255,255,.4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tmc .you{color:var(--fire2);border-color:var(--fire)}
+.tmc .bot{color:#cfc6b8;border-color:rgba(255,255,255,.18)}.tmc .bot i{font-style:normal;font-size:12px;color:var(--dim);margin-left:3px}
+.tmc .open{color:var(--dim);opacity:.6;border-color:rgba(255,255,255,.08)}
+.tmc[aria-pressed=true]{border-color:var(--fire);background:rgba(255,122,26,.18);box-shadow:inset 0 0 0 1px var(--fire)}
+.tmc[aria-pressed=true]::after{content:"\2713";position:absolute;top:8px;right:9px;width:20px;height:20px;border-radius:50%;background:var(--fire);color:#1a0c03;font-size:13px;line-height:20px;text-align:center;font-weight:700}
+#botRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:8px}
+.step{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;padding:3px 4px 3px 12px}
+.step span{flex:1}.step b{min-width:22px;text-align:center;font-family:"Black Ops One";font-weight:400;font-size:20px}
+.step button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);font-size:24px;line-height:1;padding:0}
+.step button:disabled{opacity:.35}
+#teamNote{margin:6px 0 0;font-weight:500;font-size:14px;line-height:1.3;color:var(--dim)}#teamNote:empty{display:none}
 /* squad voice */
 #micTop{position:fixed;z-index:2;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 14px 6px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(12,8,6,.72)}
 #micTop[data-s=on]{color:#9df0b4;border-color:rgba(120,230,150,.55)}
@@ -151,6 +169,8 @@ svg .slash{display:none}
 #feed div{background:linear-gradient(270deg,rgba(9,8,7,.75),rgba(9,8,7,.35));border-right:2px solid rgba(255,255,255,.35);border-radius:4px 2px 2px 4px;padding:1px 8px;white-space:nowrap;display:flex;gap:7px;align-items:center;animation:feedIn .25s ease-out}
 #feed div.me{border-right-color:var(--fire)}
 #feed .k{color:#ffcf8a}#feed .x{color:#ff6a4a;font-size:12px}#feed .v{color:#e8e0d4}
+@media (max-height:430px){#feed div:nth-child(n+4){display:none}}   /* clear of the round buttons */
+#feed .tmUs{color:#8fc9ff}#feed .tmThem{color:#ff9a8c}
 @keyframes feedIn{from{transform:translateX(16px);opacity:0}to{transform:none;opacity:1}}
 #xh{position:absolute;left:50%;top:50%;width:0;height:0}
 #xh i{position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
@@ -242,7 +262,11 @@ td,th{padding:6px 8px;text-align:left;border-bottom:1px solid rgba(255,255,255,.
 th{color:var(--dim);font-weight:600}
 td.n,th.n{text-align:right}
 tr.me td{color:var(--fire2)}
-.tA{color:var(--blue)}.tB{color:var(--red)}
+.tmUs{color:var(--blue)}.tmThem{color:var(--red)}
+.ov.team .box{width:min(860px,100%)}
+.tmScores{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:4px 26px}
+.tmScores th b{font-size:20px}.tmScores th i{font-style:normal;font-family:"Black Ops One";font-weight:400;font-size:24px;margin-left:8px;color:#fff}
+@media (max-height:500px){.ov.team table{font-size:16px}.ov.team td,.ov.team th{padding:3px 6px}.ov.team .box{padding:10px 18px 12px}.ov.team .box h2{margin-bottom:4px;font-size:27px}.ov.team .go{margin-top:10px}}
 #rotate{z-index:40;text-align:center}
 #rotate h2{font-size:30px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -271,16 +295,23 @@ tr.me td{color:var(--fire2)}
     <div class="sec">Mode</div>
     <div class="row">
       <button class="pill" id="mFfa" data-mode="ffa">Free for all</button>
-      <button class="pill" id="mTeam" data-mode="team">Team 2 v 2</button>
-      <span id="teamPick" class="row">
-        <button class="pill" id="tA" data-team="A">Team Alpha</button>
-        <button class="pill" id="tB" data-team="B">Team Bravo</button>
-      </span>
+      <button class="pill" id="mTeam" data-mode="team">Team Deathmatch</button>
+    </div>
+    <div id="teamBox" class="hide">
+      <div class="teams">
+        <button class="tmc" id="tA" data-team="A"></button>
+        <button class="tmc" id="tB" data-team="B"></button>
+      </div>
+      <div id="botRow">
+        <div class="step" role="group" aria-label="Friendly bots"><span>Friendly bots</span><button id="bfLess" aria-label="Fewer friendly bots">−</button><b id="bfN" aria-live="polite">3</b><button id="bfMore" aria-label="More friendly bots">+</button></div>
+        <div class="step" role="group" aria-label="Enemy bots"><span>Enemy bots</span><button id="beLess" aria-label="Fewer enemy bots">−</button><b id="beN" aria-live="polite">4</b><button id="beMore" aria-label="More enemy bots">+</button></div>
+      </div>
+      <p id="teamNote"></p>
     </div>
     <div class="row vrow">Voice in the match
       <button class="pill" id="vrNear" data-vr="near">Nearby players</button>
       <button class="pill" id="vrAll" data-vr="all">Everyone</button>
-      <span id="vrTeam" class="hide">Your teammate only</span>
+      <span id="vrTeam" class="hide">Your own team only</span>
     </div>
 
     <div class="sec">Map</div>
@@ -289,7 +320,7 @@ tr.me td{color:var(--fire2)}
     <div class="sec">Squad online now</div>
     <ul id="lobbyList"></ul>
     <div id="net">Connecting to your squad…</div>
-    <div id="joinBar" class="hide"><span id="joinTxt">A match is running</span><button class="btn main" id="joinBtn">Join match</button></div>
+    <div id="joinBar" class="hide"><span id="joinTxt">A match is running</span><button class="btn main" id="joinBtn">Join match</button><span id="joinTeams" class="row hide"><button class="btn main" id="joinA">Join Team 1</button><button class="btn main" id="joinB">Join Team 2</button></span></div>
 
     <div id="voice">
       <div class="sec">Squad voice</div>
@@ -332,6 +363,7 @@ tr.me td{color:var(--fire2)}
         <li>Phone: left thumb moves, swipe the right side to look, red button fires (you can drag while firing). The person button crouches: tap it twice quickly to lie down, and jump to get back up. The microphone button next to pause turns your mic on and off.</li>
         <li>Xbox controller: left stick move, right stick look, RT fire, LT aim, A jump, B crouch (twice to lie down), X reload, Y swap weapon, R3 first or third person, D-pad down mic on or off, Menu pause.</li>
         <li>Computer: WASD move, mouse look (click to lock), left click fire, right click aim, Space jump, C or Ctrl crouch (twice to lie down), R reload, Q or 1/2 swap, V camera, M mic on or off, Esc pause.</li>
+        <li>Team Deathmatch: tap Team 1 or Team 2, and choose 0 to 3 friendly bots and 0 to 4 enemy bots. A team has four places and a match takes up to four real players. Teammates have blue names and can't hurt each other. Practice vs bots is just you; Start match also lets your squad join.</li>
         <li>When you are eliminated: pick any weapon class for your next life, then press Deploy (A on a controller, Space on a computer). You go back in on your own after a few seconds.</li>
       </ul>
       <p>Voice: your mic is off every time the game opens, until you turn it on. It goes quiet while the game is in the background. Headphones stop the others hearing your game sounds.</p>
