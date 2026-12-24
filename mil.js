@@ -131,7 +131,7 @@ W.hooks.end.push((m, g) => {
     geo.setAttribute('position', new T.Float32BufferAttribute(b.P, 3)); geo.setAttribute('normal', new T.Float32BufferAttribute(b.N, 3));
     geo.setAttribute('uv', new T.Float32BufferAttribute(b.U, 2));
     if (b.vc) geo.setAttribute('color', new T.Float32BufferAttribute(b.C, 3));
-    if (b.lit) geo.setAttribute('aLit', new T.BufferAttribute(W.bake(b.P, b.N), 3));
+    if (b.lit) geo.setAttribute('aLit', new T.BufferAttribute(W.bake(b.P, b.N), 4));
     geo.setIndex(b.n > 65000 ? new T.Uint32BufferAttribute(b.I, 1) : new T.Uint16BufferAttribute(b.I, 1)); geo.computeBoundingSphere();
     const mat = b.mat; if (mat.userData.env) { mat.envMap = W.env; mat.needsUpdate = true; }
     const me = new T.Mesh(geo, mat); me.castShadow = !mat.userData.noShadow; me.receiveShadow = !mat.userData.noRecv;

@@ -36,9 +36,30 @@ const save = k => store.set(k, S[k]);
 /* ---------------- renderer ---------------- */
 const canvas = $('game');
 let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); }
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: store.get('hq', true) !== false, powerPreference: 'high-performance' }); }
 catch (e) { $('bootMsg').textContent = 'This device could not start 3D graphics (WebGL).'; return; }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, store.get('hq', true) ? 1.5 : 1));
+/* Sharpness: how many dots are drawn per point of the screen. High quality starts at 1.5 and then follows the phone: up to 2
+   while pictures keep coming on time, down to 1 when they don't. A step that didn't help (or cost too much) is taken back for good. */
+const Sharp = {
+  r: 1, max: 2, min: 1, dt: [], good: 0, slow: 0, was: 0, last: 0,
+  start(hq) { this.max = Math.min(window.devicePixelRatio || 1, hq ? 2 : 1); this.min = Math.min(1, this.max); this.dt.length = this.good = this.slow = this.was = 0; this.set(Math.min(this.max, hq ? 1.5 : 1)); },
+  set(r) { this.r = r; renderer.setPixelRatio(r); },
+  frame(now) {   // called for every picture of a running match
+    const d = now - this.last; this.last = now; if (d <= 0 || d > 120) { this.dt.length = 0; return; }
+    if (this.dt.push(d) < 100) return;
+    const m = this.dt.sort((a, b) => a - b)[60]; this.dt.length = 0;
+    if (this.was) {   // the first look after a step
+      const w = this.was; this.was = 0;
+      if (w > 0 && m > 19.5) { this.max = this.r - 0.25; this.set(this.max); return; }              // sharper was too slow
+      if (w < 0 && m > -w * 0.93) { this.min = this.r + 0.25; this.set(this.min); return; }         // less sharp did not make it faster: something else holds it
+    }
+    this.good = m < 17.6 ? this.good + 1 : 0; this.slow = m > 23 ? this.slow + 1 : 0;
+    if (this.good >= 3 && this.r + 0.25 <= this.max) { this.good = 0; this.was = 1; this.set(this.r + 0.25); }
+    else if (this.slow >= 2 && this.r - 0.25 >= this.min) { this.slow = 0; this.was = -m; this.set(this.r - 0.25); }
+  },
+};
+window.VB_RATIO = () => Sharp.r;
+Sharp.start(store.get('hq', true) !== false);
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 500);
@@ -356,7 +377,7 @@ function moveAxis(e, ax, d) {
   for (const b of world.boxes) {
     if (!overlap(e, b)) continue;
     const rise = b.mx[1] - e.pos.y;
-    if (rise > 0 && rise <= (e.inWater ? 1.8 : STEP) && ((rise <= STEP && inFoot(x0, z0, b, RAD)) || ((e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])))) { e.pos.y = b.mx[1]; continue; }   // low enough to step on, or already standing over it
+    if (rise > 0 && rise <= (e.inWater ? 1.8 : STEP) && ((rise <= STEP && inFoot(x0, z0, b, RAD) && !(world.terr && blockedAt(e, b.mx[1]))) || ((e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])))) { e.pos.y = b.mx[1]; continue; }   // low enough to step on, or already standing over it
     if (b.o) { pushOut(e.pos, b.o, RAD, x0, z0); continue; }
     const lo = b.mn[i] - RAD, hi = b.mx[i] + RAD, from = i ? z0 : x0;
     if (d > 0 ? from <= lo + 0.002 : from >= hi - 0.002) { e.pos[ax] = d > 0 ? lo - 0.001 : hi + 0.001; continue; }
@@ -1725,7 +1746,7 @@ function setupMenu() {
   $('padSens').addEventListener('input', e => { S.padSens = +e.target.value; save('padSens'); });
   $('invert').addEventListener('change', e => { S.invert = e.target.checked; save('invert'); });
   $('startTp').addEventListener('change', e => { S.tp = e.target.checked; save('tp'); });
-  $('hq').addEventListener('change', e => { S.hq = e.target.checked; save('hq'); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, S.hq ? 1.5 : 1)); if (window.VB_CHARS && VB_CHARS.setLowDetail) VB_CHARS.setLowDetail(!S.hq); resize(); buildMenuScene(); });
+  $('hq').addEventListener('change', e => { S.hq = e.target.checked; save('hq'); Sharp.start(S.hq); if (window.VB_CHARS && VB_CHARS.setLowDetail) VB_CHARS.setLowDetail(!S.hq); resize(); buildMenuScene(); });
   $('startBtn').addEventListener('click', () => { const d = newMatchDef(); joinedIds.add(d.id); startMatch(d, false); });
   $('practiceBtn').addEventListener('click', () => { const d = newMatchDef(); d.id = 'practice'; d.t = Date.now() + 2000; startMatch(d, true); });
   $('joinBtn').addEventListener('click', () => { try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} });
@@ -1987,6 +2008,7 @@ function loop() {
   if (world.sun) placeSun();
   if (world.skyDome) world.skyDome.position.copy(camera.position);
   renderer.render(scene, camera);
+  if (state !== 'menu') Sharp.frame(performance.now());
 }
 
 /* ---------------- boot ---------------- */
