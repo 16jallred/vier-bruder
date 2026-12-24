@@ -27,7 +27,7 @@ const S = {
   sens: store.get('sens', 1), padSens: store.get('padSens', 1), invert: store.get('invert', false),
   tp: store.get('tp', false), hq: store.get('hq', true), mode: store.get('mode', 'ffa') === 'team' ? 'team' : 'ffa', map: MAPS[store.get('map', '')] ? store.get('map') : C.maps[0].id,
   cls: store.get('cls', {}) || {}, vr: store.get('vr', 'near') === 'all' ? 'all' : 'near',
-  vol: clamp(+store.get('vol', 1), 0, 1.5) || 0,
+  vol: clamp(+store.get('vol', 1), 0, 1.5) || 0, mus: clamp(+store.get('mus', 0.7), 0, 1) || 0,
   bf: clamp(Math.round(+store.get('bf', 3)), 0, 3) || 0, be: clamp(Math.round(+store.get('be', 4)), 0, 4) || 0,   // Team Deathmatch: friendly and enemy bots
 };
 // the weapon class a soldier plays with: the player's pick for that soldier, else the soldier's own class
@@ -652,9 +652,11 @@ function setViewGun(wid) {
 // all sounds are recordings played by sfx.js; volumes and timing live there
 let AC = null;
 const SFX = window.VB_SFX;
+// music.js plays the lobby music; the game starts without it too (a file lost on a bad connection)
+const MUSIC = window.VB_MUSIC || { ready: Promise.resolve(), attach() {}, play() {}, stop() {}, setVolume() {} };
 function audioInit() {
   try {
-    if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); SFX.setVolume(S.vol); SFX.use(camera); SFX.attach(AC); }
+    if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); SFX.setVolume(S.vol); SFX.use(camera); SFX.attach(AC); MUSIC.setVolume(S.mus); MUSIC.attach(AC); }
     if (AC.state !== 'running') { const p = AC.resume(); if (p && p.catch) p.catch(() => {}); }
   } catch (e) { AC = null; }
 }
@@ -1772,6 +1774,7 @@ function startMatch(def, practice, first) {   // first: this phone started the m
   refreshTags();
   Net.hits = []; Net.sh = null; Net.gr = []; NADES.warm();
   if (window.VB_INTRO) VB_INTRO();   // never leave the title screen over a match
+  MUSIC.stop();
   state = 'play'; paused = false; menuOffset = false; resize();
   $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide');
   $('hpWho').textContent = (S.name || 'You') + ' · ' + CHAR[S.ch].name + (team ? ' · ' + teamName(S.tm) : '');
@@ -1818,7 +1821,7 @@ function endMatch() {
   sendPresence(true);
 }
 function toMenu() {
-  state = 'menu'; match = null; paused = false; SFX.cancel(); SFX.talk(false); if (touchState.reset) touchState.reset();
+  state = 'menu'; match = null; paused = false; SFX.cancel(); SFX.talk(false); MUSIC.play(); if (touchState.reset) touchState.reset();
   clearEnts();
   closeDeath(); renderMenu();   // the class may have changed during the match
   $('hud').classList.add('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide'); $('rotate').classList.add('hide');
@@ -2003,7 +2006,7 @@ function renderMenu() {
   renderTeams();
   ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode === 'team'); });
   $('vrTeam').classList.toggle('hide', S.mode !== 'team');
-  $('sfxVol').value = S.vol; $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
+  $('sfxVol').value = S.vol; if ($('musVol')) $('musVol').value = S.mus; $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
 }
 /* Team Deathmatch in the lobby: who stands on which team. It also shows when a squad mate has it picked, because whoever
    presses Start brings everyone along and you should have chosen your side by then */
@@ -2050,7 +2053,7 @@ function renderLobby() {
     jb.dataset.m = JSON.stringify(m);
     // a new match brings the lobby along. Team Deathmatch has room for four real players: those in it plus the ones ahead of me in line
     const line = peers.filter(p => p.presence.st === 'lobby' && p.peer < Net.me).length;
-    if (!joinedIds.has(m.id) && Date.now() - m.t < 8000 && (!isTeam || inIt.length + line < SQUAD)) { joinedIds.add(m.id); joinMatch(m); }
+    if (window.VB_INTRO && !joinedIds.has(m.id) && Date.now() - m.t < 8000 && (!isTeam || inIt.length + line < SQUAD)) { joinedIds.add(m.id); joinMatch(m); }
   } else jb.classList.add('hide');
 }
 const joinedIds = new Set();
@@ -2075,6 +2078,7 @@ function setupMenu() {
   [['bf', 3], ['be', TEAM_MAX]].forEach(([k, max]) => [['Less', -1], ['More', 1]].forEach(([w, d]) => $(k + w).addEventListener('click', () => { S[k] = clamp(S[k] + d, 0, max); save(k); renderTeams(); sendPresence(true); })));
   ['A', 'B'].forEach(t => $('join' + t).addEventListener('click', () => { S.tm = t; save('tm'); try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} }));
   $('sfxVol').addEventListener('input', e => { S.vol = +e.target.value; save('vol'); SFX.setVolume(S.vol); });
+  if ($('musVol')) $('musVol').addEventListener('input', e => { S.mus = +e.target.value; save('mus'); MUSIC.setVolume(S.mus); });
   $('sfxVol').addEventListener('change', () => SFX.play('shot_rifle', { v: 0.7, own: true }));
   $('sens').addEventListener('input', e => { S.sens = +e.target.value; save('sens'); });
   $('padSens').addEventListener('input', e => { S.padSens = +e.target.value; save('padSens'); });
@@ -2400,7 +2404,8 @@ if (window.VB_VOICE) VB_VOICE.init({
 netInit();
 if (window.VB_CHARS) window.VB_CHARS.onProgress = f => { $('bootMsg').textContent = 'Loading soldiers ' + Math.round(f * 100) + '%'; $('bootFill').style.width = Math.max(3, Math.round(f * 100)) + '%'; };
 $('bootMsg').textContent = 'Loading soldiers';
-Promise.resolve(window.VB_CHARS ? window.VB_CHARS.ready : false).then(() => {
+const musicIn = () => Promise.race([MUSIC.ready, new Promise(r => setTimeout(r, 3000))]);   // the tap should find the music ready, but a slow connection waits 3 s at most
+Promise.resolve(window.VB_CHARS ? window.VB_CHARS.ready : false).then(musicIn).then(() => {
   if (window.VB_CHARS && VB_CHARS.setLowDetail && !HQ()) VB_CHARS.setLowDetail(true);
   buildMenuScene();
   resize();
@@ -2409,7 +2414,7 @@ Promise.resolve(window.VB_CHARS ? window.VB_CHARS.ready : false).then(() => {
   $('bootFill').style.width = '100%'; $('bootProg').classList.add('hide'); $('bootMsg').classList.add('hide'); $('bootGo').classList.remove('hide');
   let gone = false;
   const go = () => {
-    if (gone) return; gone = true; audioInit(); SFX.play('ui_go', { v: 0.45, wait: true, own: true, jit: 0 });
+    if (gone) return; gone = true; audioInit(); SFX.play('ui_go', { v: 0.45, wait: true, own: true, jit: 0 }); if (state === 'menu') MUSIC.play();
     removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true);
     const b = $('boot'); b.classList.add('out'); setTimeout(() => b.remove(), 480);
   };

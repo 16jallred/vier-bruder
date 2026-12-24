@@ -1,0 +1,8 @@
+VIER BRÜDER: where the menu music comes from
+
+menu.mp3
+  "Storm Chasers" by Eldritch Grim, https://opengameart.org/content/storm-chasers, given to the public domain under CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/): free for any use, no credit needed. Thank you anyway.
+  copy used: https://github.com/zuujis-cc0/opengameart-music-24, storm-chasers/
+
+The track was evened out in loudness and cut so that it loops without a gap.
