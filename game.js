@@ -2046,7 +2046,7 @@ function loop() {
 /* ---------------- boot ---------------- */
 if (HELI) HELI.init({
   scene, world, ents, get me() { return me; }, get match() { return match; }, now, rayWorld, rayBox, addCol, applyDamage, hitMarker, toast, boom, puff, SFX,
-  sendHit: (id, d) => Net.addHit(id, d, false), send: () => sendPresence(true), freeAt: e => !blockedAt(e, e.pos.y), standUp: e => { e.stance = 0; e.stF = 0; },
+  sendHit: (id, d, by) => { if (by === me) Net.addHit(id, d, false); }, send: () => sendPresence(true), freeAt: e => !blockedAt(e, e.pos.y), standUp: e => { e.stance = 0; e.stF = 0; },
   // me getting in or out: gun, crosshair and touch buttons follow
   seated() { if (!me) return; touchState.aimToggle = false; me.rcP = me.rcY = 0; me.model.root.visible = tpView() || me.dead; SFX.cancel(); },
   keyNames: () => isTouch && !padActive ? ['', ''] : padActive ? ['X', '\u2191'] : ['F', 'E'],

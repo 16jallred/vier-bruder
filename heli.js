@@ -128,7 +128,7 @@ function hurt(d, by) {                                 // only on the phone that
 function hit(d, by) {                                  // somebody's bullets or blast
   if (!live() || s.wreck > 0 || G.match.over || friend(by)) return; d = Math.round(d); if (d <= 0) return;
   const kill = s.hp <= d;
-  if (mine()) hurt(d, by && by.id); else if (by === G.me) G.sendHit('heli', d);
+  if (mine()) hurt(d, by && by.id); else G.sendHit('heli', d, by);
   if (by === G.me) G.hitMarker(false, kill);
 }
 function burst() {                                     // it breaks up: a blast, green pieces, everyone inside goes with it
