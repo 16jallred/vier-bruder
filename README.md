@@ -7,6 +7,7 @@ A private 4-player military shooter for phones and computers. You can play free-
 - Helicopter: `heli.js` (flying, seats, damage, online). A map gets one with `heli: { x, y, z, yaw }`; so far only the Toy Room has one.
 - Content (maps, weapons, soldiers, rules): `content.js`
 - Engine: `game.js`. Soldiers, first-person arms and weapon models: `chars.js`, with the files in `soldiers/` and `guns/`
+- Grenades: `grenade.js` (throw, bounces, blast, how bots use them). Every soldier starts each life with two; `grenade` in `content.js` sets how many, the fuse, the damage and the reach. Phone: hold the grenade button, drag to aim, let go. Xbox controller: RB. Keyboard: G.
 - Sounds: `sfx.js` (mixer, and a list of which recording plays when) with the recordings in `sounds/`
 - Menu music: `music.js` with one track, `music/menu.mp3`. It starts with the tap on the title screen, loops in the lobby and stops when a match starts.
 - Squad voice chat: `voice.js` (and `voice-worklet.js`). Voices go straight from phone to phone, encrypted. Each phone needs the squad voice code once; the code is made in the game's lobby and is never stored in this repository. `rules.voiceNear` and `rules.voiceFar` in `content.js` set how far nearby voices carry in free-for-all.

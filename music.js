@@ -4,20 +4,23 @@
 (function () {
 'use strict';
 const SRC = 'music/menu.mp3', LOOP = [14.9, 152.5];   // the file repeats itself around both points, so the jump can't be heard
-let AC = null, out = null, talk = null, file = null, buf = null, job = null, first = 0;
-let want = false, drop = false, src = null, vol = 0.7, at = 0, t0 = 0, busy = 1;
+let AC = null, out = null, talk = null, file = null, net = null, buf = null, job = null, first = 0;
+let want = false, drop = false, src = null, vol = 0.7, at = 0, t0 = 0, busy = 1, tries = 0;
 const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
 
 /* ---------------- loading: fetched and unpacked while the title screen is up, so the tap already has its music ---------------- */
-const fetched = fetch(SRC).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(b => { file = b; });
+function get() {   // a download that broke off is tried again
+  return net = net || fetch(SRC).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(b => { file = b; }).catch(e => { net = null; throw e; });
+}
 function load() {   // unpacked it takes about 60 MB, so a match lets go of it and the lobby unpacks it again
   if (buf) return Promise.resolve();
-  return job = job || fetched.then(() => new Promise((yes, no) => {
+  return job = job || get().then(() => new Promise((yes, no) => {
+    if (drop) return no();   // a match began meanwhile
     const ac = AC || new Off(1, 1, 48000), p = ac.decodeAudioData(file.slice(0), yes, no); if (p && p.catch) p.catch(no);
   })).then(a => {
     const d = a.getChannelData(0); let i = 0; while (i < d.length && Math.abs(d[i]) < 0.02) i++;   // MP3 adds a little silence at the front
     first = i < d.length ? i / a.sampleRate : 0; job = null; if (!drop) buf = a; if (want) begin();
-  }).catch(() => { job = null; });
+  }).catch(() => { job = null; if (want && tries++ < 5) setTimeout(() => { if (want) load(); }, 4000); });
 }
 const ready = load();
 
@@ -39,11 +42,10 @@ function end(secs) {
   at = now - t0; if (at > LOOP[1]) at = LOOP[0] + (at - LOOP[0]) % (LOOP[1] - LOOP[0]);
   try { s.fade.cancelScheduledValues(now); s.fade.setTargetAtTime(0, now, secs / 4); s.stop(now + secs * 1.6); } catch (e) {}
 }
-function play() { if (want) return; want = true; drop = false; at = 0; if (buf) begin(); else load(); }
+function play() { if (want) return; want = true; drop = false; at = tries = 0; if (buf) begin(); else load(); }
 function stop(secs = 1.6) {
-  if (!want) return; want = false;
+  drop = true; buf = null; if (!want) return; want = false;
   end(src && AC.currentTime - t0 < 0.1 ? 0.02 : secs);   // straight from the title into a match: not a sound
-  drop = true; buf = null;
 }
 // the music never plays on behind another app
 document.addEventListener('visibilitychange', () => { if (!want) return; if (document.hidden) end(0.05); else { wake(); begin(); } });
