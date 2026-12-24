@@ -1,6 +1,6 @@
 /* VIER BRÜDER — vehicles.
-   Helicopters circle the sky of Dust Yard, Frost Base and Ruins nose first, banking into the turn, rotors blurred.
-   Parked cars (Willow Run) and burnt-out wrecks (Ruins) are lofted from cross-sections: smooth panels, real wheel
+   Helicopters circle the sky of Dust Yard and Frost Base nose first, banking into the turn, rotors blurred.
+   Parked cars (Willow Run) and burnt-out wrecks are lofted from cross-sections: smooth panels, real wheel
    arches, glass set between pillars, wrap-around lamps, tyres with alloy wheels, grilles, plates and mirrors.
    Every parked vehicle on a map merges into a few meshes by material; each helicopter is its own animated group.
    Kinds: heli {r, h, speed, paint?}, car {x, z, a, c?, type: sedan|suv|pickup}; wrecks replace the 'wreck' prop. */
@@ -492,7 +492,7 @@ W.kinds.car = (d, g, anim, col) => {
   const G = S.gh; colBoxF(col, d.x, d.z, d.a || 0, (G.a + G.c) / 2, 0, G.a - G.c - 0.1, S.hw * 2 - 0.2, G.roof - belt, belt);
   return true;
 };
-// burnt-out wrecks on Ruins: the 'wreck' boxes become sedan shells sitting on their rims
+// burnt-out wrecks: the 'wreck' boxes become sedan shells sitting on their rims
 W.propKinds.wreck = (b, g) => {
   if (b.y > 0.5) return true;   // the cabin box of a wreck: the shell below already covers it
   if (!SK) return false;
@@ -522,7 +522,7 @@ function heliSection(x, N, cowl) {
   }
   return pts;
 }
-const HELI_PAINT = { dust: '#7d7258', frost: '#5f666b', ruins: '#3d4229' };
+const HELI_PAINT = { dust: '#7d7258', frost: '#5f666b' };
 const heliMats = {};
 function heliMat(key, paint) {
   const k = key + '|' + paint; if (heliMats[k]) return heliMats[k];
@@ -627,7 +627,7 @@ function buildHeli(paint) {
   return { root, body, rotor, tail, beacon };
 }
 W.kinds.heli = (d, g, anim) => {
-  const paint = d.paint || HELI_PAINT[mapId] || HELI_PAINT.ruins;
+  const paint = d.paint || HELI_PAINT[mapId] || '#3d4229';
   const h = buildHeli(paint); h.root.userData.fly = true; g.add(h.root);
   const dir = Math.sign(d.speed || 0.1), ph = rnd() * 6.28, bank = d.bank != null ? d.bank : 0.17;
   let a = ph;

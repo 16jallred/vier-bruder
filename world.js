@@ -633,46 +633,15 @@ function backdrop(m, g) {
       return (dune + mesa) * Math.sin(Math.min(1, t * 3) * Math.PI / 2) - 0.05;
     }, (y, t) => one.clone().multiplyScalar(0.97 + Math.min(y, 8) * 0.006).lerp(mesaC, Math.max(0, Math.min(1, (y - 9) / 8))));
     mesh(geo, gmat(), g, false).receiveShadow = false;
-  } else if (id === 'ruins') {
-    const geo = ring(S2 + 6, 120, 64, 4, (a, t) => 1.5 * ns(a, 9, ph[0]) * Math.min(1, t * 3) - 0.05, (y) => one.clone().multiplyScalar(0.9 + y * 0.05));
-    mesh(geo, gmat(), g, false).receiveShadow = false;
   }
 }
 
-/* city building for the skyline (replaces plain 'tower' boxes): concrete with window grid */
-let winTex = null;
-function windows() {
-  if (winTex) return winTex;
-  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const x = c.getContext('2d');
-  x.fillStyle = '#6d6862'; x.fillRect(0, 0, 256, 512);
-  for (let r = 0; r < 16; r++) for (let k = 0; k < 8; k++) {
-    const lit = Math.random(); x.fillStyle = lit < 0.08 ? '#ffb45a' : lit < 0.5 ? '#1b1a1c' : '#2c2a2b';
-    if (Math.random() < 0.08) continue;
-    x.fillRect(k * 32 + 6, r * 32 + 8, 20, 18);
-  }
-  x.fillStyle = 'rgba(0,0,0,0.25)'; for (let r = 0; r < 16; r++) x.fillRect(0, r * 32 + 29, 256, 3);
-  winTex = new T.CanvasTexture(c); winTex.wrapS = winTex.wrapT = T.RepeatWrapping; return winTex;
-}
 W.decor = (d, g, anim, col) => {
   if (W.kinds[d.t]) return W.kinds[d.t](d, g, anim, col || (() => {})) !== false;
   if (d.t === 'tree') return W.tree(d, g);
   if (d.t === 'fire' && anim) { fire(d, g, anim); return true; }
   if (d.t === 'radar' && anim) { radar(d, g, anim); return true; }
-  if (d.t === 'tower' && ctx && ctx.m.id !== 'ruins') { rockFormation(d, g, ctx.m.id); return true; }
-  if (d.t === 'tower') {
-    const city = ctx && ctx.m.id === 'ruins';
-    const geo = boxM(12, d.h, 12), uv = geo.attributes.uv;
-    if (city) { for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 12, uv.getY(i) / 12); }
-    const t = city ? windows() : null;
-    const m = city ? new T.MeshStandardMaterial({ map: t, color: '#ffffff', roughness: 0.9, emissive: '#ff9a40', emissiveMap: t, emissiveIntensity: 0.35 })
-      : mat('concrete', d.c || '#c9b28a', { tint: 0.7 });
-    const me = new T.Mesh(geo, m); me.position.set(d.x, d.h / 2, d.z); g.add(me);
-    const top = new T.Mesh(boxM(6, 5, 7), city ? m : mat('concrete', d.c || '#c9b28a', { tint: 0.7 })); top.position.set(d.x + 3, d.h + 2.5, d.z - 2); g.add(top);
-    if (city) { // broken floors: a jagged notch on one corner
-      const n = new T.Mesh(boxM(5, 6, 5), plain('#2a2522', 1)); n.position.set(d.x - 4, d.h - 2, d.z + 4); n.rotation.y = 0.3; g.add(n);
-    }
-    return true;
-  }
+  if (d.t === 'tower' && ctx) { rockFormation(d, g, ctx.m.id); return true; }
   return false;
 };
 
@@ -681,10 +650,10 @@ W.ground = m => {
   const gr = m.groundTex || {};   // a map can name its own ground texture: { name, tile, lerp, mul, ns }
   const name = gr.name || (m.id === 'dust' ? 'sand' : m.id === 'frost' ? 'snowground' : 'dirt');
   const tl = gr.tile || PHOTO_TILE[name] || 9, rep = [500 / tl, 500 / tl], map = tex(name, false, rep), nmap = tex(name, true, rep);
-  const tint = new T.Color('#ffffff').lerp(new T.Color(m.ground), gr.lerp != null ? gr.lerp : m.id === 'ruins' ? 0.35 : 0.25);
+  const tint = new T.Color('#ffffff').lerp(new T.Color(m.ground), gr.lerp != null ? gr.lerp : 0.25);
   tint.multiplyScalar(gr.mul || (m.id === 'dust' ? 0.6 : m.id === 'frost' ? 0.5 : 1));
   const gm = new T.MeshStandardMaterial({ color: tint, map, normalMap: nmap, roughness: 0.95, metalness: 0 });
-  const ns = gr.ns || (m.id === 'ruins' ? 0.75 : m.id === 'frost' ? 1.8 : 1.3); gm.normalScale.set(ns, ns);
+  const ns = gr.ns || (m.id === 'frost' ? 1.8 : 1.3); gm.normalScale.set(ns, ns);
   return gm;
 };
 // shared with town.js
