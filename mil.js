@@ -1,13 +1,11 @@
-/* VIER BRÜDER — real buildings for Dust Yard, Frost Base and Ruins.
+/* VIER BRÜDER — real buildings for Dust Yard and Frost Base.
    Every building is one spec in a map's decor list (content.js). The same wall pieces become what you see
    and what stops players and bullets, so windows and doors are real openings and nothing is a bare box.
    Pieces that share a material are merged into one mesh per map: every building on a map costs a handful
    of draw calls. Colliders go to the engine through col({x, z, w, d, h, y, a, see}).
    Kinds: bldg (walls with doors/windows, flat or gable roof, parapet, snow, signs, lamps, AC units, interior),
    stairs (concrete flight with steel handrails), canopy (corrugated roof on posts), rail (steel railing),
-   truck, cabin, genset, ruinwall / ruinroom (jagged broken walls with plaster falling off stone),
-   facade (multi-storey bombed-out outer walls with floor slabs, soot and rebar), column, beam, slab,
-   fountain, skyline (ruined towers on the horizon), floor (a textured floor pad), debris. */
+   truck, cabin, genset. */
 (() => {
 'use strict';
 const T = window.THREE, W = window.VB_WORLD;
@@ -200,14 +198,6 @@ function grilleTex() {
     x.strokeStyle = '#6d6f6b'; x.lineWidth = 6; x.strokeRect(3, 3, w - 6, h - 6);
   }, false);
 }
-function sootTex() {
-  return ctex('soot', 64, 128, (x, w, h) => {
-    const g = x.createLinearGradient(0, h, 0, 0); g.addColorStop(0, 'rgba(10,8,6,0.85)'); g.addColorStop(0.45, 'rgba(10,8,6,0.45)'); g.addColorStop(1, 'rgba(10,8,6,0)');
-    x.fillStyle = g; x.fillRect(0, 0, w, h);
-    const r = x.createLinearGradient(0, 0, w, 0); r.addColorStop(0, 'rgba(0,0,0,1)'); r.addColorStop(0.25, 'rgba(0,0,0,0)'); r.addColorStop(0.75, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,1)');
-    x.globalCompositeOperation = 'destination-out'; x.fillStyle = r; x.fillRect(0, 0, w, h);
-  }, false);
-}
 function netTex() {
   return ctex('camonet', 256, 256, (x, w, h) => {
     x.clearRect(0, 0, w, h);
@@ -217,16 +207,6 @@ function netTex() {
       x.beginPath(); x.ellipse(0, 0, 6 + Math.random() * 7, 3 + Math.random() * 3, 0, 0, 7); x.fill(); x.restore();
     }
     x.strokeStyle = '#2b2b22'; x.lineWidth = 1.5; for (let i = 0; i < w; i += 12) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, h); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(w, i); x.stroke(); }
-  });
-}
-function windowsTex() {   // far towers: a facade of dark, broken and burning windows
-  return ctex('ruinwin', 128, 256, (x, w, h) => {
-    x.fillStyle = '#5a5049'; x.fillRect(0, 0, w, h);
-    for (let r = 0; r < 16; r++) for (let c = 0; c < 6; c++) {
-      const k = Math.random(); x.fillStyle = k < 0.06 ? '#ff8a32' : k < 0.12 ? '#c25a26' : k < 0.5 ? '#141210' : '#24201d';
-      x.fillRect(4 + c * 21, 4 + r * 16, 13, 9);
-    }
-    for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(15,12,10,0.5)'; x.fillRect(Math.random() * w, Math.random() * h, 8 + Math.random() * 30, 4 + Math.random() * 30); }
   });
 }
 const MATS = {
@@ -247,7 +227,6 @@ const MATS = {
   olive: () => pm(kc('#59603f', 0.95), 0.6, 0.25, { env: 0.3 }),
   oliveT: () => texMat('paint', 2, kc('#7f8760', 0.78), { rough: 0.6, metal: 0.25, env: 0.35, ns: 0.6 }),
   glassDk: () => pm(kc('#20282c', 1), 0.12, 0.7, { env: 1.0 }),
-  fstone: () => texMat('concrete', 2.7, kc('#cdbfa8', 0.64), { ns: 1.1 }),
   trim: () => pm(kc('#6f706a', 0.95), 0.6, 0.3),
   doorM: () => texMat(alt('rustmetal', 'metal'), 1, kc('#7d8a6e', 0.85), { rough: 0.55, metal: 0.4, env: 0.4 }),
   wood: () => texMat('wood', 1.5, kc('#c9a27a', 0.9)),
@@ -263,23 +242,9 @@ const MATS = {
   sign: () => { const m = new T.MeshStandardMaterial({ map: signTex(), roughness: 0.6, metalness: 0.2 }); m.color = kc('#ffffff', 0.85); m.userData.noShadow = true; return m; },
   grille: () => { const m = new T.MeshStandardMaterial({ map: grilleTex(), roughness: 0.5, metalness: 0.5 }); m.color = kc('#ffffff', 0.8); m.userData.env = true; m.envMapIntensity = 0.4; return m; },
   net: () => { const m = new T.MeshStandardMaterial({ map: netTex(), alphaTest: 0.5, side: T.DoubleSide, roughness: 0.95 }); m.color = kc('#ffffff', 0.85); return m; },
-  // ruins
-  stone: () => texMat(alt('brokenwall', 'brick'), 3, kc('#e8e0d6', 0.82), { ns: 1.2 }),
-  brick: () => texMat('brick', 1, kc('#e6d6cc', 0.72), { ns: 1.1 }),
-  plasterR: () => texMat(alt('plaster', 'stucco'), 2.2, kc('#cfc2ad', 0.7), { ns: 0.9 }),
-  plasterB: () => texMat(alt('plaster', 'stucco'), 2.2, kc('#b19e88', 0.7), { ns: 0.9 }),
-  plasterG: () => texMat(alt('plaster', 'stucco'), 2.2, kc('#a3a59c', 0.7), { ns: 0.9 }),
-  ruinSlab: () => texMat('concrete', 2.7, kc('#8a847b', 0.58)),
-  ruinFloor: () => texMat(alt('floor', 'concrete'), 5, kc('#c8bfb2', 0.75), { ns: 0.8, layer: 1, noShadow: true }),
-  rebar: () => pm(kc('#4a2e22', 1), 0.8, 0.4),
-  soot: () => { const m = new T.MeshBasicMaterial({ map: sootTex(), transparent: true, depthWrite: false }); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; m.userData.noShadow = true; return m; },
-  charred: () => pm(kc('#2b2622', 1), 0.95, 0.05),
-  tower: () => { const t = windowsTex(); const m = new T.MeshStandardMaterial({ map: t, roughness: 0.95, emissive: '#ff8a40', emissiveMap: t, emissiveIntensity: 0.45 }); m.color = kc('#ffffff', 0.75); return m; },
-  towerConc: () => texMat('concrete', 2.7, kc('#6e655e', 0.75)),
   rockD: () => texMat(alt('sandstone', 'sand'), 6, kc('#ffffff', 0.85), { keepTile: true, ns: 1.4 }),
   rockR: () => texMat(alt('rock', 'dirt'), 9, kc('#ffffff', 0.8), { keepTile: true, ns: 1.6, vc: true }),
   rockG: () => texMat(alt('rockg', 'concrete'), 9, kc('#e9eef2', 0.8), { keepTile: true, ns: 1.6, vc: true }),
-  waterDry: () => texMat('dirt', 4, kc('#8d8172', 0.85)),
 };
 W.milMats = MATS;
 
@@ -693,287 +658,8 @@ function flipGeo(g) {
   return q;
 }
 
-/* ======================= RUINS ======================= */
-// broken top along u: a slow wave, a few U-shaped breaches where the wall fell, and brick-course steps
-// (deterministic per wall). amp: size of the wave and the step noise; opts: { breaches, every, maxR, depth, min, max }
-function jagTop(u0, u1, base, amp, minH, opts = {}) {
-  const L = u1 - u0, pts = [];
-  if (L <= 1e-4) return pts;
-  const nB = opts.breaches != null ? opts.breaches : Math.max(L > 3 ? 1 : 0, Math.round(L / (opts.every || 9) * rr(0.6, 1.3)));
-  const br = [], room = Math.max(0, base - minH);
-  for (let i = 0; i < nB; i++) br.push({ c: rr(u0, u1), r: rr(0.9, Math.max(1.3, Math.min(opts.maxR || 6, L * 0.35))), dep: rr(0.35, 1) * room * (opts.depth != null ? opts.depth : 1) });
-  const ph = rr(0, 6), slow = Math.min(amp * 0.35, room * 0.5);
-  const prof = u => {
-    let h = base - slow * (0.5 + 0.5 * Math.sin((u - u0) * 0.45 + ph));
-    for (const b of br) { const k = Math.abs(u - b.c) / b.r; if (k < 1) h = Math.min(h, base - b.dep * (1 - k * k)); }
-    return h;
-  };
-  let u = u0;
-  while (u < u1 - 1e-6) {
-    let sw = rr(opts.min || 0.3, opts.max || 0.75); if (u1 - (u + sw) < 0.2) sw = u1 - u;
-    const h = Math.max(minH, Math.min(base, prof(u + sw / 2) + rr(-0.22, 0.12) * Math.min(1, amp)));
-    pts.push([u, u + sw, Math.round(h / 0.075) * 0.075]);
-    u += sw;
-  }
-  return pts;
-}
-// a broken wall from (x0, z0) to (x1, z1): stone core, plaster patches on the faces, brick at the breaks
-// d: { pts: [[x0, z0], [x1, z1]], h, th, jag, holes: [[u0, u1, y0, y1]], plaster: 0..1, col: true, tone: 'R'|'B'|'G', core: 'stone'|'brick',
-//      minH, wins: { y0, y1, w, every } }
-function ruinWall(d, colf) {
-  const [x0, z0] = d.pts[0], [x1, z1] = d.pts[1], L = Math.hypot(x1 - x0, z1 - z0);
-  const f = frame(x0, z0, Math.atan2(z1 - z0, x1 - x0) / D2R), t = d.th || 0.45;
-  const top = jagTop(0, L, d.h, d.jag != null ? d.jag : 1.2, d.minH != null ? d.minH : 0.4, d.jagOpts || {});
-  const topAt = u => { for (const p of top) if (u >= p[0] && u <= p[1] + 1e-6) return p[2]; return d.h; };
-  const holes = (d.holes || []).map(([a, b, y0, y1]) => ({ a, b, y0, y1 }));
-  if (d.wins) { const W_ = d.wins; for (let u = W_.start || W_.every / 2; u + W_.w / 2 < L - 0.4; u += W_.every) holes.push({ a: u - W_.w / 2, b: u + W_.w / 2, y0: W_.y0, y1: W_.y1 }); }
-  const strips = top.map(p => p[0]);
-  const core = d.core || 'stone';
-  const rects = wallRects(0, L, topAt, holes, strips);
-  // visible pieces: core material
-  rects.forEach(r => r.solid.forEach(([y0, y1]) => cub(core, f, r.a, y0, -t / 2, r.b, y1, t / 2)));
-  // colliders: merge neighbouring columns with similar tops (lowest top wins)
-  if (d.col !== false) {
-    const cols = []; rects.forEach(r => r.solid.forEach(([y0, y1]) => cols.push({ a: r.a, b: r.b, y0, y1 })));
-    cols.sort((p, q) => p.y0 - q.y0 || p.a - q.a);
-    const merged = [];
-    for (const c of cols) {
-      const m = merged.find(m => Math.abs(m.y0 - c.y0) < 1e-3 && Math.abs(m.b - c.a) < 1e-3 && Math.abs(m.y1 - c.y1) < 0.45 && (m.b - m.a) < 2.4);
-      if (m) { m.b = c.b; m.y1 = Math.min(m.y1, c.y1); } else merged.push(Object.assign({}, c));
-    }
-    merged.forEach(c => colBox(colf, f, (c.a + c.b) / 2, 0, c.b - c.a, t, c.y1 - c.y0, c.y0));
-  }
-  // plaster patches on both faces, lower than the broken top and clear of the holes
-  const tone = 'plaster' + (d.tone || 'R');
-  for (const side of d.faces || [-1, 1]) {
-    if (rnd() > (d.plaster != null ? d.plaster : 0.75)) continue;
-    let u = rr(0, 0.6);
-    while (u < L - 0.5) {
-      const pw = rr(2, 6), a = u, b = Math.min(L - 0.05, u + pw);
-      // patch top follows the wall top less a ragged margin
-      for (let s = a; s < b; s += 0.6) {
-        const e = Math.min(b, s + 0.6), hTop = Math.min(topAt(s + 0.01), topAt(e - 0.01)) - rr(0.15, 0.9);
-        const y0 = rr(0, 0.35);
-        if (hTop - y0 < 0.4) continue;
-        const pr = wallRects(s, e, hTop, holes.map(h => ({ a: h.a - 0.05, b: h.b + 0.05, y0: h.y0 - 0.05, y1: h.y1 + 0.05 })));
-        pr.forEach(r => r.solid.forEach(([p0, p1]) => { if (p0 < y0) p0 = y0; if (p1 - p0 > 0.1) cub(tone, f, r.a, p0, side > 0 ? t / 2 : -t / 2 - 0.025, r.b, p1, side > 0 ? t / 2 + 0.025 : -t / 2); }));
-      }
-      u = b + rr(0.3, 1.4);
-    }
-  }
-  // brick lintels over the openings, soot above some, rebar in the breaks of concrete cores
-  const lowest = (a, b) => { let m = Infinity; for (let u = Math.max(0, a); u <= Math.min(L, b) + 1e-6; u += 0.05) m = Math.min(m, topAt(Math.min(L, u))); return m; };
-  holes.forEach(h => {
-    if (h.a < 0.05 || h.b > L - 0.05) return;
-    if (lowest(h.a - 0.12, h.b + 0.12) > h.y1 + 0.3) cub('brick', f, h.a - 0.1, h.y1, -t / 2 - 0.01, h.b + 0.1, h.y1 + 0.22, t / 2 + 0.01);
-    if (d.soot && rnd() < d.soot) {
-      const a = Math.max(0.05, h.a - 0.4), b = Math.min(L - 0.05, h.b + 0.4), sh = Math.min(1.6, lowest(a, b) - h.y1 - 0.08);
-      if (sh > 0.45 && h.y0 > 0.3) for (const side of [-1, 1]) put('soot', new T.PlaneGeometry(b - a, sh), f.m((a + b) / 2, h.y1 + sh / 2, side * (t / 2 + 0.03), side > 0 ? 0 : Math.PI));
-    }
-  });
-  if (d.rebar) top.forEach(p => { if (rnd() < 0.25) rebarTuft(f, (p[0] + p[1]) / 2, p[2], 0, t); });
-  return { f, L, topAt };
-}
-function rebarTuft(f, u, y, z, t) {
-  const n = 2 + (rnd() * 3 | 0);
-  for (let i = 0; i < n; i++) {
-    const len = rr(0.25, 0.9), g = new T.CylinderGeometry(0.012, 0.012, len, 4);
-    g.translate(0, len / 2, 0);
-    put('rebar', g, f.m(u + rr(-0.2, 0.2), y - 0.05, z + rr(-t / 3, t / 3), rr(0, 6), rr(-0.6, 0.6), rr(-0.6, 0.6)));
-  }
-}
-W.kinds.ruinwall = (d, g, anim, col) => { ruinWall(d, col); return true; };
-
-// a ruined room: four broken walls around x, z (w x d) with doorways like shell() (n, s, e, w) and windows
-// d: { x, z, w, d, h, th, doors: 'se', dw, jag, hs: { n, s, e, w } (heights per side), wins: {...}, tone, core, slab: {...} }
-W.kinds.ruinroom = (d, g, anim, col) => {
-  const t = d.th || 0.45, x0 = d.x - d.w / 2, x1 = d.x + d.w / 2, z0 = d.z - d.d / 2, z1 = d.z + d.d / 2, dw = d.dw || 2.2;
-  const hs = d.hs || {};
-  const side = (k, a, b) => {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), holes = [];
-    if ((d.doors || '').includes(k)) { const c = L / 2 + ((d.doorOff || {})[k] || 0); holes.push([c - dw / 2, c + dw / 2, 0, 2.5]); }
-    ((d.holes || {})[k] || []).forEach(h => holes.push(h));
-    const H = hs[k] != null ? hs[k] : d.h, jg = (d.jags || {})[k] != null ? d.jags[k] : d.jag;
-    ruinWall({ pts: [a, b], h: H, th: t, jag: jg, holes, tone: d.tone, core: d.core, plaster: d.plaster, wins: (d.wins || {})[k], soot: d.soot, rebar: d.rebar, col: d.col,
-      minH: d.minH != null ? d.minH : Math.min(H, 1.3), jagOpts: Object.assign({ depth: 0.55, every: 8 }, d.jagOpts || {}) }, col);
-  };
-  // n and s run the full width; w and e fit between them
-  side('n', [x0, z0 + t / 2], [x1, z0 + t / 2]);
-  side('s', [x1, z1 - t / 2], [x0, z1 - t / 2]);
-  side('w', [x0 + t / 2, z1 - t], [x0 + t / 2, z0 + t]);
-  side('e', [x1 - t / 2, z0 + t], [x1 - t / 2, z1 - t]);
-  if (d.floor !== false) cub('ruinFloor', frame(0, 0, 0), x0 + t, 0, z0 + t, x1 - t, 0.025, z1 - t, { skip: 'xXYzZ' });
-  return true;
-};
-
-// bombed-out outer facade (several storeys): windows per storey, floor slab remnants on the inside, no colliders
-// d: { pts: [[x0, z0], [x1, z1]], h, storey, th, inside: +1|-1 (which local z side faces the map), jag, slabs: 0..1 }
-W.kinds.facade = (d, g, anim, col) => {
-  const st = d.storey || 3.6, holes = [], [x0, z0] = d.pts[0], [x1, z1] = d.pts[1], L = Math.hypot(x1 - x0, z1 - z0);
-  const floors = Math.ceil(d.h / st);
-  for (let fl = 0; fl < floors; fl++) {
-    const every = fl === 0 ? (d.groundEvery || 5.2) : (d.every || 3.4), ww = fl === 0 ? (d.groundW || 2.6) : 1.4;
-    const y0 = fl === 0 ? 0.9 : fl * st + 0.95, y1 = fl === 0 ? 2.9 : fl * st + 2.75;
-    for (let u = every / 2 + (fl % 2 ? 0.3 : 0); u + ww / 2 < L - 0.5; u += every) {
-      if (rnd() < 0.12) holes.push([u - ww / 2 - rr(0.3, 1.2), u + ww / 2 + rr(0.3, 1.4), y0 - rr(0.2, 0.9), y1 + rr(0.1, 0.8)]);   // shell hole
-      else holes.push([u - ww / 2, u + ww / 2, y0, y1]);
-    }
-  }
-  const r = ruinWall({ pts: d.pts, h: d.h, th: d.th || 0.55, jag: d.jag != null ? d.jag : 2.2, holes, tone: d.tone || 'R', core: d.core || 'brick', plaster: 1, faces: [d.inside || 1], soot: 0.45, rebar: true, col: false, minH: d.minH || 2.2, jagOpts: d.jagOpts }, col);
-  // floor slab remnants hanging off the inside face at each storey line
-  const inside = d.inside || 1, t = (d.th || 0.55) / 2;
-  for (let fl = 1; fl < floors; fl++) {
-    const y = fl * st; let u = rr(0, 3);
-    while (u < r.L - 1) {
-      const len = rr(2, 9), b = Math.min(r.L - 0.3, u + len);
-      if (rnd() < (d.slabs != null ? d.slabs : 0.35)) {
-        for (let s = u; s < b; s += 0.7) {
-          const e = Math.min(b, s + 0.7), wallTop = Math.min(r.topAt(s + 0.01), r.topAt(e - 0.01));
-          if (wallTop < y + 1.0) continue;                      // nothing left to hold it
-          const depth = rr(0.3, 0.8);
-          cub('ruinSlab', r.f, s, y - 0.32, inside > 0 ? t : -t - depth, e, y, inside > 0 ? t + depth : -t);
-          if (rnd() < 0.35) rebarTuft(r.f.sub(0, inside * (t + depth), 0), (s + e) / 2 - 0, y - 0.1, 0, 0.1);
-        }
-      }
-      u = b + rr(1, 6);
-    }
-  }
-  return true;
-};
-
-// concrete column of the old building: whole to a storey (capital) or broken (quarters at different heights, bent
-// bars); beam stubs at the first floor line; chunks at its foot. d: { x, z, h, s, broken, beams: [[dx, dz, len]], beamY, a }
-W.kinds.column = (d, g, anim, col) => {
-  const f = frame(d.x, d.z, d.a || 0), s = d.s || 0.55, h = d.h || 3.6, hs = s / 2;
-  let top = h;
-  if (d.broken) {
-    const q = [[-hs, 0, -hs, 0], [0, hs, -hs, 0], [-hs, 0, 0, hs], [0, hs, 0, hs]], k0 = (rnd() * 4) | 0;
-    q.forEach(([a, b, c, e], i) => { const hh = i === k0 ? h : h - rr(0.12, 0.65); top = Math.min(top, hh); cub('colC', f, a, 0, c, b, hh, e); });
-    for (const [cx, cz] of [[-hs + 0.06, -hs + 0.06], [hs - 0.06, -hs + 0.06], [-hs + 0.06, hs - 0.06], [hs - 0.06, hs - 0.06]]) {
-      if (rnd() < 0.3) continue;
-      const len = rr(0.3, 1.0), g2 = new T.CylinderGeometry(0.014, 0.014, len, 4); g2.translate(0, len / 2, 0);
-      put('rebar', g2, f.m(cx, top - 0.15, cz, rr(0, 6), rr(-0.7, 0.7), rr(-0.7, 0.7)));
-    }
-  } else {
-    cub('colC', f, -hs, 0, -hs, hs, h, hs);
-    cub('colC', f, -hs - 0.1, h - 0.4, -hs - 0.1, hs + 0.1, h, hs + 0.1);      // capital
-  }
-  (d.beams || []).forEach(([dx, dz, len]) => {
-    const y = d.beamY || 3.6; if (top < y) return;
-    const L = len || rr(0.7, 1.6), bw = 0.35, bh = 0.5, ff = f.sub(0, 0, Math.atan2(dz, dx) / D2R);
-    cub('colC', ff, hs - 0.02, y - bh, -bw / 2, hs + L, y, bw / 2);
-    cub('colC', ff, hs + L - 0.01, y - bh, -bw / 2, hs + L + rr(0.1, 0.3), y - rr(0.1, 0.3), bw / 2);   // ragged end
-    rebarTuft(ff, hs + L, y - bh, 0, bw);
-  });
-  for (let i = 0; i < 3; i++) {
-    const a = rr(0, 6.28), r = hs + rr(0.2, 0.55), cs = rr(0.15, 0.32), g2 = new T.BoxGeometry(cs * 1.6, cs * 0.7, cs);
-    put('colC', g2, M(d.x + Math.cos(a) * r, cs * 0.3, d.z + Math.sin(a) * r, rr(0, 6), rr(-0.3, 0.3), rr(-0.3, 0.3)));
-  }
-  colBox(col, f, 0, 0, s + 0.1, s + 0.1, top, 0);
-  return true;
-};
-// concrete beam between two points at height y (broken: only part of it, sagging end)
-W.kinds.beam = (d) => {
-  const [x0, z0] = d.pts[0], [x1, z1] = d.pts[1], L = Math.hypot(x1 - x0, z1 - z0), f = frame(x0, z0, Math.atan2(z1 - z0, x1 - x0) / D2R);
-  const y = d.y || 3.6, bw = 0.4, bh = 0.5;
-  if (!d.broken) { cub('colC', f, 0, y - bh, -bw / 2, L, y, bw / 2); return true; }
-  const k = d.broken;   // fraction that remains from the start
-  cub('colC', f, 0, y - bh, -bw / 2, L * k * 0.6, y, bw / 2);
-  const g2 = new T.BoxGeometry(L * k * 0.45, bh, bw), uv = g2.attributes.uv, p = g2.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), p.getY(i));
-  const ang = -0.35;
-  put('colC', g2, f.m(L * k * 0.6 + Math.cos(ang) * L * k * 0.225, y - bh / 2 + Math.sin(ang) * L * k * 0.225, 0, 0, 0, ang));
-  rebarTuft(f, L * k * 0.6, y - bh / 2, 0, bw);
-  return true;
-};
-// a broken concrete floor slab on top of walls/columns (walkable when col)
-// d: { x, z, w, d, y, jag: which sides are broken ('ns'...), col }
-W.kinds.slab = (d, g, anim, col) => {
-  const f = frame(d.x, d.z, 0), y = d.y, th = d.th || 0.25, br = d.jag || '';
-  const x0 = -d.w / 2, x1 = d.w / 2, z0 = -d.d / 2, z1 = d.d / 2;
-  // core rectangle shrunk on broken sides, then ragged strips along them
-  const cut = 0.9, cx0 = br.includes('w') ? x0 + cut : x0, cx1 = br.includes('e') ? x1 - cut : x1, cz0 = br.includes('n') ? z0 + cut : z0, cz1 = br.includes('s') ? z1 - cut : z1;
-  cub('ruinSlab', f, cx0, y - th, cz0, cx1, y, cz1);
-  const rag = (side) => {
-    const alongX = side === 'n' || side === 's', A = alongX ? cx0 : cz0, Bv = alongX ? cx1 : cz1;
-    for (let u = A; u < Bv - 0.05; u += 0.5) {
-      const e = Math.min(Bv, u + 0.5), dep = rr(0.05, cut);
-      if (side === 'n') cub('ruinSlab', f, u, y - th, cz0 - dep, e, y, cz0);
-      if (side === 's') cub('ruinSlab', f, u, y - th, cz1, e, y, cz1 + dep);
-      if (side === 'w') cub('ruinSlab', f, cx0 - dep, y - th, u, cx0, y, e);
-      if (side === 'e') cub('ruinSlab', f, cx1, y - th, u, cx1 + dep, y, e);
-      if (rnd() < 0.3) {
-        const sub = side === 'n' ? f.sub((u + e) / 2, cz0 - dep, 0) : side === 's' ? f.sub((u + e) / 2, cz1 + dep, 0) : side === 'w' ? f.sub(cx0 - dep, (u + e) / 2, 0) : f.sub(cx1 + dep, (u + e) / 2, 0);
-        rebarTuft(sub, 0, y - th / 2, 0, 0.05);
-      }
-    }
-  };
-  for (const s of br) rag(s);
-  if (d.col !== false) colBox(col, f, (cx0 + cx1) / 2, (cz0 + cz1) / 2, cx1 - cx0, cz1 - cz0, th, y - th);
-  return true;
-};
-// dry fountain in the old atrium: octagonal cast-stone basin (one bay blown out), pedestal, bowl and a broken statue.
-// Colliders follow the basin walls, so players can climb in.
-W.kinds.fountain = (d, g, anim, col) => {
-  const f = frame(d.x, d.z, 0), r = d.r || 2.6, n = 8, ap = r * Math.cos(Math.PI / n), side = 2 * r * Math.sin(Math.PI / n), t = 0.32, gap = d.gap != null ? d.gap : 5;
-  for (let i = 0; i < n; i++) {
-    const am = (i + 0.5) * 2 * Math.PI / n, ff = f.sub(Math.cos(am) * (ap - t / 2), Math.sin(am) * (ap - t / 2), am / D2R - 90), hl = side / 2 + 0.07;
-    if (i === gap) {
-      cub('fstone', ff, -hl, 0, -t / 2, -hl + 0.55, 0.78, t / 2); cub('fstone', ff, hl - 0.75, 0, -t / 2, hl, 0.42, t / 2);
-      colBox(col, ff, -hl + 0.28, 0, 0.55, t, 0.78, 0);
-      for (let k = 0; k < 4; k++) { const cs = rr(0.18, 0.34), g2 = new T.BoxGeometry(cs * 1.5, cs * 0.8, cs); put('fstone', g2, ff.m(rr(-0.4, 0.6), cs * 0.35, rr(0.2, 0.9), rr(0, 6), rr(-0.3, 0.3), rr(-0.3, 0.3))); }
-      continue;
-    }
-    cub('fstone', ff, -hl, 0, -t / 2, hl, 0.78, t / 2);
-    cub('fstone', ff, -hl - 0.04, 0.78, -t / 2 - 0.08, hl + 0.04, 0.9, t / 2 + 0.06);
-    colBox(col, ff, 0, 0, side + 0.14, t + 0.1, 0.9, 0);
-  }
-  const basin = new T.CircleGeometry(ap - t + 0.02, 16); basin.rotateX(-Math.PI / 2);
-  const bu = basin.attributes.uv, bp = basin.attributes.position; for (let i = 0; i < bu.count; i++) bu.setXY(i, bp.getX(i), bp.getZ(i));
-  put('waterDry', basin, f.m(0, 0.04, 0));
-  // pedestal, bowl, broken statue
-  put('fstone', new T.CylinderGeometry(0.42, 0.55, 1.05, 8), f.m(0, 0.525, 0, Math.PI / 8));
-  put('fstone', new T.CylinderGeometry(1.05, 0.4, 0.34, 16), f.m(0, 1.22, 0));
-  const bowlIn = new T.CircleGeometry(0.95, 16); bowlIn.rotateX(-Math.PI / 2); put('waterDry', bowlIn, f.m(0, 1.37, 0));
-  cub('fstone', f, -0.28, 1.39, -0.28, 0.28, 1.6, 0.28);
-  const top = jagTop(-0.22, 0.22, 2.35, 0.5, 1.75, { min: 0.1, max: 0.2, breaches: 0 }); top.forEach(([a, b, h]) => cub('stone', f, a, 1.6, -0.2, b, h, 0.2));
-  const chunk = new T.BoxGeometry(0.5, 0.3, 0.35); put('stone', chunk, f.m(1.2, 0.2, 0.9, 0.6, 0.3, 0.2));
-  colBox(col, f, 0, 0, 1.1, 1.1, 1.4, 0); colBox(col, f, 0, 0, 0.45, 0.45, 2.3, 0);
-  return true;
-};
-// textured floor pad (the inside of the ruined hall)
-W.kinds.floor = (d) => {
-  const g2 = new T.PlaneGeometry(d.w, d.d, 1, 1); g2.rotateX(-Math.PI / 2);
-  const uv = g2.attributes.uv, p = g2.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) + d.x, p.getZ(i) + d.z);
-  put(d.mat || 'ruinFloor', g2, M(d.x, 0.01, d.z));
-  return true;
-};
-// scattered debris: broken bricks, planks, paper
-W.kinds.debris = (d) => {
-  const n = d.n || 40, f = frame(0, 0, 0);
-  for (let i = 0; i < n; i++) {
-    const x = d.x + rr(-d.w / 2, d.w / 2), z = d.z + rr(-d.d / 2, d.d / 2), k = rnd();
-    if (k < 0.55) { const s = rr(0.08, 0.22); const g2 = new T.BoxGeometry(s * 2, s * 0.6, s); put('brick', g2, M(x, s * 0.3, z, rr(0, 6), rr(-0.2, 0.2), rr(-0.2, 0.2))); }
-    else if (k < 0.8) { const L = rr(0.6, 2.2), g2 = new T.BoxGeometry(L, 0.04, 0.16), uv = g2.attributes.uv, p = g2.attributes.position; for (let j = 0; j < uv.count; j++) uv.setXY(j, p.getX(j), p.getZ(j)); put('charred', g2, M(x, 0.03, z, rr(0, 6), 0, rr(-0.08, 0.08))); }
-    else { const s = rr(0.3, 0.7), g2 = new T.BoxGeometry(s, 0.12, s * 0.8), uv = g2.attributes.uv, p = g2.attributes.position; for (let j = 0; j < uv.count; j++) uv.setXY(j, p.getX(j), p.getZ(j)); put('ruinSlab', g2, M(x, 0.05, z, rr(0, 6), rr(-0.15, 0.15), rr(-0.15, 0.15))); }
-  }
-  return true;
-};
-// ruined towers on the horizon (no colliders), standing on the ground
-W.kinds.skyline = (d) => {
-  for (const tw of d.towers) {
-    const [x, z, w, dp, h] = tw, f = frame(x, z, rr(-8, 8));
-    const g2 = new T.BoxGeometry(w, h, dp), uv = g2.attributes.uv, p = g2.attributes.position, n = g2.attributes.normal;
-    for (let i = 0; i < uv.count; i++) { const ax = Math.abs(n.getX(i)) > 0.5; uv.setXY(i, (ax ? p.getZ(i) : p.getX(i)) / 12, (p.getY(i) + h / 2) / 32); }
-    put('tower', g2, f.m(0, h / 2 - 1, 0));
-    // broken crown: a few stepped chunks and a leaning slab
-    let hh = h - 1; for (let i = 0; i < 4; i++) { const cw = rr(w * 0.2, w * 0.5), cx = rr(-w / 2 + cw / 2, w / 2 - cw / 2), ch = rr(1.5, 6); cub('towerConc', f, cx - cw / 2, hh, -dp / 2, cx + cw / 2, hh + ch, -dp / 2 + rr(1, dp)); }
-    cub('towerConc', f, -w / 2 - 0.4, h * 0.25, -dp / 2 - 0.4, w / 2 + 0.4, h * 0.25 + 0.6, dp / 2 + 0.4);
-  }
-  return true;
-};
-
 /* ---------- shared with alpine.js, and pieces that stand above height 0 (decor entries with y0) ---------- */
-for (const k of ['bldg', 'stairs', 'rail', 'canopy', 'net', 'truck', 'cabin', 'genset', 'slab', 'column', 'floor']) {
+for (const k of ['bldg', 'stairs', 'rail', 'canopy', 'net', 'truck', 'cabin', 'genset']) {
   const kind = W.kinds[k];
   W.kinds[k] = (d, g, anim, col) => { Y0 = d.y0 || 0; try { return kind(d, g, anim, col); } finally { Y0 = 0; } };
 }

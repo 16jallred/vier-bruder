@@ -127,87 +127,7 @@ const classes = [
 ];
 
 /* ---------- MAPS ---------- */
-/* Ruins: the inside of one huge bombed-out building at sunset. Its outer walls stand at the map edge (three storeys
-   to the south and east, collapsed to the north and west), the corner rooms are broken offices and a shop, the
-   north-east room has a mezzanine sniper nest, stumps of the columns that held the upper floors stand in the hall
-   and a dry fountain sits in the old atrium. mil.js draws the walls; their pieces are also the colliders. */
-const C1 = '#9a948c', C2 = '#6f6a64', BR = '#8a5a44', RB = '#7d7468', BU = '#3b3632', MT = '#55595c', CR = '#7a6248';
-const room = (x, z, w, d, h, doors, o = {}) => Object.assign({ t: 'ruinroom', x, z, w, d, h, doors }, o);
-const lowWall = (x0, z0, x1, z1) => ({ t: 'ruinwall', pts: [[x0, z0], [x1, z1]], h: 1.0, th: 0.6, jag: 0.25, minH: 0.8, core: 'brick', plaster: 0.5, tone: 'B' });
-const ruins = {
-  id: 'ruins', name: 'Ruins', blurb: 'A bombed-out building at sunset. Broken rooms, a sniper nest and a dry fountain.',
-  size: 34, ground: '#6b5d50', sky: ['#2c2233', '#7a3f3a', '#ff8a3c'], fog: ['#a85c38', 30, 190],
-  sun: ['#ffb070', 1.0, [-40, 30, -60]], hemi: ['#ffcc99', '#4a3a30', 0.75], wall: C2, wallH: 0,
-  showcase: { x: 0, z: 12, yaw: 0 },
-  mats: { [BR]: 'brick', [BU]: 'wreck', [CR]: 'wood', [MT]: 'metal', [RB]: 'rubble' },
-  boxes: [
-    // rubble where the floors came down, burnt cars, crates
-    box(-23, -22, 3, 2.5, 1, RB), box(-21, 21, 2.5, 2.5, 1.2, RB), box(-17, 17, 1.6, 1.6, 0.8, RB),
-    box(22, 22, 2, 2, 1.1, CR), box(22, 19.5, 1.2, 1.2, 1.1, CR),
-    box(-12, 2, 4.2, 2, 1.1, BU), box(-12, 2, 2.2, 1.8, 0.6, BU, 1.1),
-    box(12, -2, 2, 4.2, 1.1, BU), box(12, -2, 1.8, 2.2, 0.6, BU, 1.1),
-    box(0, -16, 6, 2, 0.7, RB), box(0, -16, 3, 1.4, 1.5, RB), box(0, 16, 5, 2.4, 0.9, RB), box(1, 16, 2, 1.5, 1.7, RB),
-    box(-27, 0, 2, 6, 1.2, RB), box(27, 0, 2, 6, 1.2, RB), box(-14, -12, 1.2, 1.2, 1.2, CR), box(14, 12, 1.2, 1.2, 1.2, CR),
-    box(-20, 31.5, 5, 2.4, 1.1, RB), box(18, 31.5, 4.5, 2.2, 0.9, RB), box(31.5, -18, 2.2, 5, 1.1, RB), box(31.5, 17, 2.2, 4, 0.8, RB),
-    // outside the walls: the rest of the block lies in heaps
-    box(-41, -8, 6, 10, 2.4, RB), box(8, -41, 10, 5, 2, RB), box(41, 12, 5, 9, 2.2, RB), box(-12, 41, 9, 5, 1.8, RB), box(-41, 28, 6, 7, 2, RB), box(28, -41, 7, 6, 1.6, RB),
-  ],
-  decor: [
-    { t: 'floor', x: 0, z: 0, w: 69, d: 69 },
-    // outer walls of the building, just past the playable edge
-    { t: 'facade', pts: [[-35, -34.28], [35, -34.28]], h: 4.6, jag: 2.4, minH: 1.6, slabs: 0.3 },
-    { t: 'facade', pts: [[35, 34.28], [-35, 34.28]], h: 11, jag: 3.0, minH: 5.5 },
-    { t: 'facade', pts: [[-34.28, 35], [-34.28, -35]], h: 6, jag: 2.6, minH: 2.0, slabs: 0.4 },
-    { t: 'facade', pts: [[34.28, -35], [34.28, 35]], h: 9.5, jag: 3.0, minH: 4.4, tone: 'B' },
-    // NW office
-    room(-20, -20, 10, 9, 4.2, 'se', { jag: 1.0, soot: 0.5, rebar: true, wins: { n: { y0: 1.0, y1: 2.3, w: 1.3, every: 3.2 }, w: { y0: 1.0, y1: 2.3, w: 1.3, every: 3.0 } } }),
-    { t: 'slab', x: -21.6, z: -21.4, w: 6.8, d: 6.2, y: 3.2, jag: 'se' },
-    // NE: tall room with a mezzanine sniper nest; low broken walls toward the hall so the nest sees over them
-    room(19, -19, 12, 11, 6.8, 'sw', { hs: { n: 6.8, e: 6.8, s: 3.9, w: 4.0 }, jags: { n: 0.8, e: 0.8, s: 0.5, w: 0.5 }, soot: 0.4, rebar: true,
-      wins: { n: { y0: 3.6, y1: 4.9, w: 1.3, every: 3.0 }, e: { y0: 3.6, y1: 4.9, w: 1.3, every: 3.0 } } }),
-    { t: 'slab', x: 20.4, z: -21.4, w: 8.8, d: 5.6, y: 2.6 },
-    { t: 'column', x: 18.6, z: -18.85, s: 0.35, h: 2.35 }, { t: 'column', x: 23.2, z: -18.85, s: 0.35, h: 2.35 },
-    { t: 'stairs', x: 16.6, z: -14.75, dir: 'n', top: 2.6, w: 1.6, steps: 7 },
-    { t: 'rail', pts: [[17.6, -18.55], [24.6, -18.55]], y: 2.6 }, { t: 'rail', pts: [[16.05, -24.1], [16.05, -20.2]], y: 2.6 },
-    { t: 'slab', x: 22.1, z: -22.6, w: 6.2, d: 4.2, y: 5.95, jag: 'sw' },
-    // SW: half collapsed block
-    room(-19, 19, 11, 10, 2.2, 'ne', { jag: 0.8, minH: 0.6, plaster: 0.4 }),
-    // SE: shop with its front blown out
-    room(20, 20, 10, 9, 3.6, 'nw', { jag: 0.6, soot: 0.7, core: 'brick', tone: 'G', holes: { n: [[0.8, 3.6, 0.7, 2.6], [6.4, 9.2, 0.7, 2.6]], w: [[0.5, 2.6, 0.7, 2.6], [5.6, 7.7, 0.7, 2.6]] } }),
-    { t: 'slab', x: 20, z: 22.4, w: 9.6, d: 4.6, y: 3.0, jag: 'n' },
-    // broken partition walls and low cover in the hall
-    { t: 'ruinwall', pts: [[-7, -26], [1, -26]], h: 2.4, th: 0.6, jag: 0.6, minH: 1.5, core: 'brick', tone: 'B' },
-    { t: 'ruinwall', pts: [[-1, 26], [7, 26]], h: 2.4, th: 0.6, jag: 0.6, minH: 1.5, core: 'brick', tone: 'B' },
-    { t: 'ruinwall', pts: [[-28, -15], [-28, -9]], h: 2, th: 0.6, jag: 0.5, minH: 1.3 },
-    { t: 'ruinwall', pts: [[28, 9], [28, 15]], h: 2, th: 0.6, jag: 0.5, minH: 1.3 },
-    lowWall(-10, -6, -6, -6), lowWall(6, 6, 10, 6), lowWall(-6, 7, -6, 11), lowWall(6, -11, 6, -7),
-    // the hall's structural grid: a ring of columns round the old atrium, some still a storey high with beam stubs
-    { t: 'column', x: -9.5, z: -9.5, h: 6.4, broken: true, beams: [[0, 1, 0.9], [-1, 0, 0.8]] },
-    { t: 'column', x: 0, z: -9.5, h: 3.6, beams: [[-1, 0, 1.2], [1, 0, 0.8]] },
-    { t: 'column', x: 9.5, z: -9.5, h: 2.1, broken: true },
-    { t: 'column', x: 9.5, z: 0, h: 4.4, broken: true, beams: [[0, -1, 1.4]] },
-    { t: 'column', x: 9.5, z: 9.5, h: 6.9, broken: true, beams: [[-1, 0, 1.1], [1, 0, 0.9]] },
-    { t: 'column', x: 0, z: 9.5, h: 1.4, broken: true },
-    { t: 'column', x: -9.5, z: 9.5, h: 3.6, beams: [[1, 0, 1.4], [0, -1, 0.7]] },
-    { t: 'column', x: -9.5, z: 0, h: 2.6, broken: true },
-    { t: 'beam', pts: [[-9.5, -9.5], [0, -9.5]], y: 3.6, broken: 0.75 },
-    { t: 'beam', pts: [[9.5, 9.5], [9.5, 0]], y: 3.6, broken: 0.7 },
-    // outer bays: big pillars broken low (cover), and the stumps of the outer grid
-    ...[[-19, 0, 4.8], [19, 0, 5.4], [0, -19, 3.1], [0, 19, 4.2]].map(([x, z, h]) => ({ t: 'column', x, z, h, s: 0.7, broken: true })),
-    ...[[-6, -22, 1.6], [6, 22, 1.5], [-24, 8, 1.3], [24, -8, 1.4]].map(([x, z, h]) => ({ t: 'column', x, z, h, s: 0.9, broken: true })),
-    { t: 'fountain', x: 0, z: 0, r: 2.6 },
-    { t: 'debris', x: 0, z: 0, w: 64, d: 64, n: 220 },
-    { t: 'fire', x: -12, z: 2.5, s: 1 }, { t: 'fire', x: 12, z: -2.5, s: 1 }, { t: 'fire', x: -21, z: 21, s: 0.8 }, { t: 'fire', x: 23.5, z: 17.2, s: 0.6 },
-    { t: 'heli', r: 55, h: 34, speed: 0.12 }, { t: 'heli', r: 75, h: 42, speed: -0.08 },
-    // the next blocks over, bombed down to a few storeys, then the towers of the city
-    { t: 'skyline', towers: [[-52, -20, 14, 10, 9], [-48, 22, 12, 16, 12], [-20, -50, 18, 10, 8], [24, -52, 14, 12, 14], [52, -18, 10, 16, 10], [50, 26, 14, 12, 8], [18, 50, 16, 10, 11], [-24, 52, 12, 14, 9], [-50, -50, 12, 12, 7], [52, 52, 14, 12, 9]] },
-    { t: 'skyline', towers: [[-58, -82, 16, 14, 38], [-16, -99, 20, 18, 48], [35, -94, 14, 14, 30], [76, -65, 18, 16, 44], [-95, -30, 16, 16, 34], [-97, 24, 20, 14, 46], [-73, 69, 14, 12, 28], [9, -100, 24, 20, 48],
-      [-82, -58, 22, 18, 48], [72, 62, 18, 14, 40], [100, -8, 14, 14, 36], [21, 98, 16, 16, 32], [-35, 94, 20, 16, 44], [92, 38, 18, 18, 48], [-100, -7, 18, 16, 40]] },
-  ],
-  spawns: [[-30, -30], [30, -30], [-30, 30], [30, 30], [0, -30], [0, 30], [-30, 0], [30, 0], [-14, -14], [14, 14]],
-  teamSpawns: { A: [[-30, -8], [-30, 8], [-30, -24], [-30, 24]], B: [[30, 8], [30, -8], [30, 24], [30, -24]] },
-  nav: [[0, 8], [0, -8], [-20, -20], [19, -16], [-19, 19], [20, 18], [-7.5, 3], [7.5, -3], [0, -24], [0, 24], [-26, -6], [26, 6], [-14, 26], [14, -26]],
-};
+/* Black Tide, the submarine base, lives in its own file, maps/blacktide.js. */
 
 /* Dust Yard: a desert supply depot. An overwatch post in the middle (a block hut you can climb onto, sandbags and a
    sun roof up top), a motor pool shed with a truck in the north-east, an ops building in the south-west,
@@ -292,5 +212,5 @@ const bots = [
   { name: 'Dachs', ch: 'boom', cls: 'gunner' },
 ];
 
-window.VB_CONTENT = { characters, weapons, grenade, classes, bots, maps: [ruins, dust], rules };
+window.VB_CONTENT = { characters, weapons, grenade, classes, bots, maps: [dust], rules };
 })();

@@ -1,0 +1,14 @@
+Black Tide: where the pieces come from
+
+The whole base was designed and modelled for this game: the dock, the halls, the submarine "Schwarze Flut" and its inside, the
+cranes, vehicles, machines, furniture, cliffs and ships. All signs, maps, screens, names and badges are original. It shows no
+real place, and no real unit or company.
+
+Sky: "The Sky Is On Fire" from Poly Haven, CC0 (https://polyhaven.com/a/the_sky_is_on_fire), darkened and
+recoloured to a storm at dusk.
+
+Surfaces of concrete, floors, blocks, rock, steel, rust, wood, cloth and corrugated iron start from Poly Haven pictures (CC0) that
+the other maps use as well; see ../CREDITS-polyhaven.txt. They were reworked (joints, bolt holes, stains, wear) for this map.
+Paint, hull, tread plate, grating and tiles were made for this game without a source picture.
+
+CC0: https://creativecommons.org/publicdomain/zero/1.0/

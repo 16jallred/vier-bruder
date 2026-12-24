@@ -42,6 +42,7 @@ async function unpack(j) {
   if (window.DecompressionStream) try { const r = new Response(new Blob([src]).stream().pipeThrough(new DecompressionStream('deflate-raw'))); const b = new Uint8Array(await r.arrayBuffer()); if (b.length === j.raw) return b; } catch (e) {}
   return inflate(src, j.raw);
 }
+W.unpackRoom = unpack;   // base.js uses it too
 const breathe = () => new Promise(r => setTimeout(r, 0));
 // streams: px py pz nx ny r m cr cg cb ce lr lg lb ls u v i, then floor light, probes, floor heights
 async function parse(j) {

@@ -189,9 +189,21 @@ function groundY(x, z) {
   return t.H[k] * a + t.H[k + 1] * b + t.H[n] * c + t.H[n + 1] * d;
 }
 // what holds someone up at x, z when their feet are at y: the ground or the top of the highest box under them
+// maps with very many pieces (m.base): a grid of 3 m squares, each with the pieces up to 1.2 m around it, so nobody checks them all
+const SQ = 3, SQN = 40;
+function gridOf(w) {
+  if (w.grid && w.grid.of === w.boxes && w.grid.n === w.boxes.length) return w.grid;
+  const g = { of: w.boxes, n: w.boxes.length, c: Array.from({ length: SQN * SQN }, () => []) }, at = v => clamp(Math.floor(v / SQ) + SQN / 2, 0, SQN - 1);
+  for (const b of w.boxes) for (let i = at(b.mn[0] - 1.2); i <= at(b.mx[0] + 1.2); i++) for (let j = at(b.mn[2] - 1.2); j <= at(b.mx[2] + 1.2); j++) g.c[j * SQN + i].push(b);
+  return (w.grid = g);
+}
+function boxesAt(x, z) {
+  if (!world.map || !world.map.base) return world.boxes;
+  return gridOf(world).c[clamp(Math.floor(z / SQ) + SQN / 2, 0, SQN - 1) * SQN + clamp(Math.floor(x / SQ) + SQN / 2, 0, SQN - 1)];
+}
 function supportY(x, z, y) {
   let h = groundY(x, z);
-  for (const b of world.boxes) if (b.mx[1] > h && b.mx[1] <= y + STEP && inFoot(x, z, b, 0.1)) h = b.mx[1];
+  for (const b of boxesAt(x, z)) if (b.mx[1] > h && b.mx[1] <= y + STEP && inFoot(x, z, b, 0.1)) h = b.mx[1];
   return h;
 }
 function addBox(b, g, visible = true) {
@@ -237,7 +249,7 @@ function loadPhotoSky(m, sk) {
     world.group.add(dome); world.skyDome = dome; scene.background = null;
     t.mapping = THREE.EquirectangularReflectionMapping;
     try {
-      const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose();
+      const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose(); t.dispose();
       if (world.envRT) world.envRT.dispose();
       world.envRT = rt;
       if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(rt.texture);
@@ -247,6 +259,8 @@ function loadPhotoSky(m, sk) {
 }
 function buildMap(id) {
   if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  if (world.sun && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }   // free the old map's big pictures, or phones run out of memory
+  if (world.skyDome && world.skyDome.material.map) world.skyDome.material.map.dispose();
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
   const m = MAPS[id] || C.maps[0];
   world.map = m; world.boxes = []; world.anim = []; world.skyDome = null; world.terr = m.terrain ? m.terrain() : null;
@@ -379,10 +393,10 @@ function moveAxis(e, ax, d) {
     if (up > STEP || ahead > 0.68) { e.pos.x = x0; e.pos.z = z0; return; }
     if (up > 0) e.pos.y += up;
   }
-  for (const b of world.boxes) {
+  for (const b of boxesAt(e.pos.x, e.pos.z)) {
     if (!overlap(e, b)) continue;
     const rise = b.mx[1] - e.pos.y;
-    if (rise > 0 && rise <= (e.inWater ? 1.8 : STEP) && ((rise <= STEP && inFoot(x0, z0, b, RAD) && !(world.terr && blockedAt(e, b.mx[1]))) || ((e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])))) { e.pos.y = b.mx[1]; continue; }   // low enough to step on, or already standing over it
+    if (rise > 0 && rise <= (e.inWater ? 1.8 : STEP) && ((rise <= STEP && inFoot(x0, z0, b, RAD) && !((world.terr || world.map.base) && blockedAt(e, b.mx[1]))) || ((e.onGround || e.vel.y <= 0) && !blockedAt(e, b.mx[1])))) { e.pos.y = b.mx[1]; continue; }   // low enough to step on, or already standing over it
     if (b.o) { pushOut(e.pos, b.o, RAD, x0, z0); continue; }
     const lo = b.mn[i] - RAD, hi = b.mx[i] + RAD, from = i ? z0 : x0;
     if (d > 0 ? from <= lo + 0.002 : from >= hi - 0.002) { e.pos[ax] = d > 0 ? lo - 0.001 : hi + 0.001; continue; }
@@ -395,7 +409,7 @@ function moveAxis(e, ax, d) {
 // getting up needs room above the head
 function roomFor(e, s) {
   const old = e.stance; e.stance = s;
-  let ok = true; for (const b of world.boxes) if (overlap(e, b)) { ok = false; break; }
+  let ok = true; for (const b of boxesAt(e.pos.x, e.pos.z)) if (overlap(e, b)) { ok = false; break; }
   e.stance = old; return ok;
 }
 function setStance(e, s) {
@@ -407,7 +421,7 @@ function setStance(e, s) {
 }
 function blockedAt(e, y) {
   const oy = e.pos.y; e.pos.y = y + 0.001;
-  let hit = false; for (const b of world.boxes) if (overlap(e, b)) { hit = true; break; }
+  let hit = false; for (const b of boxesAt(e.pos.x, e.pos.z)) if (overlap(e, b)) { hit = true; break; }
   e.pos.y = oy; return hit;
 }
 function physics(e, wx, wz, speed, jump, dt) {
@@ -430,7 +444,7 @@ function physics(e, wx, wz, speed, jump, dt) {
       if (m > 1.75 * 2 * q && m < 20) { e.onGround = false; e.pos.x -= gx / m * 4 * dt; e.pos.z -= gz / m * 4 * dt; e.pos.y = Math.max(groundY(e.pos.x, e.pos.z), e.pos.y - 6 * dt); }
     }
   } else e.onTerr = false;
-  for (const b of world.boxes) {
+  for (const b of boxesAt(e.pos.x, e.pos.z)) {
     if (!inFoot(e.pos.x, e.pos.z, b, RAD)) continue;
     if (e.vel.y <= 0 && py >= b.mx[1] - 0.06 && e.pos.y < b.mx[1]) { e.pos.y = b.mx[1]; e.vel.y = 0; e.onGround = true; e.onTerr = false; }
     else if (e.vel.y > 0 && py + colH(e) <= b.mn[1] + 0.06 && e.pos.y + colH(e) > b.mn[1]) { e.pos.y = b.mn[1] - colH(e); e.vel.y = 0; }
@@ -476,7 +490,20 @@ function rayWorld(o, d, maxT, all) {
     if (w) tg = (w.floor - o[1]) / d[1];
     if (tg < t) t = tg;
   }
+  if (world.map && world.map.base) return rayGrid(o, d, t, all);
   for (const b of world.boxes) { if (b.see && !all) continue; const h = rayCol(o, d, b, t); if (h >= 0 && h < t) t = h; }
+  return t;
+}
+// the same, square by square along the way
+function rayGrid(o, d, t, all) {
+  const g = gridOf(world), x0 = o[0] / SQ + SQN / 2, z0 = o[2] / SQ + SQN / 2, dx = d[0] / SQ, dz = d[2] / SQ;
+  let i = Math.floor(x0), j = Math.floor(z0); const si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1;
+  let ti = dx ? ((dx > 0 ? i + 1 : i) - x0) / dx : 1e9, tj = dz ? ((dz > 0 ? j + 1 : j) - z0) / dz : 1e9; const di = dx ? Math.abs(1 / dx) : 1e9, dj = dz ? Math.abs(1 / dz) : 1e9;
+  for (let k = 0; k < 90; k++) {
+    if (i >= 0 && i < SQN && j >= 0 && j < SQN) for (const b of g.c[j * SQN + i]) { if (b.see && !all) continue; const h = rayCol(o, d, b, t); if (h >= 0 && h < t) t = h; }
+    const out = Math.min(ti, tj); if (t <= out) break;
+    if (ti < tj) { i += si; ti += di; } else { j += sj; tj += dj; }
+  }
   return t;
 }
 function rayEnts(o, d, maxT, skip, tMin = 0) {
@@ -1099,8 +1126,9 @@ function spawnPoint(e) {
 }
 function respawn(e, at) {
   const p = Array.isArray(at) ? at : spawnPoint(e);
-  e.pos.set(p[0] + rnd(-1, 1), 0, p[1] + rnd(-1, 1)); e.pos.y = Math.max(p[2] || 0, world.terr ? groundY(e.pos.x, e.pos.z) : 0); e.vel.set(0, 0, 0);
-  const mc = world.map.center || [0, 0]; e.yaw = Math.atan2(p[0] - mc[0], p[1] - mc[1]); e.pitch = 0; e.hp = 100; e.dead = false; e.fall = 0; e.spawnAt = now() + Math.max(0, (match ? match.def.t - Date.now() : 0) / 1000);
+  const sp = world.map.spread || 1;   // how far around the start point
+  e.pos.set(p[0] + rnd(-sp, sp), 0, p[1] + rnd(-sp, sp)); e.pos.y = Math.max(p[2] || 0, world.terr ? groundY(e.pos.x, e.pos.z) : 0); e.vel.set(0, 0, 0);
+  const mc = world.map.center || [0, 0]; e.yaw = p[3] != null ? p[3] : Math.atan2(p[0] - mc[0], p[1] - mc[1]); e.pitch = 0; e.hp = 100; e.dead = false; e.fall = 0; e.spawnAt = now() + Math.max(0, (match ? match.def.t - Date.now() : 0) / 1000);
   const cl = e === me ? clsOf(S.ch) : null;   // the class picked on the death screen
   if (cl && (cl.primary !== e.weps[0] || cl.secondary !== e.weps[1])) { e.weps = [cl.primary, cl.secondary]; e.w = 0; }
   e.ammo = e.weps.map(id => WEAP[id].mag); e.reloadUntil = 0; e.lastHurt = -99; e.nades = NADES.CFG.perLife; e.nd = null;
@@ -1145,8 +1173,12 @@ function graphWaypoint(b) {
   g.n.forEach((n, i) => {
     const dx = n[0] - b.pos.x, dy = n[1] - b.pos.y, dz = n[2] - b.pos.z, L = Math.hypot(dx, dy, dz) || 1, s = near(n) + (ai.stuck > 1.2 ? Math.random() * 8 : 0);
     if (Math.abs(dy) > 1 && Math.hypot(dx, dz) < Math.abs(dy)) return;   // straight above or below: no walking there
+    if (world.map.ledges && dy > STEP && Math.hypot(dx, dz) < 1.2) return;   // on top of the thing in front: no way up without a run at it
     if (s < bs && (L < 1 || [0.65, 1.7].every(h => rayWorld([b.pos.x, b.pos.y + h, b.pos.z], [dx / L, dy / L, dz / L], L, true) >= L - 0.4))) { bs = s; best = i; }
   });
+  if (best < 0 && world.map.ledges) {   // behind a cabinet or on top of one: try the closest points one after the other
+    const c = g.n.filter(n => Math.abs(n[1] - b.pos.y) < 2.5).sort((p, q) => near(p) - near(q))[(Math.random() * 5) | 0]; if (c) return [c[0], c[2]];
+  }
   if (best < 0) return world.map.spawns[(Math.random() * world.map.spawns.length) | 0];
   let goal = best; const prey = huntFor(b);
   if (prey) { let gd = 1e9; g.n.forEach((n, i) => { const d = Math.hypot(n[0] - prey.x, n[2] - prey.z) + 3 * Math.abs(n[1] - prey.y); if (d < gd) { gd = d; goal = i; } }); }
@@ -1221,7 +1253,7 @@ function botThink(b, dt) {
   let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side;
   const away = NADES.flee(b); if (away) { wx = away[0]; wz = away[1]; fwd = 1; }   // a live grenade at their feet
   const ox = b.pos.x, oz = b.pos.z;
-  if (world.terr && b.onGround && edgeAhead(b, wx, wz)) { wx = wz = 0; ai.stuck += dt * 2; ai.strafe = -ai.strafe; ai.jump = false; }
+  if ((world.terr || world.map.ledges) && b.onGround && edgeAhead(b, wx, wz)) { wx = wz = 0; ai.stuck += dt * 2; ai.strafe = -ai.strafe; ai.jump = false; }
   physics(b, wx, wz, 5.0, ai.jump, dt); ai.jump = false; fellOff(b); if (b.dead) return;
   b.moving = Math.abs(fwd) + Math.abs(side) > 0.1;
   if (b.moving && Math.hypot(b.pos.x - ox, b.pos.z - oz) < 0.5 * 5 * dt) { ai.stuck += dt; if (ai.stuck > 0.5) ai.jump = true; } else ai.stuck = Math.max(0, ai.stuck - dt);
@@ -2092,12 +2124,14 @@ function setupMenu() {
   $('backBtn').addEventListener('click', toMenu);
 }
 function clearMenuScene() { menuModels.forEach(m => scene.remove(m.root)); menuModels = []; }
+// the four stand side by side along x, or across the way they look (showcase.turn)
+const menuLine = sc => sc.turn ? [Math.cos(sc.yaw), -Math.sin(sc.yaw)] : [1, 0];
 function buildMenuScene() {
   clearMenuScene(); buildMap(S.map);
-  const sc = world.map.showcase;
+  const sc = world.map.showcase, [lx, lz] = menuLine(sc);
   C.characters.forEach((c, i) => {
     const m = makeSoldier(c.id); setModelGun(m, (clsOf(c.id) || c).primary);
-    m.root.position.set(sc.x + (1.5 - i) * 1.3, sc.y || 0, sc.z); m.root.rotation.y = sc.yaw + (1.5 - i) * -0.12;
+    m.root.position.set(sc.x + (1.5 - i) * 1.3 * lx, sc.y || 0, sc.z + (1.5 - i) * 1.3 * lz); m.root.rotation.y = sc.yaw + (1.5 - i) * -0.12;
     m.id = c.id; scene.add(m.root); menuModels.push(m);
   });
   menuOffset = true; resize(); highlightMenu();
@@ -2107,15 +2141,15 @@ function highlightMenu() {
   menuModels.forEach(m => { m.sel = m.id === S.ch; m.side = S.mode === 'team' ? (S.tm === 'B' ? 2 : 1) : 0; const cl = clsOf(m.id); if (cl && m.gunId !== cl.primary) setModelGun(m, cl.primary); });
 }
 function menuFrame(t, dt) {
-  const sc = world.map.showcase;
+  const sc = world.map.showcase, [lx, lz] = menuLine(sc), far = sc.dist || 6.2;
   const fx = -Math.sin(sc.yaw), fz = -Math.cos(sc.yaw);
   const a = Math.sin(t * 0.15) * 0.35;
-  const cx = sc.x + (fx * Math.cos(a) - fz * Math.sin(a)) * 6.2, cz = sc.z + (fz * Math.cos(a) + fx * Math.sin(a)) * 6.2;
+  const cx = sc.x + (fx * Math.cos(a) - fz * Math.sin(a)) * far, cz = sc.z + (fz * Math.cos(a) + fx * Math.sin(a)) * far;
   const sy = sc.y || 0; camera.position.set(cx, sy + 1.75, cz); camera.lookAt(sc.x, sy + 1.15, sc.z);
   if (window.VB_CAM) { const vc = typeof window.VB_CAM === 'function' ? window.VB_CAM() : window.VB_CAM; camera.position.set(...vc[0]); camera.lookAt(...vc[1]); }
   camera.fov = window.VB_FOV || 55; camera.updateProjectionMatrix();
   menuModels.forEach((m, i) => {
-    const tz = sc.z + (m.sel ? fz * 0.6 : 0), tx = sc.x + (1.5 - i) * 1.3 + (m.sel ? fx * 0.6 : 0);
+    const tz = sc.z + (1.5 - i) * 1.3 * lz + (m.sel ? fz * 0.6 : 0), tx = sc.x + (1.5 - i) * 1.3 * lx + (m.sel ? fx * 0.6 : 0);
     m.root.position.x = lerp(m.root.position.x, tx, 0.1); m.root.position.z = lerp(m.root.position.z, tz, 0.1);
     m.aim.rotation.x = (m.sel ? 0.05 : -0.35) + Math.sin(t * 1.5 + i) * 0.03;
     m.head.rotation.y = Math.sin(t * 0.5 + i * 2) * 0.2;
