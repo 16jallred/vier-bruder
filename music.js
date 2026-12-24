@@ -1,9 +1,9 @@
 /* VIER BRÜDER menu music: music/menu.mp3, one track for the title tap and the lobby.
-   It starts with the tap that leaves the title screen, plays its opening once, then loops until a match starts, and starts over back in the lobby.
+   It starts with the tap that leaves the title screen, plays its build-up once, then loops until a match starts, and starts over back in the lobby.
    Another track: replace music/menu.mp3 and set LOOP to where its loop starts and ends (seconds after its first sound). */
 (function () {
 'use strict';
-const SRC = 'music/menu.mp3', LOOP = [14.9, 152.5];   // the file repeats itself around both points, so the jump can't be heard
+const SRC = 'music/menu.mp3', LOOP = [24.8, 79.9999];   // the file repeats itself around both points, so the jump can't be heard
 let AC = null, out = null, talk = null, file = null, net = null, buf = null, job = null, first = 0;
 let want = false, drop = false, src = null, vol = 0.7, at = 0, t0 = 0, busy = 1, tries = 0;
 const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -12,7 +12,7 @@ const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
 function get() {   // a download that broke off is tried again
   return net = net || fetch(SRC).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(b => { file = b; }).catch(e => { net = null; throw e; });
 }
-function load() {   // unpacked it takes about 60 MB, so a match lets go of it and the lobby unpacks it again
+function load() {   // unpacked it takes about 30 MB, so a match lets go of it and the lobby unpacks it again
   if (buf) return Promise.resolve();
   return job = job || get().then(() => new Promise((yes, no) => {
     if (drop) return no();   // a match began meanwhile
