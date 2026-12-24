@@ -23,15 +23,19 @@ const store = {
   set(k, v) { try { localStorage.setItem('vb.' + k, JSON.stringify(v)); } catch (e) {} },
 };
 const S = {
-  name: store.get('name', ''), ch: CHAR[store.get('ch', '')] ? store.get('ch') : 'blitz', tm: store.get('tm', 'A'),
+  name: store.get('name', ''), ch: CHAR[store.get('ch', '')] ? store.get('ch') : 'blitz', tm: store.get('tm', 'A') === 'B' ? 'B' : 'A',
   sens: store.get('sens', 1), padSens: store.get('padSens', 1), invert: store.get('invert', false),
-  tp: store.get('tp', false), hq: store.get('hq', true), mode: store.get('mode', 'ffa'), map: MAPS[store.get('map', '')] ? store.get('map') : C.maps[0].id,
+  tp: store.get('tp', false), hq: store.get('hq', true), mode: store.get('mode', 'ffa') === 'team' ? 'team' : 'ffa', map: MAPS[store.get('map', '')] ? store.get('map') : C.maps[0].id,
   cls: store.get('cls', {}) || {}, vr: store.get('vr', 'near') === 'all' ? 'all' : 'near',
   vol: clamp(+store.get('vol', 1), 0, 1.5) || 0,
+  bf: clamp(Math.round(+store.get('bf', 3)), 0, 3) || 0, be: clamp(Math.round(+store.get('be', 4)), 0, 4) || 0,   // Team Deathmatch: friendly and enemy bots
 };
 // the weapon class a soldier plays with: the player's pick for that soldier, else the soldier's own class
 const clsOf = (ch, pick) => CLASS[pick] || CLASS[S.cls && S.cls[ch]] || CLASS[CHAR[ch] && CHAR[ch].cls] || null;
 const save = k => store.set(k, S[k]);
+/* teams are stored as 'A' and 'B' (soldiers, presence, the maps' teamSpawns) and shown as Team 1 and Team 2 */
+const TEAM_MAX = R.teamSize || 4, SQUAD = R.squadSize || 4;
+const foeOf = t => t === 'B' ? 'A' : 'B', teamName = t => t === 'B' ? 'Team 2' : 'Team 1';
 
 /* ---------------- renderer ---------------- */
 const canvas = $('game');
@@ -925,7 +929,7 @@ class Ent {
   constructor(o) {
     Object.assign(this, { id: o.id, name: o.name, ch: o.ch, team: o.team || 'A', kind: o.kind });
     this.pos = new V3(); this.vel = new V3(); this.yaw = 0; this.pitch = 0; this.hp = 100; this.dead = false; this.respawnAt = 0;
-    const cl = o.kind === 'me' ? clsOf(o.ch) : o.kind === 'remote' ? CLASS[o.cls] || clsOf(o.ch, CHAR[o.ch].cls) : CLASS[CHAR[o.ch].cls];
+    const cl = o.kind === 'me' ? clsOf(o.ch) : o.kind === 'remote' ? CLASS[o.cls] || clsOf(o.ch, CHAR[o.ch].cls) : CLASS[o.cls] || CLASS[CHAR[o.ch].cls];
     this.onGround = false; this.w = 0; this.weps = cl ? [cl.primary, cl.secondary] : [CHAR[o.ch].primary, CHAR[o.ch].secondary];
     this.h = (CHAR[o.ch].height || 1.8) + 0.02; this.eyeH = this.h - 0.2;   // top of head (with boots) and eye level
     this.ammo = this.weps.map(id => WEAP[id].mag); this.reloadUntil = 0; this.nextFire = 0; this.dby = {}; this.seen = {};
@@ -935,7 +939,8 @@ class Ent {
     this.tgt = new V3(); this.tyaw = 0; this.stance = 0; this.stF = 0; this.bloom = 0; this.rcP = 0; this.rcY = 0;
   }
   get wep() { return WEAP[this.weps[this.w]]; }
-  setTag(color) { if (this.tag) this.model.root.remove(this.tag); this.tag = nameTag(this.name, color); this.tag.position.y = this.h + 0.38; this.model.root.add(this.tag); }
+  get side() { return match && match.def.mode === 'team' ? (this.team === 'B' ? 2 : 1) : 0; }   // 1 or 2 in Team Deathmatch, 0 without teams
+  setTag(color) { if (this.tag) { this.model.root.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); } this.tag = nameTag(this.name, color); this.tag.position.y = this.h + 0.38; this.model.root.add(this.tag); }
   remove() { scene.remove(this.model.root); const i = ents.indexOf(this); if (i >= 0) ents.splice(i, 1); }
 }
 function muzzleWorld(e) {
@@ -1015,6 +1020,7 @@ function fireWeapon(e, origin, dir, tMin = 0) {
     vm.kick = Math.min(1, vm.kick + 0.6); vm.flashT = 0.05; me.flashT = 0.05; me.kick = 1;
     sfxShot(w, null);
   } else { sfxShot(w, e.pos); e.flashT = 0.05; e.kick = 1; }
+  if (e.bot) { e.shotN = (e.shotN || 0) + 1; e.shotTo = end; }   // the other phones draw it (botState)
   if (e.ammo[e.w] <= 0) startReload(e); else SFX.cycle(w, e === me ? null : e.pos);
   return true;
 }
@@ -1029,6 +1035,7 @@ function damageEnt(target, dmg, attacker, head, from, blast) {
   dmg = Math.round(dmg); if (dmg <= 0) return;
   if (target.kind === 'remote') {
     if (attacker === me) { Net.addHit(target.id, dmg, head, blast === 'nade' ? from : null); hitMarker(head, dmg >= target.hpShown); }
+    else if (attacker.kind === 'bot') addBotHit(target.id, dmg, head, blast, attacker.id);   // a bot this phone runs hit someone on another phone
     return;
   }
   applyDamage(target, dmg, attacker.id, from || attacker.pos, head, blast);
@@ -1056,17 +1063,29 @@ function fellOff(e) {
 }
 function spawnPoint(e) {
   const m = world.map, team = match && match.def.mode === 'team';
-  const pts = team ? m.teamSpawns[e.team] : m.spawns;
-  let best = pts[0], bs = -1;
-  for (const p of pts) {
-    let md = 999;
-    for (const o of ents) if (o !== e && !o.dead && (!team || o.team !== e.team)) md = Math.min(md, Math.hypot(o.pos.x - p[0], o.pos.z - p[1]));
-    const s = md + Math.random() * 6; if (s > bs) { bs = s; best = p; }
-  }
-  return best;
+  // far from everyone who could shoot you, and not on top of a teammate
+  const pick = pts => {
+    let best = pts[0], bs = -1e9, far = 0;
+    for (const p of pts) {
+      let md = 999, mate = 999;
+      for (const o of ents) {
+        if (o === e || o.dead) continue;
+        const d = Math.hypot(o.pos.x - p[0], o.pos.z - p[1]);
+        if (team && o.team === e.team) mate = Math.min(mate, d); else md = Math.min(md, d);
+      }
+      const s = (team ? Math.min(md, 45) : md) + Math.random() * 6 - (mate < 3 ? 40 : 0);   // teams: 45 m away is safe enough, so the start points nearer the fight get used too
+      if (s > bs) { bs = s; best = p; far = md; }
+    }
+    return { p: best, far };
+  };
+  if (!team) return pick(m.spawns).p;
+  const own = pick(m.teamSpawns[e.team]);
+  if (own.far >= 14) return own.p;
+  const any = pick(m.spawns);   // the enemy stands in our start area: come in somewhere else
+  return any.far > own.far + 6 ? any.p : own.p;
 }
-function respawn(e) {
-  const p = spawnPoint(e);
+function respawn(e, at) {
+  const p = Array.isArray(at) ? at : spawnPoint(e);
   e.pos.set(p[0] + rnd(-1, 1), 0, p[1] + rnd(-1, 1)); e.pos.y = Math.max(p[2] || 0, world.terr ? groundY(e.pos.x, e.pos.z) : 0); e.vel.set(0, 0, 0);
   const mc = world.map.center || [0, 0]; e.yaw = Math.atan2(p[0] - mc[0], p[1] - mc[1]); e.pitch = 0; e.hp = 100; e.dead = false; e.fall = 0; e.spawnAt = now() + Math.max(0, (match ? match.def.t - Date.now() : 0) / 1000);
   const cl = e === me ? clsOf(S.ch) : null;   // the class picked on the death screen
@@ -1077,7 +1096,7 @@ function respawn(e) {
   if (e === me) { hideCenter(); SFX.play('swap', { v: 0.5, own: true }); }   // gun up, back in the fight
 }
 
-/* ---------------- bots (practice only) ---------------- */
+/* ---------------- bots ---------------- */
 // bots don't step off cliffs or bridges
 function edgeAhead(b, wx, wz) {
   const L = Math.hypot(wx, wz); if (L < 0.05) return false;
@@ -1116,12 +1135,20 @@ function graphWaypoint(b) {
     if (s < bs && (L < 1 || [0.65, 1.7].every(h => rayWorld([b.pos.x, b.pos.y + h, b.pos.z], [dx / L, dy / L, dz / L], L, true) >= L - 0.4))) { bs = s; best = i; }
   });
   if (best < 0) return world.map.spawns[(Math.random() * world.map.spawns.length) | 0];
-  let goal = best; for (let k = 0; k < 6; k++) { const c = (Math.random() * g.n.length) | 0; if (near(g.n[c]) > near(g.n[goal])) { goal = c; if (k > 1) break; } }
+  let goal = best; const prey = huntFor(b);
+  if (prey) { let gd = 1e9; g.n.forEach((n, i) => { const d = Math.hypot(n[0] - prey.x, n[2] - prey.z) + 3 * Math.abs(n[1] - prey.y); if (d < gd) { gd = d; goal = i; } }); }
+  if (goal === best) for (let k = 0; k < 6; k++) { const c = (Math.random() * g.n.length) | 0; if (near(g.n[c]) > near(g.n[goal])) { goal = c; if (k > 1) break; } }
   ai.path = graphPath(g, best, goal);
   if (ai.path.length > 1 && near(g.n[best]) < 1.5) ai.path.shift();
   return [g.n[ai.path[0]][0], g.n[ai.path[0]][2]];
 }
 // next place to walk to: on maps with a nav list, prefer a point the bot can reach in a straight line
+// Team Deathmatch: bots head for where an enemy is most of the time, so the two teams meet on big maps too
+function huntFor(b) {
+  if (match.def.mode !== 'team' || Math.random() > 0.8) return null;
+  const foes = ents.filter(e => !e.dead && e.team !== b.team).map(e => ({ p: e.pos, d: e.pos.distanceTo(b.pos) * rnd(0.6, 1.4) })).sort((p, q) => p.d - q.d);
+  return foes.length ? foes[0].p : null;
+}
 function botWaypoint(b) {
   const m = world.map, sp = m.spawns;
   if (m.graph) return graphWaypoint(b);
@@ -1135,13 +1162,16 @@ function botWaypoint(b) {
     }
     if (free.length) { free.sort((p, q) => p[0] - q[0]); return free[(Math.random() * Math.min(free.length, 4)) | 0][1]; }
   }
+  const prey = huntFor(b); let near = null, nd = 1e9;
   for (let k = 0; k < 8; k++) {
     const p = pool[(Math.random() * pool.length) | 0], dx = p[0] - b.pos.x, dz = p[1] - b.pos.z, L = Math.hypot(dx, dz);
     if (L < 6) continue;
     if (!best) best = p;
-    if (rayWorld([b.pos.x, b.pos.y + 0.9, b.pos.z], [dx / L, 0, dz / L], L, true) >= L - 0.6) return p;
+    if (rayWorld([b.pos.x, b.pos.y + 0.9, b.pos.z], [dx / L, 0, dz / L], L, true) < L - 0.6) continue;
+    if (!prey) return p;
+    const d = Math.hypot(p[0] - prey.x, p[1] - prey.z); if (d < nd) { nd = d; near = p; }
   }
-  return best || pool[(Math.random() * pool.length) | 0];
+  return near || best || pool[(Math.random() * pool.length) | 0];
 }
 function botThink(b, dt) {
   const ai = b.ai, t = now();
@@ -1167,7 +1197,9 @@ function botThink(b, dt) {
     if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && t > ai.react && !b.nd) {
       const o = new V3(b.pos.x, b.pos.y + eyeOf(b), b.pos.z);
       const aimPt = new V3(tg.pos.x + rnd(-0.6, 0.6) * (dist / 25), tg.pos.y + tallOf(tg) * 0.66 + rnd(-0.5, 0.5) * (dist / 25), tg.pos.z + rnd(-0.6, 0.6) * (dist / 25));
-      fireWeapon(b, o, aimPt.sub(o).normalize());
+      const d = aimPt.sub(o).normalize(), hit = match.def.mode === 'team' && rayEnts([o.x, o.y, o.z], [d.x, d.y, d.z], dist, b);
+      if (hit && hit.ent.team === b.team) side = ai.strafe * 0.8;   // a teammate is in the way: hold fire, step aside
+      else fireWeapon(b, o, d);
     }
   } else if (ai.wp) { const dx = ai.wp[0] - b.pos.x, dz = ai.wp[1] - b.pos.z; dyaw = Math.atan2(-dx, -dz); fwd = 1; side = ai.stuck > 0.6 ? ai.strafe : 0; b.ads = false; }
   if (b.nd && b.nd.p < 1 + NADES.LET) { dyaw = b.nd.yaw; dp = 0.15; }   // turned toward the throw
@@ -1413,7 +1445,10 @@ async function netInit() {
   r.onPeers(ch => {
     Net.peers = ch.peers;
     for (const p of ch.peers) if (p.sameTab) Net.me = p.peer;
-    if (me && Net.me && me.id !== Net.me && match && !match.practice) me.id = Net.me;
+    if (me && Net.me && me.id !== Net.me && match && !match.practice) {   // connected after the match began: the kills made so far move to the new id
+      const old = me.id; me.id = Net.me;
+      for (const d of [match.gone.by, ...ents.flatMap(e => [e.dby, e.seen])]) if (d[old]) { d[me.id] = (d[me.id] || 0) + d[old]; delete d[old]; }
+    }
     renderLobby();
   }, () => {});
   sendPresence(true);
@@ -1428,6 +1463,8 @@ function presenceObj() {
     po: live ? (me.stance || 0) : 0, hp: live ? Math.round(me.hp) : null, dd: live ? (me.dead ? 1 : 0) : null, w: live ? me.wep.id : null, mv: live ? (me.moving ? 1 : 0) : null, rl: live && me.reloadUntil > now() ? 1 : 0,
     gw: live && NADES.armed(me) ? 1 : null, gr: live ? nadesOut() : null,
     ...(window.VB_VOICE ? VB_VOICE.presence() : null),
+    lb: state === 'menu' && S.mode === 'team' ? botCounts() : null,   // lobby: I have Team Deathmatch picked, with these bots
+    bo: live && match.host && match.def.mode === 'team' ? botState() : null,
     sh: live ? Net.sh : null, hits: live && Net.hits.length ? Net.hits : null, dby: live ? me.dby : null,
   };
 }
@@ -1453,7 +1490,7 @@ function syncRemotes() {
       e.lastShot = Array.isArray(pr.sh) ? pr.sh[0] : 0;
       e.lastHit = Array.isArray(pr.hits) ? Math.max(0, ...pr.hits.map(h => +h[0] || 0)) : 0; e.lastNade = lastSeq(pr.gr);
       e.dby = sanitizeDby(pr.dby); e.seen = { ...e.dby };
-      ents.push(e); refreshTags();
+      ents.push(e); refreshTags(); cameBack(e);
     }
     if (e.lastPr === pr) continue;
     e.lastPr = pr;
@@ -1478,11 +1515,191 @@ function syncRemotes() {
         if (!Array.isArray(h)) continue;
         const seq = +h[0] || 0; if (seq <= e.lastHit) continue;
         e.lastHit = Math.max(e.lastHit, seq);
-        if (h[1] === Net.me && !me.dead) { const at = h.length >= 7 && h.slice(4, 7).every(Number.isFinite) ? new V3(h[4], h[5], h[6]) : null; applyDamage(me, clamp(+h[2] || 0, 0, 300), e.id, at || e.pos, false, at ? 'nade' : false); }
+        const to = h[1] === Net.me ? me : match.host ? ents.find(x => x.kind === 'bot' && x.id === h[1]) : null;   // me, or a bot this phone runs
+        if (to && !to.dead) { const at = h.length >= 7 && h.slice(4, 7).every(Number.isFinite) ? new V3(h[4], h[5], h[6]) : null; applyDamage(to, clamp(+h[2] || 0, 0, 300), e.id, at || e.pos, !!h[3], at ? 'nade' : false); }
       }
     }
   }
-  for (let i = ents.length - 1; i >= 0; i--) { const e = ents[i]; if (e.kind === 'remote' && !alive.has(e.id)) e.remove(); }
+  for (let i = ents.length - 1; i >= 0; i--) { const e = ents[i]; if (e.kind === 'remote' && !e.bot && !alive.has(e.id)) { wentAway(e); e.remove(); } }
+  syncBots();
+}
+/* ---------------- bots in Team Deathmatch ----------------
+   Up to four soldiers a side. match.def.nb = how many bots each team may have; real players come first, so a bot steps
+   out when its team is full and comes back when there is room again (balanceBots).
+   Online, one phone runs all the bots: first the one that started the match, and when that phone leaves or goes quiet, the
+   next one takes over where it left off. It sends them in its presence field bo; everyone else draws them like any other
+   player (kind 'remote', bot true). If two phones ever run bots at once (one was cut off for a while), beats() says whose count.
+   A bot's id ('bA0' to 'bB3') says its team and place, and botSpec works out who that is, the same on every phone. */
+const botId = (team, i) => 'b' + team + i;
+function botSpec(def, team, i) {
+  const mates = C.characters.filter(c => c.id !== def.hc), c = team === def.ht ? mates[i] : null;   // the starter's brothers
+  const q = c ? { name: c.name, ch: c.id, cls: c.cls } : C.bots[i % C.bots.length];
+  return { id: botId(team, i), name: q.name + ' (bot)', ch: q.ch, cls: q.cls, team, bot: true };
+}
+const botCounts = () => S.tm === 'B' ? [S.be, S.bf] : [S.bf, S.be];   // bots for Team 1 and Team 2, from my menu
+const roomFor4 = (nb, people) => Math.max(0, Math.min(nb, TEAM_MAX - people));
+// which bots a team gets, given the characters its real players use: no doubles as long as there is a choice
+function botSlots(def, team, n, taken) {
+  return [0, 1, 2, 3].slice(0, team === def.ht ? 3 : 4).map(i => ({ i, dbl: taken.includes(botSpec(def, team, i).ch) ? 1 : 0 }))
+    .sort((a, b) => a.dbl - b.dbl || a.i - b.i).slice(0, n).map(q => q.i);
+}
+function balanceBots() {
+  match.balAt = now();
+  ['A', 'B'].forEach((team, t) => {
+    const people = ents.filter(e => !e.bot && e.team === team).map(e => e.ch).concat(coming(team)), n = roomFor4(match.def.nb[t], people.length);
+    const have = ents.filter(e => e.bot && e.team === team);
+    if (have.length === n) return;
+    const want = botSlots(match.def, team, n, people).map(i => botId(team, i));
+    if (have.length > n) {
+      const out = have.sort((a, b) => want.includes(a.id) - want.includes(b.id) || b.dead - a.dead).slice(0, have.length - n);
+      out.forEach(e => {   // whoever eliminated that bot keeps the points
+        match.gone[foeOf(team)] += deathsOf(e); for (const k in e.dby) if (k !== '_') match.gone.by[k] = (match.gone.by[k] || 0) + e.dby[k];
+        e.remove();
+      });
+    } else for (const id of want) {
+      if (have.length >= n) break;
+      if (have.some(e => e.id === id)) continue;
+      const e = new Ent({ ...botSpec(match.def, team, +id[2]), kind: 'bot' }); e.bot = true; e.ai = { t: 0, strafe: 1, stuck: 0 };
+      ents.push(e); have.push(e); e.setTag(teamColor(e));
+      respawn(e, match.def.t > Date.now() ? startSpot(team, TEAM_MAX - have.length) : null);
+    }
+  });
+}
+// characters of the squad mates in the lobby who are about to be brought into this match
+function coming(team) {
+  if (match.practice || Date.now() > match.def.t) return [];
+  const lobby = otherPeers().filter(p => p.presence.st === 'lobby' && CHAR[p.presence.ch] && !ents.some(e => e.id === p.peer)).sort((a, b) => a.peer < b.peer ? -1 : 1);
+  return lobby.slice(0, Math.max(0, SQUAD - ents.filter(e => !e.bot).length)).map(p => p.presence).filter(pr => (pr.tm === 'B' ? 'B' : 'A') === team).map(pr => pr.ch);
+}
+// everyone starts on a spot of their own: real players from the first one on, bots from the last one back
+const startSpot = (team, i) => { const p = world.map.teamSpawns[team]; return p[i % p.length]; };
+function mySpot() {
+  if (match.practice || !Net.me) return startSpot(S.tm, 0);
+  const team = otherPeers().filter(p => (p.presence.tm === 'B' ? 'B' : 'A') === S.tm && (p.presence.mi || match.def.id) === match.def.id).map(p => p.peer);
+  return startSpot(S.tm, team.filter(id => id < Net.me).length);
+}
+function addBotHit(to, dmg, head, blast, by) {
+  const t = now(), L = match.botHits; L.push({ t, h: [++match.botHitN, to, dmg, (head ? 1 : 0) + (blast ? 2 : 0) + (blast === 'nade' ? 4 : 0), by] });
+  while (L.length > 40 || L.length && t - L[0].t > 1.5) L.shift();
+}
+/* what the other phones need to draw the bots and to be hit by them. Numbers are whole (centimetres, hundredths) to keep it small:
+   t term, q counter, a 1 = heard nobody lately, g points kept from soldiers who left, k who eliminated somebody, h hits,
+   b per bot [place 0-7, x, y, z, yaw, pitch, health, 1 out + 2 moving + 4 reloading, weapon in hand, shots fired, where the last one went x y z, times eliminated by each of k] */
+function botState() {
+  const cm = v => Math.round(v * 100), k = [], b = [], t = now();
+  for (const e of ents) if (e.bot) for (const id in e.dby) if (e.dby[id] && !k.includes(id)) k.push(id);
+  for (const e of ents) if (e.bot) {
+    const s = e.shotTo || e.pos;
+    b.push([(e.team === 'B' ? 4 : 0) + +e.id[2], cm(e.pos.x), cm(e.pos.y), cm(e.pos.z), cm(angDiff(0, e.yaw)), cm(e.pitch), Math.round(e.hp), (e.dead ? 1 : 0) + (e.moving ? 2 : 0) + (e.reloadUntil > t ? 4 : 0), e.w,
+      e.shotN || 0, cm(s.x), cm(s.y), cm(s.z), ...k.map(id => e.dby[id] || 0)]);
+  }
+  const G = match.gone, h = match.botHits.filter(x => t - x.t < 1.5).map(x => x.h);
+  const ids = {}; for (const id in G.ids) ids[id] = G.ids[id].slice(0, 2);
+  return { t: match.term, q: match.botQ = (match.botQ || 0) + 1, a: alone() ? 1 : 0, g: [G.A, G.B, ids, G.by], k, b, ...(h.length ? { h } : null) };
+}
+/* points made on soldiers who left stay on the board: gone.A and gone.B (gone.by = who made them, for bots that stepped out), plus gone.ids = [team, times eliminated] for a real
+   player who may only have lost the connection. The phone running the bots keeps the list, the others copy it */
+const deathsOf = e => { let n = 0; for (const k in e.dby) if (k !== '_') n += e.dby[k]; return n; };
+function wentAway(e) { if (match.def.mode === 'team' && deathsOf(e)) match.gone.ids[e.id] = [e.team, deathsOf(e), now()]; }
+function cameBack(e) {   // back with the same count = was only cut off; back with less = a fresh start, so the old points are kept for good
+  const g = match.gone.ids[e.id]; if (!g) return;
+  delete match.gone.ids[e.id]; if (deathsOf(e) < g[1]) match.gone[foeOf(g[0])] += g[1];
+}
+function goneScore(team) {
+  const G = match.gone; let n = G[team];
+  for (const id in G.ids) if (foeOf(G.ids[id][0]) === team && !ents.some(e => e.id === id)) n += G.ids[id][1];
+  return n;
+}
+function runBots(term) {   // this phone runs the bots from here on; whatever was drawn so far carries on from where it stands
+  match.host = true; match.hostId = Net.me; match.term = term; match.botHits = []; match.botHitN = 0;
+  for (const e of ents) if (e.bot && e.kind === 'remote') {
+    e.kind = 'bot'; e.ai = { t: 0, strafe: 1, stuck: 0 }; e.pos.copy(e.tgt); e.vel.set(0, 0, 0); e.hp = e.dead ? 0 : clamp(e.hpShown || 100, 1, 100);
+    e.w = Math.max(0, e.weps.indexOf(e.model.gunId)); e.ammo = e.weps.map(id => WEAP[id].mag); e.reloadUntil = 0; e.rlAt = 0; e.nextFire = 0;
+    e.respawnAt = now() + 1.5; e.lastHurt = now(); e.shotN = e.lastShot || 0; e.shotTo = null;
+  }
+  balanceBots(); sendPresence(true);
+}
+function dropBots() {      // another phone runs them now
+  match.host = false; match.botHits = [];
+  for (const e of ents) if (e.kind === 'bot') { e.kind = 'remote'; e.tgt.copy(e.pos); e.tyaw = e.yaw; e.hpShown = e.hp; e.lastShot = e.shotN || 0; e.reloadUntil = 0; e.ads = false; }
+}
+/* Two phones that both run the bots: one of them was cut off or asleep. The one that kept hearing the others counts, then the one
+   with more points (they only ever go up, so nobody loses any), then the later one */
+const beats = (x, y) => x.a !== y.a ? x.a < y.a : x.n !== y.n ? x.n > y.n : x.t !== y.t ? x.t > y.t : x.id < y.id;
+const alone = () => now() - (match.aloneAt || -99) < 4;
+function claimOf(id, o) {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.b) || !(+o.t > 0)) return null;
+  const n = v => clamp(+v || 0, 0, 999) | 0, k = Array.isArray(o.k) ? o.k : [], g = Array.isArray(o.g) ? o.g : [];
+  let pts = n(g[0]) + n(g[1]);
+  for (const q of o.b.slice(0, 8)) if (Array.isArray(q)) k.forEach((who, i) => { if (who !== '_') pts += n(q[13 + i]); });
+  return { id, o, t: Math.min(+o.t, 1e6), a: o.a ? 1 : 0, n: pts };
+}
+function syncBots() {
+  if (match.def.mode !== 'team') return;
+  const id = match.def.id, t = now(), here = otherPeers().filter(p => p.presence.mi === id), seen = match.lastPr;
+  if (t - (match.syncAt || t) > 1) match.botAt = match.heardAt = match.aloneAt = t;   // this phone itself was asleep: listen first, before calling the others quiet
+  match.syncAt = t;
+  let c = null, top = match.term;   // the claim to run the bots that counts, among phones heard in the last second
+  for (const p of here) {
+    let h = seen.get(p.peer); if (!h || h.pr !== p.presence) { seen.set(p.peer, h = { pr: p.presence, at: t }); match.heardAt = t; }
+    const q = t - h.at < 1 && claimOf(p.peer, p.presence.bo); if (!q) continue;
+    top = Math.max(top, q.t); if (!c || beats(q, c)) c = q;
+  }
+  match.term = match.host ? match.term : top;
+  if (match.host) {
+    if (t - (match.heardAt || 0) > 2) match.aloneAt = t;
+    const mine = { id: Net.me, t: match.term, a: alone() ? 1 : 0, n: match.gone.A + match.gone.B + ents.reduce((a, e) => a + (e.bot ? deathsOf(e) : 0), 0) };
+    if (c && beats(c, mine)) dropBots();
+    else { if (t - (match.balAt || 0) > 0.5 && !match.over) balanceBots(); return; }
+  }
+  if (c && c.o !== match.bo) { const fresh = c.id !== match.hostId || c.t !== match.hostTerm; match.bo = c.o; match.hostTerm = c.t; match.hostId = c.id; match.botAt = t; drawBots(c.o, fresh); }
+  if (match.over) return;
+  // nobody has moved them for a while: the players in line take over, one after the other
+  const line = here.filter(p => p.peer !== match.hostId && p.peer < Net.me).length, left = match.hostId && !here.some(p => p.peer === match.hostId);
+  if (Net.me && t - (match.botAt || match.startLocal) > (left ? 0.3 : match.hostId ? 3 : 5) + 1.2 * line) runBots(match.term + 1);
+}
+// the bots as the other phone sent them
+function drawBots(o, fresh) {
+  const num = v => Number.isFinite(+v) ? +v : 0, m = v => clamp(num(v) / 100, -500, 500), here = new Set(), k = Array.isArray(o.k) ? o.k.slice(0, 40).map(String) : [];
+  if (Array.isArray(o.g)) {
+    match.gone.A = clamp(num(o.g[0]) | 0, 0, 999); match.gone.B = clamp(num(o.g[1]) | 0, 0, 999); match.gone.by = sanitizeDby(o.g[3]);
+    const ids = {}, old = match.gone.ids; match.gone.ids = ids;
+    for (const id in old) if (now() - (old[id][2] || 0) < 3) ids[id] = old[id];   // left a moment ago, and the other phone may not know yet
+    if (o.g[2] && typeof o.g[2] === 'object') for (const id in o.g[2]) { const v = o.g[2][id]; if (Array.isArray(v)) ids[id] = [v[0] === 'B' ? 'B' : 'A', clamp(num(v[1]) | 0, 0, 999)]; }
+  }
+  for (const q of o.b.slice(0, 8)) {
+    if (!Array.isArray(q) || !(q[0] >= 0 && q[0] < 8)) continue;
+    const team = q[0] > 3 ? 'B' : 'A', id = botId(team, q[0] & 3), out = !!(q[7] & 1), dby = {};
+    k.forEach((who, i) => { const n = clamp(num(q[13 + i]) | 0, 0, 999); if (n) dby[who] = n; });
+    here.add(id);
+    let e = ents.find(x => x.id === id);
+    if (!e) {
+      e = new Ent({ ...botSpec(match.def, team, q[0] & 3), kind: 'remote' }); e.bot = true;
+      e.pos.set(m(q[1]), m(q[2]), m(q[3])); e.yaw = num(q[4]) / 100; e.seen = { ...dby }; e.lastShot = q[9]; e.dead = out;
+      ents.push(e); e.setTag(teamColor(e));
+    }
+    e.tgt.set(m(q[1]), m(q[2]), m(q[3])); e.tyaw = num(q[4]) / 100; e.pitch = clamp(num(q[5]) / 100, -1.5, 1.5);
+    e.hpShown = num(q[6]); e.moving = !!(q[7] & 2); if (!(q[7] & 4)) e.rlAt = 0; else if (!e.rlAt) e.rlAt = now();
+    if (e.dead && !out) { e.pos.copy(e.tgt); e.model.root.rotation.x = 0; }
+    e.dead = out; e.dby = dby;
+    const w = WEAP[e.weps[q[8] ? 1 : 0]]; setModelGun(e.model, w.id);
+    if (q[9] !== e.lastShot && !fresh) {
+      const a = muzzleWorld(e), b = new V3(m(q[10]), m(q[11]), m(q[12]));
+      if (w.rocket) { const d = b.clone().sub(a); if (d.lengthSq() > 0.01) spawnRocket(e, w, a, d.normalize(), b, false); }
+      else { tracer(a, b); waterHit(a, b); SFX.bullet(a, b, !underWater(b) && !ents.some(x => x !== e && !x.dead && Math.hypot(x.pos.x - b.x, x.pos.z - b.z) < 0.8)); }
+      sfxShot(w, a); SFX.cycle(w, a); e.flashT = 0.05; e.kick = 1;
+    }
+    e.lastShot = q[9];
+  }
+  for (let i = ents.length - 1; i >= 0; i--) if (ents[i].bot && !here.has(ents[i].id)) ents[i].remove();
+  // hits on me
+  const hits = Array.isArray(o.h) ? o.h.filter(Array.isArray) : [];
+  if (fresh) match.botHitN = hits.reduce((a, h) => Math.max(a, num(h[0])), 0);
+  else for (const h of hits) {
+    if (num(h[0]) <= match.botHitN) continue;
+    match.botHitN = num(h[0]); if (h[1] !== Net.me || me.dead) continue;
+    const by = ents.find(e => e.bot && e.id === h[4]); applyDamage(me, clamp(num(h[2]), 0, 300), String(h[4]).slice(0, 4), by ? by.pos : null, !!(h[3] & 1), h[3] & 4 ? 'nade' : !!(h[3] & 2));
+  }
 }
 /* what voice chat needs to know: who is in the lobby or in which match, teams, and where everyone is.
    rel = where a player stands seen from the camera (right, up, back), so a voice comes from the right direction */
@@ -1511,19 +1728,19 @@ function teamColor(e) {
 function refreshTags() { for (const e of ents) if (e !== me) e.setTag(teamColor(e)); }
 function clearEnts() { while (ents.length) ents[0].remove(); me = null; rockets.forEach(r => scene.remove(r.m)); rockets.length = 0; NADES.clear(); }
 
-function startMatch(def, practice) {
+function startMatch(def, practice, first) {   // first: this phone started the match (it runs the bots)
   audioInit();
   clearMenuScene(); clearEnts();
   buildMap(def.map);
-  match = { def, practice, over: false, startLocal: now() };
+  match = { def, practice, over: false, startLocal: now(), host: false, hostId: null, term: 0, botHits: [], botHitN: 0, gone: { A: 0, B: 0, ids: {}, by: {} }, lastPr: new Map() };
   me = new Ent({ id: practice ? 'me' : (Net.me || 'me'), name: S.name || 'You', ch: S.ch, team: S.tm, kind: 'me' });
   ents.push(me);
-  if (practice) {
+  const team = def.mode === 'team', early = def.t > Date.now();
+  if (practice && !team) {
     const others = C.characters.filter(c => c.id !== S.ch);
-    const teams = def.mode === 'team' ? [S.tm, S.tm === 'A' ? 'B' : 'A', S.tm === 'A' ? 'B' : 'A'] : ['A', 'B', 'A'];
-    others.slice(0, 3).forEach((c, i) => { const b = new Ent({ id: 'bot' + i, name: c.name + ' (bot)', ch: c.id, team: teams[i], kind: 'bot' }); b.ai = { t: 0, strafe: 1, stuck: 0 }; ents.push(b); });
+    others.slice(0, 3).forEach((c, i) => { const b = new Ent({ id: 'bot' + i, name: c.name + ' (bot)', ch: c.id, kind: 'bot' }); b.ai = { t: 0, strafe: 1, stuck: 0 }; ents.push(b); });
   }
-  ents.forEach(respawn);
+  ents.forEach(e => respawn(e, team && early ? mySpot() : null));
   me.model.root.visible = S.tp;
   setViewGun(me.weps[0]);
   refreshTags();
@@ -1531,28 +1748,36 @@ function startMatch(def, practice) {
   if (window.VB_INTRO) VB_INTRO();   // never leave the title screen over a match
   state = 'play'; paused = false; menuOffset = false; resize();
   $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide');
-  $('hpWho').textContent = (S.name || 'You') + ' · ' + CHAR[S.ch].name;
+  $('hpWho').textContent = (S.name || 'You') + ' · ' + CHAR[S.ch].name + (team ? ' · ' + teamName(S.tm) : '');
   $('feed').innerHTML = '';
+  if (team && practice) { match.host = true; balanceBots(); } else if (team && first) runBots(1);
   showTouch(); checkRotate(); if (touchState.reset) { touchState.reset(); setTimeout(touchState.rest, 300); }
   try { if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {}); } catch (e) {}
   sendPresence(true);
 }
-function newMatchDef() {
-  const lim = S.mode === 'team' ? R.teamKills : R.ffaKills;
-  return { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode, t: Date.now() + 4000, dur: R.minutes * 60, lim, vr: S.vr };
+function newMatchDef(practice) {
+  // more soldiers make more kills: teamKills is for 2 against 2 and grows with the match, in steps of 5 (4 against 4 = twice as many)
+  const nb = botCounts(), sides = [S.tm, ...(practice ? [] : otherPeers().filter(p => p.presence.st === 'lobby').slice(0, SQUAD - 1).map(p => p.presence.tm === 'B' ? 'B' : 'A'))];
+  const soldiers = ['A', 'B'].reduce((s, t, i) => { const n = sides.filter(x => x === t).length; return s + n + roomFor4(nb[i], n); }, 0);
+  const lim = S.mode === 'team' ? Math.max(10, Math.round(R.teamKills * soldiers / 4 / 5) * 5) : R.ffaKills;
+  return { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode, t: Date.now() + 4000, dur: R.minutes * 60, lim, vr: S.vr,
+    ...(S.mode === 'team' ? { nb: botCounts(), ht: S.tm, hc: S.ch } : null) };   // bots per team, and whose brothers the friendly ones are
 }
 function scores() {
   const rows = ents.map(e => ({ e, k: 0, d: Object.values(e.dby).reduce((a, b) => a + b, 0) }));
-  for (const r of rows) for (const o of ents) r.k += o.dby[r.e.id] || 0;
+  for (const r of rows) { for (const o of ents) r.k += o.dby[r.e.id] || 0; r.k += match.gone.by[r.e.id] || 0; }
   rows.sort((a, b) => b.k - a.k || a.d - b.d);
-  const team = { A: 0, B: 0 }; rows.forEach(r => team[r.e.team] += r.k);
+  const team = { A: 0, B: 0 };   // counted from who was eliminated, so points stay when the one who made them leaves
+  if (match.def.mode === 'team') { for (const e of ents) team[foeOf(e.team)] += deathsOf(e); team.A += goneScore('A'); team.B += goneScore('B'); }
   return { rows, team };
 }
 function scoreTable(sc) {
-  const isTeam = match.def.mode === 'team';
-  return `<table><thead><tr><th>Soldier</th>${isTeam ? '<th>Team</th>' : ''}<th class="n">Kills</th><th class="n">Deaths</th></tr></thead><tbody>${sc.rows.map(r =>
-    `<tr class="${r.e === me ? 'me' : ''}"><td>${esc(r.e.name)} <span style="color:var(--dim)">${esc(CHAR[r.e.ch].name)}</span></td>${isTeam ? `<td class="t${r.e.team}">${r.e.team === 'A' ? 'Alpha' : 'Bravo'}</td>` : ''}<td class="n">${r.k}</td><td class="n">${r.d}</td></tr>`).join('')}</tbody></table>`;
+  const table = (rows, head) => `<table><thead><tr><th>${head}</th><th class="n">Kills</th><th class="n">Deaths</th></tr></thead><tbody>${rows.map(r =>
+    `<tr class="${r.e === me ? 'me' : ''}"><td>${esc(r.e.name)}${r.e.bot ? '' : ` <span style="color:var(--dim)">${esc(CHAR[r.e.ch].name)}</span>`}</td><td class="n">${r.k}</td><td class="n">${r.d}</td></tr>`).join('')}</tbody></table>`;
+  if (match.def.mode !== 'team') return table(sc.rows, 'Soldier');
+  return `<div class="tmScores">${[me.team, foeOf(me.team)].map(t => `<div>${table(sc.rows.filter(r => r.e.team === t), `<b class="${sideCls(t)}">${teamName(t)} <i>${sc.team[t]}</i></b>`)}</div>`).join('')}</div>`;
 }
+const sideCls = t => t === me.team ? 'tmUs' : 'tmThem';   // your own team is always blue, the other one red, like the name tags
 function endMatch() {
   if (match.over) return;
   match.over = true; SFX.cancel(); SFX.play('end', { v: 0.6, own: true, jit: 0 });
@@ -1560,8 +1785,8 @@ function endMatch() {
   let title;
   if (isTeam) title = sc.team.A === sc.team.B ? 'Draw' : ((sc.team.A > sc.team.B) === (me.team === 'A') ? 'Victory' : 'Defeat');
   else title = sc.rows[0] ? (sc.rows[0].e === me ? 'Victory' : esc(sc.rows[0].e.name) + ' wins') : 'Match over';
-  $('resTitle').innerHTML = title + (isTeam ? ` <span style="font-size:22px"><span class="tA">Alpha ${sc.team.A}</span> · <span class="tB">Bravo ${sc.team.B}</span></span>` : '');
-  $('resScores').innerHTML = scoreTable(sc);
+  $('resTitle').innerHTML = title + (isTeam ? ` <span style="font-size:22px">${[me.team, foeOf(me.team)].map(t => `<span class="${sideCls(t)}">${teamName(t)}: ${sc.team[t]}</span>`).join(' · ')}</span>` : '');
+  $('resScores').innerHTML = scoreTable(sc); $('results').classList.toggle('team', isTeam);
   $('results').classList.remove('hide'); $('pause').classList.add('hide');
   if (document.pointerLockElement) document.exitPointerLock();
   sendPresence(true);
@@ -1581,7 +1806,7 @@ function togglePause() {
   paused = !paused; putBack();
   if (touchState.reset) touchState.reset();
   $('pause').classList.toggle('hide', !paused);
-  if (paused) { $('pauseScores').innerHTML = scoreTable(scores()); if (document.pointerLockElement) document.exitPointerLock(); }
+  if (paused) { $('pauseScores').innerHTML = scoreTable(scores()); $('pause').classList.toggle('team', match.def.mode === 'team'); if (document.pointerLockElement) document.exitPointerLock(); }
 }
 
 /* ---------------- HUD ---------------- */
@@ -1596,7 +1821,8 @@ function hideCenter() { $('center').innerHTML = ''; }
 function feed(killer, victim) {
   const f = $('feed'), d = document.createElement('div');
   if (killer === me || victim === me) d.className = 'me';
-  d.innerHTML = killer ? `<span class="k">${esc(killer.name)}</span><span class="x">✕</span><span class="v">${esc(victim.name)}</span>` : `<span class="v">${esc(victim.name)}</span><span class="x">blew themselves up</span>`;
+  const c = e => match.def.mode === 'team' ? ' ' + sideCls(e.team) : '', nm = e => esc(e.name.replace(/ \(bot\)$/, ''));
+  d.innerHTML = killer ? `<span class="k${c(killer)}">${nm(killer)}</span><span class="x">✕</span><span class="v${c(victim)}">${nm(victim)}</span>` : `<span class="v${c(victim)}">${nm(victim)}</span><span class="x">blew themselves up</span>`;
   f.prepend(d); while (f.children.length > 4) f.lastChild.remove();
   setTimeout(() => d.remove(), 6000);
 }
@@ -1647,7 +1873,7 @@ function updateHud(dt) {
   const sc = scores(), def = match.def;
   const left = Math.max(0, def.t + def.dur * 1000 - Date.now()) / 1000;
   setText('timer', `${(left / 60) | 0}:${String((left % 60) | 0).padStart(2, '0')}`);
-  if (def.mode === 'team') { setText('scoreL', 'Alpha ' + sc.team.A); setText('scoreR', sc.team.B + ' Bravo'); }
+  if (def.mode === 'team') { const foe = foeOf(me.team), nm = t => innerWidth < 800 ? teamName(t).replace('eam ', '') : teamName(t); setText('scoreL', nm(me.team) + ' · ' + sc.team[me.team]); setText('scoreR', sc.team[foe] + ' · ' + nm(foe)); }   // yours is always on the left
   else { const mine = sc.rows.find(r => r.e === me), top = sc.rows.find(r => r.e !== me); setText('scoreL', 'You ' + (mine ? mine.k : 0)); setText('scoreR', top ? top.k + ' ' + top.e.name.replace(/ \(bot\)$/, '').slice(0, 12) : ''); }
   const scoped = me.ads && w.scope && !S.tp && !me.dead;
   $('scope').style.display = scoped ? 'block' : 'none';
@@ -1661,7 +1887,7 @@ function updateHud(dt) {
   if (t < def.t / 1000 - (Date.now() / 1000 - t)) {} // (kept simple; countdown below)
   const pre = (def.t - Date.now()) / 1000;
   updateDeath(t);
-  if (pre > 0) showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre));
+  if (pre > 0) { if (def.mode === 'team') showCenter(teamName(me.team), 'First to ' + def.lim + ' · starts in ' + Math.ceil(pre)); else showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre)); }
   else if ($('center').innerHTML) hideCenter();
   if (pre <= 0 && pre > -1.2 && !match.goShown) { match.goShown = true; toast('Fight!'); SFX.play('go', { v: 0.6, own: true, jit: 0 }); }
 }
@@ -1747,20 +1973,41 @@ function renderMenu() {
   // map cards: a picture of the map (maps/thumb_<id>.jpg) over its sky colours, darkened at the bottom for the text
   $('maps').innerHTML = C.maps.map(m => `<button class="mapc" data-map="${m.id}" aria-pressed="${m.id === S.map}" style="background-image:linear-gradient(180deg,rgba(0,0,0,0) 28%,rgba(0,0,0,.82)),url(${m.thumb || 'maps/thumb_' + m.id + '.jpg'}),linear-gradient(180deg,${m.sky[1]},${m.sky[2]} 55%,${m.ground})"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
   ['mFfa', 'mTeam'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.mode === S.mode));
-  ['tA', 'tB'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.team === S.tm));
-  $('teamPick').classList.toggle('hide', S.mode !== 'team');
+  renderTeams();
   ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode === 'team'); });
   $('vrTeam').classList.toggle('hide', S.mode !== 'team');
   $('sfxVol').value = S.vol; $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
 }
+/* Team Deathmatch in the lobby: who stands on which team. It also shows when a squad mate has it picked, because whoever
+   presses Start brings everyone along and you should have chosen your side by then */
+function renderTeams() {
+  const mine = S.mode === 'team', peers = otherPeers().filter(p => p.presence.st === 'lobby');
+  const lead = mine ? null : peers.map(p => p.presence).find(pr => Array.isArray(pr.lb));
+  $('teamBox').classList.toggle('hide', !mine && !lead);
+  $('botRow').classList.toggle('hide', !mine);
+  if (!mine && !lead) return;
+  const nb = mine ? botCounts() : lead.lb.map(n => clamp(+n || 0, 0, TEAM_MAX) | 0), def = { ht: (mine ? S.tm : lead.tm) === 'B' ? 'B' : 'A', hc: mine ? S.ch : lead.ch };
+  ['A', 'B'].forEach((t, i) => {
+    const who = [...(S.tm === t ? [{ n: S.name || 'You', ch: S.ch, me: true }] : []), ...peers.filter(p => (p.presence.tm === 'B' ? 'B' : 'A') === t).map(p => ({ n: String(p.presence.n || 'Soldier').slice(0, 14), ch: p.presence.ch }))].slice(0, TEAM_MAX);
+    const bots = botSlots(def, t, roomFor4(nb[i], who.length), who.map(w => w.ch)).map(k => botSpec(def, t, k).name.replace(/ \(bot\)$/, ''));
+    const rows = [...who.map(w => `<span class="${w.me ? 'you' : ''}">${esc(w.n)}${w.me && S.name ? ' (you)' : ''}</span>`), ...bots.map(n => `<span class="bot">${esc(n)} <i>bot</i></span>`)];
+    while (rows.length < TEAM_MAX) rows.push('<span class="open">Open</span>');
+    const b = $('t' + t), html = `<b>${teamName(t)}</b>${rows.join('')}`;
+    b.setAttribute('aria-pressed', S.tm === t); if (b._html !== html) { b._html = html; b.innerHTML = html; }
+  });
+  [['bf', 3], ['be', TEAM_MAX]].forEach(([k, max]) => { $(k + 'N').textContent = S[k]; $(k + 'Less').disabled = S[k] <= 0; $(k + 'More').disabled = S[k] >= max; });
+  const t = mine ? (peers.length ? 'Real players come first: a bot steps out when its team already has four. Whoever presses Start sets the map and the bots.' : '') : String(lead.n || 'A squad mate').slice(0, 14) + ' has Team Deathmatch picked. Choose your team.';
+  if ($('teamNote').textContent !== t) $('teamNote').textContent = t;
+}
 function renderLobby() {
   if (state !== 'menu') return;
+  renderTeams();
   const list = $('lobbyList'), VC = window.VB_VOICE;
   const peers = otherPeers();
-  const rows = [`<li><span class="you">${esc(S.name || 'You')} (you)</span><span>${esc(CHAR[S.ch].name)}${clsOf(S.ch) ? ' · ' + esc(clsOf(S.ch).name) : ''}${S.mode === 'team' ? ' · ' + (S.tm === 'A' ? 'Alpha' : 'Bravo') : ''}${VC ? VC.selfBadge() : ''}</span></li>`];
+  const rows = [`<li><span class="you">${esc(S.name || 'You')} (you)</span><span>${esc(CHAR[S.ch].name)}${clsOf(S.ch) ? ' · ' + esc(clsOf(S.ch).name) : ''}${!$('teamBox').classList.contains('hide') ? ' · ' + teamName(S.tm) : ''}${VC ? VC.selfBadge() : ''}</span></li>`];
   for (const p of peers) {
     const pr = p.presence, ch = CHAR[pr.ch];
-    rows.push(`<li><span>${esc(String(pr.n || 'Soldier').slice(0, 14))}</span><span>${esc(ch ? ch.name : '')}${CLASS[pr.cl] ? ' · ' + esc(CLASS[pr.cl].name) : ''} · ${pr.st === 'play' ? 'in a match' : 'in lobby'}${pr.tm ? ' · ' + (pr.tm === 'B' ? 'Bravo' : 'Alpha') : ''}${VC ? VC.badge(p.peer) : ''}</span></li>`);
+    rows.push(`<li><span>${esc(String(pr.n || 'Soldier').slice(0, 14))}</span><span>${esc(ch ? ch.name : '')}${CLASS[pr.cl] ? ' · ' + esc(CLASS[pr.cl].name) : ''} · ${pr.st === 'play' ? 'in a match' : 'in lobby'}${!$('teamBox').classList.contains('hide') || pr.m && pr.m.mode === 'team' ? ' · ' + teamName(pr.tm) : ''}${VC ? VC.badge(p.peer) : ''}</span></li>`);
   }
   const html = rows.join(''); if (list._html !== html) { list._html = html; list.innerHTML = html; }   // unchanged rows stay put, so a tap on one lands
   if (Net.room) setNet(Net.on ? (peers.length ? `${peers.length + 1} of 4 soldiers here. Whoever presses Start brings everyone in the lobby into the match.` : 'Online. Waiting for your squad to open the game…') : 'Reconnecting…', Net.on);
@@ -1768,15 +2015,21 @@ function renderLobby() {
   const live = peers.map(p => p.presence).filter(pr => pr.m && pr.st === 'play' && MAPS[pr.m.map] && typeof pr.m.t === 'number' && pr.m.t + pr.m.dur * 1000 > Date.now());
   const jb = $('joinBar');
   if (live.length) {
-    const m = live[0].m; jb.classList.remove('hide');
-    $('joinTxt').textContent = `${String(live[0].n || 'Someone').slice(0, 14)} is playing ${MAPS[m.map].name} (${m.mode === 'team' ? '2 v 2' : 'free for all'})`;
+    const m = live[0].m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = isTeam && inIt.length >= SQUAD; jb.classList.remove('hide');
+    const names = t => inIt.filter(pr => (pr.tm === 'B' ? 'B' : 'A') === t).map(pr => String(pr.n || 'Soldier').slice(0, 14)).join(', ');
+    $('joinTxt').textContent = `${String(live[0].n || 'Someone').slice(0, 14)} is playing ${MAPS[m.map].name} (${isTeam ? 'Team Deathmatch' : 'free for all'}).`
+      + (full ? ` The match is full: ${SQUAD} of ${SQUAD} players.` : isTeam ? ['A', 'B'].map(t => names(t) ? ` ${teamName(t)}: ${names(t)}.` : '').join('') : '');
+    $('joinBtn').classList.toggle('hide', full || isTeam); $('joinTeams').classList.toggle('hide', full || !isTeam);
     jb.dataset.m = JSON.stringify(m);
-    if (!joinedIds.has(m.id) && Date.now() - m.t < 8000) { joinedIds.add(m.id); joinMatch(m); }
+    // a new match brings the lobby along. Team Deathmatch has room for four real players: those in it plus the ones ahead of me in line
+    const line = peers.filter(p => p.presence.st === 'lobby' && p.peer < Net.me).length;
+    if (!joinedIds.has(m.id) && Date.now() - m.t < 8000 && (!isTeam || inIt.length + line < SQUAD)) { joinedIds.add(m.id); joinMatch(m); }
   } else jb.classList.add('hide');
 }
 const joinedIds = new Set();
 function joinMatch(m) {
   const def = { id: String(m.id).slice(0, 12), map: MAPS[m.map] ? m.map : C.maps[0].id, mode: m.mode === 'team' ? 'team' : 'ffa', t: +m.t, dur: clamp(+m.dur || 300, 30, 3600), lim: clamp(+m.lim || 15, 1, 999), vr: m.vr === 'all' ? 'all' : 'near' };
+  if (def.mode === 'team') Object.assign(def, { nb: [0, 1].map(i => clamp(+(m.nb || [])[i] || 0, 0, TEAM_MAX) | 0), ht: m.ht === 'B' ? 'B' : 'A', hc: CHAR[m.hc] ? m.hc : null });
   joinedIds.add(def.id);
   startMatch(def, false);
 }
@@ -1789,9 +2042,11 @@ function setupMenu() {
     pickClass(b.dataset.cls); renderMenu(); highlightMenu(); renderLobby();
   });
   $('maps').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (!b) return; S.map = b.dataset.map; save('map'); renderMenu(); buildMenuScene(); });
-  ['mFfa', 'mTeam'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); renderMenu(); renderLobby(); }));
+  ['mFfa', 'mTeam'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); }));
   ['vrNear', 'vrAll'].forEach(id => $(id).addEventListener('click', () => { S.vr = $(id).dataset.vr; save('vr'); renderMenu(); }));
-  ['tA', 'tB'].forEach(id => $(id).addEventListener('click', () => { S.tm = $(id).dataset.team; save('tm'); renderMenu(); sendPresence(true); renderLobby(); }));
+  ['tA', 'tB'].forEach(id => $(id).addEventListener('click', () => { S.tm = $(id).dataset.team; save('tm'); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); }));
+  [['bf', 3], ['be', TEAM_MAX]].forEach(([k, max]) => [['Less', -1], ['More', 1]].forEach(([w, d]) => $(k + w).addEventListener('click', () => { S[k] = clamp(S[k] + d, 0, max); save(k); renderTeams(); sendPresence(true); })));
+  ['A', 'B'].forEach(t => $('join' + t).addEventListener('click', () => { S.tm = t; save('tm'); try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} }));
   $('sfxVol').addEventListener('input', e => { S.vol = +e.target.value; save('vol'); SFX.setVolume(S.vol); });
   $('sfxVol').addEventListener('change', () => SFX.play('shot_rifle', { v: 0.7, own: true }));
   $('sens').addEventListener('input', e => { S.sens = +e.target.value; save('sens'); });
@@ -1799,8 +2054,8 @@ function setupMenu() {
   $('invert').addEventListener('change', e => { S.invert = e.target.checked; save('invert'); });
   $('startTp').addEventListener('change', e => { S.tp = e.target.checked; save('tp'); });
   $('hq').addEventListener('change', e => { S.hq = e.target.checked; save('hq'); Sharp.start(S.hq); if (window.VB_CHARS && VB_CHARS.setLowDetail) VB_CHARS.setLowDetail(!S.hq); resize(); buildMenuScene(); });
-  $('startBtn').addEventListener('click', () => { const d = newMatchDef(); joinedIds.add(d.id); startMatch(d, false); });
-  $('practiceBtn').addEventListener('click', () => { const d = newMatchDef(); d.id = 'practice'; d.t = Date.now() + 2000; startMatch(d, true); });
+  $('startBtn').addEventListener('click', () => { const d = newMatchDef(); joinedIds.add(d.id); startMatch(d, false, true); });
+  $('practiceBtn').addEventListener('click', () => { const d = newMatchDef(true); d.id = 'practice'; d.t = Date.now() + 2000; startMatch(d, true); });
   $('joinBtn').addEventListener('click', () => { try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} });
   $('pauseBtn').addEventListener('click', togglePause);
   setupDeath();
@@ -1822,7 +2077,7 @@ function buildMenuScene() {
 }
 function highlightMenu() {
   const sc = world.map.showcase;
-  menuModels.forEach(m => { m.sel = m.id === S.ch; const cl = clsOf(m.id); if (cl && m.gunId !== cl.primary) setModelGun(m, cl.primary); });
+  menuModels.forEach(m => { m.sel = m.id === S.ch; m.side = S.mode === 'team' ? (S.tm === 'B' ? 2 : 1) : 0; const cl = clsOf(m.id); if (cl && m.gunId !== cl.primary) setModelGun(m, cl.primary); });
 }
 function menuFrame(t, dt) {
   const sc = world.map.showcase;
@@ -2057,6 +2312,22 @@ function placeSun() {
   sun.target.position.copy(_rx).multiplyScalar(a).addScaledVector(_ry, b).addScaledVector(L, c);
   sun.position.copy(sun.target.position).addScaledVector(L, 80);
 }
+/* with up to eight soldiers in a match, the ones out of view are neither drawn nor animated, unless their shadow falls into view */
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere();
+const inView = (x, y, z, r) => { _sp.center.set(x, y, z); _sp.radius = r; return _fr.intersectsSphere(_sp); };
+function hideUnseen() {
+  camera.updateMatrixWorld(); _fr.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const L = world.sunDir, shade = !!(L && world.sun && world.sun.castShadow && renderer.shadowMap.enabled);
+  for (const e of ents) {
+    if (e === me) continue;
+    const p = e.pos; let on = e.dead || e.model.down || inView(p.x, p.y + 1, p.z, 1.9);
+    if (!on && shade && p.distanceTo(camera.position) < 50) {   // follow the shadow from the feet to where the head's falls
+      const len = Math.min(30, (2 + Math.max(0, p.y)) / Math.max(L.y, 0.1)), n = Math.ceil(len / 2.5);
+      for (let i = 1; i <= n && !on; i++) { const d = len * i / n; on = inView(p.x - L.x * d, Math.max(0, p.y - L.y * d), p.z - L.z * d, 1.6); }
+    }
+    e.model.root.visible = on;
+  }
+}
 let lastT = now();
 function loop() {
   requestAnimationFrame(loop);
@@ -2067,6 +2338,7 @@ function loop() {
   updateFx(dt);
   if (window.VB_WORLD && VB_WORLD.frame) VB_WORLD.frame(state === 'menu' ? menuModels : ents, state === 'menu', dt);   // room.js
   if (world.sun) placeSun();
+  if (state === 'play') hideUnseen();
   if (world.skyDome) world.skyDome.position.copy(camera.position);
   renderer.render(scene, camera);
   if (state !== 'menu') Sharp.frame(performance.now());
