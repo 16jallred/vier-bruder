@@ -670,9 +670,11 @@ const onPath = (x, z) => (world.map.decor || []).some(d => {
   }
   return false;
 });
+function groundAt(x, y, z) { const m = world.map, g = m.step || (m.groundTex && m.groundTex.name === 'grass' ? 'grass' : 'hard'); return g !== 'hard' && (y > groundY(x, z) + 0.12 || (g === 'grass' && onPath(x, z))) ? 'hard' : g; }
+const softGround = (x, y, z) => groundAt(x, y, z) !== 'hard';
 function groundOf(e, dt) {
   e.gndT = (e.gndT || 0) - dt;
-  if (e.gndT <= 0) { e.gndT = 0.25; const m = world.map, g = m.step || (m.groundTex && m.groundTex.name === 'grass' ? 'grass' : 'hard'); e.gnd = g !== 'hard' && (e.pos.y > groundY(e.pos.x, e.pos.z) + 0.12 || (g === 'grass' && onPath(e.pos.x, e.pos.z))) ? 'hard' : g; }
+  if (e.gndT <= 0) { e.gndT = 0.25; e.gnd = groundAt(e.pos.x, e.pos.y, e.pos.z); }
   return e.gnd;
 }
 
@@ -821,6 +823,14 @@ function explode(owner, w, p, direct) {
 /* ---------------- entities ---------------- */
 const ents = [];
 let me = null;
+/* hand grenades live in grenade.js; this is what they need from the engine */
+const NADES = window.VB_NADES;
+NADES.init({
+  scene, world, camera, ents, SFX, groundY, supportY, waterAt, rayWorld, dirFrom, eyeOf, tallOf, puff, splash,
+  me: () => me, damageEnt: (...a) => damageEnt(...a), team: () => !!match && match.def.mode === 'team',
+  near: (p, d) => camera.position.distanceTo(p) < d,
+  soft: (x, y, z) => softGround(x, y, z),
+});
 /* ---------------- ragdolls and dropped weapons ---------------- */
 const drops = [];
 function nearBoxes(p, r) { return world.boxes.filter(b => p.x > b.mn[0] - r && p.x < b.mx[0] + r && p.z > b.mn[2] - r && p.z < b.mx[2] + r); }
@@ -851,6 +861,7 @@ function ragCollide(p, o, r, boxes) {
 }
 function startDeath(e) {
   const m = e.model; m.down = true;
+  if (m.gun && WEAP[m.gunId].model === 'twin' && m.gun.children[0]) m.gun.children[0].visible = true;   // it was put away for a throw
   const h = e.deathHit || {};
   const dir = h.from ? e.pos.clone().sub(h.from) : new V3(Math.sin(e.yaw), 0, Math.cos(e.yaw));
   dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(Math.sin(e.yaw), 0, Math.cos(e.yaw)); dir.normalize();
@@ -920,6 +931,7 @@ class Ent {
     this.ammo = this.weps.map(id => WEAP[id].mag); this.reloadUntil = 0; this.nextFire = 0; this.dby = {}; this.seen = {};
     this.lastHurt = -99; this.walk = 0; this.moving = false; this.ads = false; this.mi = 0; this.fall = 0;
     this.model = makeSoldier(o.ch); setModelGun(this.model, this.weps[0]); scene.add(this.model.root);
+    this.nades = NADES.CFG.perLife; this.nd = null;   // hand grenades left, and the throw in progress (grenade.js)
     this.tgt = new V3(); this.tyaw = 0; this.stance = 0; this.stF = 0; this.bloom = 0; this.rcP = 0; this.rcY = 0;
   }
   get wep() { return WEAP[this.weps[this.w]]; }
@@ -1010,12 +1022,13 @@ function swapWeapon(e) {
   e.w = 1 - e.w; e.reloadUntil = 0; e.nextFire = now() + 0.35;
   setModelGun(e.model, e.weps[e.w]); if (e === me) { setViewGun(e.weps[e.w]); SFX.cancel(); SFX.play('swap', { v: 0.5, own: true }); }
 }
+// blast: 'nade' for a grenade, true for any other explosion; from: where it came from
 function damageEnt(target, dmg, attacker, head, from, blast) {
   if (!target || target.dead || !match) return;
   if (match.def.mode === 'team' && target !== attacker && target.team === attacker.team) return;
   dmg = Math.round(dmg); if (dmg <= 0) return;
   if (target.kind === 'remote') {
-    if (attacker === me) { Net.addHit(target.id, dmg, head); hitMarker(head, dmg >= target.hpShown); }
+    if (attacker === me) { Net.addHit(target.id, dmg, head, blast === 'nade' ? from : null); hitMarker(head, dmg >= target.hpShown); }
     return;
   }
   applyDamage(target, dmg, attacker.id, from || attacker.pos, head, blast);
@@ -1031,7 +1044,7 @@ function applyDamage(t, dmg, byId, fromPos, head, blast) {
     const k = byId === t.id ? '_' : byId; t.dby[k] = (t.dby[k] || 0) + 1;
     if (t === me) {
       const killer = ents.find(e => e.id === byId);
-      me.deathBy = killer && killer !== me ? 'by ' + killer.name : 'Watch your splash damage';
+      me.deathBy = killer && killer !== me ? 'by ' + killer.name + (blast === 'nade' ? ', grenade' : '') : blast === 'nade' ? 'Your own grenade' : 'Watch your splash damage';
       me.autoAt = me.respawnAt + (C.classes && C.classes.length ? R.classPickSeconds || 0 : 0);
     }
   }
@@ -1058,7 +1071,7 @@ function respawn(e) {
   const mc = world.map.center || [0, 0]; e.yaw = Math.atan2(p[0] - mc[0], p[1] - mc[1]); e.pitch = 0; e.hp = 100; e.dead = false; e.fall = 0; e.spawnAt = now() + Math.max(0, (match ? match.def.t - Date.now() : 0) / 1000);
   const cl = e === me ? clsOf(S.ch) : null;   // the class picked on the death screen
   if (cl && (cl.primary !== e.weps[0] || cl.secondary !== e.weps[1])) { e.weps = [cl.primary, cl.secondary]; e.w = 0; }
-  e.ammo = e.weps.map(id => WEAP[id].mag); e.reloadUntil = 0; e.lastHurt = -99;
+  e.ammo = e.weps.map(id => WEAP[id].mag); e.reloadUntil = 0; e.lastHurt = -99; e.nades = NADES.CFG.perLife; e.nd = null;
   if (e.w !== 0) swapWeapon(e);
   e.model.root.rotation.x = 0; e.stance = 0; e.stF = 0; e.bloom = 0; e.rcP = 0; e.rcY = 0;
   if (e === me) { hideCenter(); SFX.play('swap', { v: 0.5, own: true }); }   // gun up, back in the fight
@@ -1142,6 +1155,7 @@ function botThink(b, dt) {
       ai.wp = botWaypoint(b); ai.stuck = 0;
     }
     if (Math.random() < 0.25) ai.strafe = -ai.strafe;
+    NADES.bot(b, best, t);
   }
   let fwd = 0, side = 0, dyaw = b.yaw, dp = 0;
   const tg = ai.target && !ai.target.dead ? ai.target : null;
@@ -1150,26 +1164,29 @@ function botThink(b, dt) {
     dyaw = Math.atan2(-dx, -dz); dp = Math.atan2(tg.pos.y + tallOf(tg) * 0.72 - (b.pos.y + eyeOf(b)), dist);
     fwd = dist > 16 ? 1 : dist < 6 ? -0.6 : 0.15; side = ai.strafe * 0.8;
     b.ads = dist > 18 && b.wep.id === 'sniper';
-    if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && t > ai.react) {
+    if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && t > ai.react && !b.nd) {
       const o = new V3(b.pos.x, b.pos.y + eyeOf(b), b.pos.z);
       const aimPt = new V3(tg.pos.x + rnd(-0.6, 0.6) * (dist / 25), tg.pos.y + tallOf(tg) * 0.66 + rnd(-0.5, 0.5) * (dist / 25), tg.pos.z + rnd(-0.6, 0.6) * (dist / 25));
       fireWeapon(b, o, aimPt.sub(o).normalize());
     }
   } else if (ai.wp) { const dx = ai.wp[0] - b.pos.x, dz = ai.wp[1] - b.pos.z; dyaw = Math.atan2(-dx, -dz); fwd = 1; side = ai.stuck > 0.6 ? ai.strafe : 0; b.ads = false; }
+  if (b.nd && b.nd.p < 1 + NADES.LET) { dyaw = b.nd.yaw; dp = 0.15; }   // turned toward the throw
   b.yaw += clamp(angDiff(b.yaw, dyaw), -5 * dt, 5 * dt); b.pitch = lerp(b.pitch, dp, 0.2);
   const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw);
   let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side;
+  const away = NADES.flee(b); if (away) { wx = away[0]; wz = away[1]; fwd = 1; }   // a live grenade at their feet
   const ox = b.pos.x, oz = b.pos.z;
   if (world.terr && b.onGround && edgeAhead(b, wx, wz)) { wx = wz = 0; ai.stuck += dt * 2; ai.strafe = -ai.strafe; ai.jump = false; }
   physics(b, wx, wz, 5.0, ai.jump, dt); ai.jump = false; fellOff(b); if (b.dead) return;
   b.moving = Math.abs(fwd) + Math.abs(side) > 0.1;
   if (b.moving && Math.hypot(b.pos.x - ox, b.pos.z - oz) < 0.5 * 5 * dt) { ai.stuck += dt; if (ai.stuck > 0.5) ai.jump = true; } else ai.stuck = Math.max(0, ai.stuck - dt);
-  if (b.ammo[b.w] <= 0) startReload(b);
+  if (b.ammo[b.w] <= 0 && !b.nd) startReload(b);
+  NADES.tick(b, dt, false, () => netNade(b, NADES.botRelease(b)));
 }
 
 /* ---------------- input ---------------- */
-const inp = { mx: 0, mz: 0, lx: 0, ly: 0, fire: false, aim: false, jump: false, reload: false, swap: false, cam: false, sprint: false, crouch: false };
-const touchState = { stick: null, look: new Map(), btn: new Map(), fireHeld: 0, aimToggle: false, lastT: -1e9 };
+const inp = { mx: 0, mz: 0, lx: 0, ly: 0, fire: false, aim: false, jump: false, reload: false, swap: false, cam: false, sprint: false, crouch: false, nade: false };
+const touchState = { stick: null, look: new Map(), btn: new Map(), fireHeld: 0, nadeHeld: false, aimToggle: false, lastT: -1e9 };
 const keys = new Set();
 let isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 let padActive = false, padPrev = [];
@@ -1201,7 +1218,7 @@ function setupTouch() {
   const releaseStick = () => { touchState.stick = null; inp.tmx = inp.tmz = 0; inp.tsprint = false; rest(); };
   touchState.reset = () => {
     releaseStick(); touchState.look.clear();
-    touchState.btn.forEach(b => b.el.classList.remove('down')); touchState.btn.clear(); touchState.fireHeld = 0;
+    touchState.btn.forEach(b => b.el.classList.remove('down')); touchState.btn.clear(); touchState.fireHeld = 0; touchState.nadeHeld = false;
   };
   touchState.rest = () => { if (!touchState.stick) rest(); };
   rest();
@@ -1218,6 +1235,7 @@ function setupTouch() {
       if (b === 'fire') { touchState.fireHeld++; touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }
       else if (b === 'aim') touchState.aimToggle = !touchState.aimToggle;
       else inp[b] = true;
+      if (b === 'nade') { touchState.nadeHeld = true; touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }   // hold and drag to aim the throw
       ev.preventDefault(); return;
     }
     if (ev.target === zone) {
@@ -1246,7 +1264,7 @@ function setupTouch() {
     if (touchState.stick && touchState.stick.id === ev.pointerId) releaseStick();
     touchState.look.delete(ev.pointerId);
     const b = touchState.btn.get(ev.pointerId);
-    if (b) { b.el.classList.remove('down'); if (b.b === 'fire') touchState.fireHeld = Math.max(0, touchState.fireHeld - 1); touchState.btn.delete(ev.pointerId); }
+    if (b) { b.el.classList.remove('down'); if (b.b === 'fire') touchState.fireHeld = Math.max(0, touchState.fireHeld - 1); if (b.b === 'nade') touchState.nadeHeld = false; touchState.btn.delete(ev.pointerId); }
   };
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   zone.addEventListener('lostpointercapture', ev => { if (touchState.stick && touchState.stick.id === ev.pointerId) releaseStick(); });
@@ -1260,6 +1278,7 @@ function setupKeyboard() {
     if (ev.code === 'Space') inp.jump = true;
     if (ev.code === 'KeyR') inp.reload = true;
     if (ev.code === 'KeyQ' || ev.code === 'Digit1' || ev.code === 'Digit2') inp.swap = true;
+    if (ev.code === 'KeyG' && !ev.repeat) inp.nade = true;
     if (ev.code === 'KeyV') inp.cam = true;
     if (ev.code === 'KeyM' && !ev.repeat) toggleMic();
     if (ev.code === 'KeyC' || ev.code === 'ControlLeft') inp.crouch = true;
@@ -1294,7 +1313,7 @@ function pollPad(dt) {
   const btn = i => p.buttons[i] ? (p.buttons[i].value > 0.3 || p.buttons[i].pressed) : false;
   const edge = i => btn(i) && !padPrev[i];
   const out = { mx: dz(p.axes[0] || 0), mz: dz(p.axes[1] || 0), rx: dz(p.axes[2] || 0, 0.12), ry: dz(p.axes[3] || 0, 0.12),
-    fire: btn(7), aim: btn(6), jump: edge(0), reload: edge(2), swap: edge(3) || edge(5) || edge(4), cam: edge(11), sprint: btn(10), pause: edge(9), back: edge(1), crouch: edge(1), start: edge(0), mic: edge(13),
+    fire: btn(7), aim: btn(6), jump: edge(0), reload: edge(2), swap: edge(3) || edge(4), nade: edge(5), nadeHold: btn(5), cam: edge(11), sprint: btn(10), pause: edge(9), back: edge(1), crouch: edge(1), start: edge(0), mic: edge(13),
     nx: (edge(15) ? 1 : 0) - (edge(14) ? 1 : 0), ny: (edge(13) ? 1 : 0) - (edge(12) ? 1 : 0) };
   const any = out.mx || out.mz || out.rx || out.ry || p.buttons.some(b => b && b.pressed);
   if (any && !padActive) { padActive = true; showTouch(); }
@@ -1310,9 +1329,25 @@ function showTouch() {
 
 /* ---------------- networking (Claude artifact room) ---------------- */
 const Net = {
-  room: null, on: false, me: null, peers: [], last: 0, shotSeq: 0, sh: null, hitSeq: 0, hits: [],
-  addHit(to, dmg, head) { this.hitSeq++; this.hits.push([this.hitSeq, to, dmg, head ? 1 : 0]); if (this.hits.length > 12) this.hits.shift(); },
+  room: null, on: false, me: null, peers: [], last: 0, shotSeq: 0, sh: null, hitSeq: 0, hits: [], nadeSeq: 0, gr: [],
+  // at: for a grenade, where it went off
+  addHit(to, dmg, head, at) { this.hitSeq++; this.hits.push([this.hitSeq, to, dmg, head ? 1 : 0].concat(at ? [r2(at.x), r2(at.y), r2(at.z)] : [])); if (this.hits.length > 12) this.hits.shift(); },
 };
+// tell the others about a throw: [number, who (0 = me, else the id of a bot this phone runs), where from x3, how fast x3]
+function netNade(e, a) { Net.gr.push([++Net.nadeSeq, e === me ? 0 : e.id, ...a]); if (Net.gr.length > 4) Net.gr.shift(); sendPresence(true); }
+const lastSeq = l => Array.isArray(l) ? Math.max(0, ...l.map(h => +(h && h[0]) || 0)) : 0;
+// throws the others tell about: the same flight is worked out here, the damage comes from the thrower
+function syncNades(e, pr) {
+  e.winding = !!pr.gw;
+  for (const g of Array.isArray(pr.gr) ? pr.gr : []) {
+    if (!Array.isArray(g) || g.length !== 8 || !(+g[0] > e.lastNade)) continue;
+    e.lastNade = +g[0]; const n = g.slice(2).map(Number); if (!n.every(v => Number.isFinite(v) && Math.abs(v) < 500)) continue;
+    const by = g[1] ? ents.find(x => x.id === g[1] && x !== me) : e; if (!by) continue;
+    NADES.launch(by, new V3(n[0], n[1], n[2]), new V3(n[3], n[4], n[5]), false);
+    if (!by.nd) by.nd = { e: by }; by.nd.p = 1 + NADES.LET; by.nd.held = false; by.nd.armed = true;
+  }
+  if (!e.winding && e.nd && e.nd.held) e.nd = null;   // they put it back
+}
 /* Public relay (MQTT over secure WebSocket) for when the game is hosted outside Claude.
    Every phone publishes its own state to vierbruder/<squad>/p/<id> and listens to the others.
    Voice chat (voice.js) adds two encrypted topics: s/<id> = call set-up for that phone, a/<id> = that phone's voice
@@ -1387,6 +1422,7 @@ function presenceObj() {
     st: inM ? (match.over ? 'done' : 'play') : 'lobby', m: inM ? match.def : null, mi: inM ? match.def.id : null,
     p: live ? [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)] : null, yw: live ? r2(me.yaw + (me.rcY || 0)) : null, pt: live ? r2(me.pitch + (me.rcP || 0)) : null,
     po: live ? (me.stance || 0) : 0, hp: live ? Math.round(me.hp) : null, dd: live ? (me.dead ? 1 : 0) : null, w: live ? me.wep.id : null, mv: live ? (me.moving ? 1 : 0) : null, rl: live && me.reloadUntil > now() ? 1 : 0,
+    gw: live && NADES.armed(me) ? 1 : null, gr: live && Net.gr.length ? Net.gr : null,
     ...(window.VB_VOICE ? VB_VOICE.presence() : null),
     sh: live ? Net.sh : null, hits: live && Net.hits.length ? Net.hits : null, dby: live ? me.dby : null,
   };
@@ -1411,7 +1447,7 @@ function syncRemotes() {
       e = new Ent({ id: p.peer, name: String(pr.n || 'Soldier').slice(0, 14), ch: pr.ch, team: pr.tm === 'B' ? 'B' : 'A', kind: 'remote', cls: pr.cl });
       e.pos.set(pr.p[0], pr.p[1], pr.p[2]); e.tgt.copy(e.pos); e.yaw = e.tyaw = +pr.yw || 0;
       e.lastShot = Array.isArray(pr.sh) ? pr.sh[0] : 0;
-      e.lastHit = Array.isArray(pr.hits) ? Math.max(0, ...pr.hits.map(h => +h[0] || 0)) : 0;
+      e.lastHit = Array.isArray(pr.hits) ? Math.max(0, ...pr.hits.map(h => +h[0] || 0)) : 0; e.lastNade = lastSeq(pr.gr);
       e.dby = sanitizeDby(pr.dby); e.seen = { ...e.dby };
       ents.push(e); refreshTags();
     }
@@ -1432,12 +1468,13 @@ function syncRemotes() {
         sfxShot(w, a); SFX.cycle(w, a); e.flashT = 0.05; e.kick = 1;
       }
     }
+    syncNades(e, pr);
     if (Array.isArray(pr.hits) && me && Net.me) {
       for (const h of pr.hits) {
         if (!Array.isArray(h)) continue;
         const seq = +h[0] || 0; if (seq <= e.lastHit) continue;
         e.lastHit = Math.max(e.lastHit, seq);
-        if (h[1] === Net.me && !me.dead) applyDamage(me, clamp(+h[2] || 0, 0, 300), e.id, e.pos);
+        if (h[1] === Net.me && !me.dead) { const at = h.length >= 7 && h.slice(4, 7).every(Number.isFinite) ? new V3(h[4], h[5], h[6]) : null; applyDamage(me, clamp(+h[2] || 0, 0, 300), e.id, at || e.pos, false, at ? 'nade' : false); }
       }
     }
   }
@@ -1468,7 +1505,7 @@ function teamColor(e) {
   return '#ff4a3d';
 }
 function refreshTags() { for (const e of ents) if (e !== me) e.setTag(teamColor(e)); }
-function clearEnts() { while (ents.length) ents[0].remove(); me = null; rockets.forEach(r => scene.remove(r.m)); rockets.length = 0; }
+function clearEnts() { while (ents.length) ents[0].remove(); me = null; rockets.forEach(r => scene.remove(r.m)); rockets.length = 0; NADES.clear(); }
 
 function startMatch(def, practice) {
   audioInit();
@@ -1486,7 +1523,7 @@ function startMatch(def, practice) {
   me.model.root.visible = S.tp;
   setViewGun(me.weps[0]);
   refreshTags();
-  Net.hits = []; Net.sh = null;
+  Net.hits = []; Net.sh = null; Net.gr = []; NADES.warm();
   if (window.VB_INTRO) VB_INTRO();   // never leave the title screen over a match
   state = 'play'; paused = false; menuOffset = false; resize();
   $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide');
@@ -1537,7 +1574,7 @@ function toMenu() {
 }
 function togglePause() {
   if (state !== 'play' || match.over) return;
-  paused = !paused;
+  paused = !paused; if (me && me.nd && me.nd.held) NADES.cancel(me);
   if (touchState.reset) touchState.reset();
   $('pause').classList.toggle('hide', !paused);
   if (paused) { $('pauseScores').innerHTML = scoreTable(scores()); if (document.pointerLockElement) document.exitPointerLock(); }
@@ -1573,6 +1610,14 @@ function checkFeed() {
   }
 }
 let hudCache = {};
+// a live grenade close enough to hurt: an icon round the crosshair on the side it lies, faster and redder as the fuse runs out
+function nadeWarning() {
+  const el = $('nadeWarn'), w = me.dead || match.over ? null : NADES.threat(me, NADES.CFG.splash + 1.5);
+  if (!w) { if (hudCache.nw) { hudCache.nw = false; el.className = ''; } return; }
+  hudCache.nw = true; el.className = 'on' + (w.left < 1.4 ? ' hot' : '');
+  const a = Math.atan2(-(w.b.p.x - me.pos.x), -(w.b.p.z - me.pos.z)) - me.yaw;   // 0 ahead, + to the left
+  el.style.transform = `rotate(${(-a * 180 / Math.PI).toFixed(1)}deg)`; el.firstElementChild.style.transform = `translate(-50%,-50%) rotate(${(a * 180 / Math.PI).toFixed(1)}deg)`;
+}
 function setText(id, t) { if (hudCache[id] !== t) { hudCache[id] = t; $(id).textContent = t; } }
 function updateHud(dt) {
   const w = me.wep, t = now();
@@ -1589,6 +1634,9 @@ function updateHud(dt) {
   const ac = rel ? 'reloading' : n === 0 ? 'empty' : '';
   if (hudCache.ac !== ac) { hudCache.ac = ac; $('ammo').className = ac; }
   if (rel) $('rlFill').style.width = (100 * (1 - (me.reloadUntil - t) / w.reload)).toFixed(1) + '%';
+  const ng = me.nades || 0;
+  if (hudCache.ng !== ng) { hudCache.ng = ng; $('nadeN').textContent = ng; $('bNadeN').textContent = ng; $('nades').classList.toggle('none', !ng); $('bNade').classList.toggle('none', !ng); }
+  nadeWarning();
   const st = String(me.stance || 0);
   if (hudCache.st !== st) { hudCache.st = st; $('bCrouch').dataset.st = st; }
   if (hudCache.am !== touchState.aimToggle) { hudCache.am = touchState.aimToggle; $('bAim').classList.toggle('on', touchState.aimToggle); }
@@ -1799,9 +1847,10 @@ function gather(dt) {
     fire: touchState.fireHeld > 0 || !!inp.mfire || (pad && pad.fire),
     aim: touchState.aimToggle || !!inp.maim || (pad && pad.aim),
     jump: inp.jump || (pad && pad.jump), reload: inp.reload || (pad && pad.reload), swap: inp.swap || (pad && pad.swap), cam: inp.cam || (pad && pad.cam), crouch: inp.crouch || (pad && pad.crouch),
+    nade: inp.nade || (pad && pad.nade), nadeHold: touchState.nadeHeld || keys.has('KeyG') || (pad && pad.nadeHold),
     sprint: keys.has('ShiftLeft') || inp.tsprint || (pad && pad.sprint), lx: inp.lx, ly: inp.ly, rx: pad ? pad.rx : 0, ry: pad ? pad.ry : 0, pause: pad && pad.pause, mic: pad && pad.mic, nx: pad ? pad.nx : 0, ny: pad ? pad.ny : 0,
   };
-  inp.jump = inp.reload = inp.swap = inp.cam = inp.crouch = false; inp.lx = inp.ly = 0;
+  inp.jump = inp.reload = inp.swap = inp.cam = inp.crouch = inp.nade = false; inp.lx = inp.ly = 0;
   const L = Math.hypot(o.mx, o.mz); if (L > 1) { o.mx /= L; o.mz /= L; }
   return o;
 }
@@ -1820,7 +1869,7 @@ function gameFrame(t, dt) {
   if (!i.fire) me.trigHeld = false;
   // look
   const w = me.wep;
-  me.ads = canAct && !me.dead && !!i.aim;
+  me.ads = canAct && !me.dead && !!i.aim && !me.nd;
   const zoom = me.ads ? w.zoom : 1, lookK = 1 / zoom;
   if (canAct) {
     const p0 = me.pitch;
@@ -1855,15 +1904,19 @@ function gameFrame(t, dt) {
       me.moving = Math.abs(f) + Math.abs(s) > 0.15;
       fellOff(me);
       if (canAct && started) {
-        if (i.swap) swapWeapon(me);
-        if (i.reload) startReload(me);
-        if (i.fire && !me.trigHeld) {
+        // grenade: a tap throws, holding the button shows where it will go
+        if (i.nade && NADES.start(me)) { SFX.cancel(); sendPresence(true); }
+        if (i.swap) { if (!me.nd) swapWeapon(me); else if (me.nd.held) NADES.cancel(me); }   // swapping puts it back
+        if (i.reload && !me.nd) startReload(me);
+        if (i.fire && !me.trigHeld && !me.nd) {
           // third person: the shot goes down the crosshair ray from where the camera is this frame
           const eye = new V3(me.pos.x, me.pos.y + eyeOf(me), me.pos.z), d = dirFrom(aimYaw, aimPitch);
           if (S.tp) { const camO = tpCamPos(eye, aimYaw, aimPitch), tMin = Math.max(0, eye.clone().sub(camO).dot(d)); fireWeapon(me, camO.addScaledVector(d, tMin), d); }
           else fireWeapon(me, eye, d);
         }
       }
+      if (!canAct && me.nd && me.nd.held) NADES.cancel(me);
+      NADES.tick(me, simDt, i.nadeHold, () => netNade(me, NADES.release(me, NADES.aim(me))));
       if (t - me.lastHurt > R.regenDelay) me.hp = Math.min(100, me.hp + R.regenPerSecond * simDt);
     } else if (t > me.respawnAt && (dk.go || t > me.autoAt) && !match.over) respawn(me);
     finishReload(me);
@@ -1875,7 +1928,7 @@ function gameFrame(t, dt) {
         if (!e.dead && t - e.lastHurt > R.regenDelay) e.hp = Math.min(100, e.hp + R.regenPerSecond * simDt);
       }
     }
-    updateRockets(simDt);
+    updateRockets(simDt); NADES.update(simDt);
   }
   syncRemotes();
   { const h = !!(window.VB_VOICE && VB_VOICE.heard && VB_VOICE.heard()); if (h !== match.heard) { match.heard = h; SFX.talk(h); } }
@@ -1885,6 +1938,8 @@ function gameFrame(t, dt) {
       const k = 1 - Math.exp(-14 * dt);
       if (e.pos.distanceTo(e.tgt) > 6) e.pos.copy(e.tgt); else e.pos.lerp(e.tgt, k);
       e.yaw += angDiff(e.yaw, e.tyaw) * k;
+      if (e.winding && !e.nd && !e.dead) e.nd = { p: 0, held: true, armed: false, e };
+      NADES.tick(e, dt, e.winding);
     }
     const m = e.model;
     { const gap = (e.stance || 0) - (e.stF || 0); e.stF = (e.stF || 0) + gap * (1 - Math.exp(-(Math.abs(gap) > 0.9 ? 4.5 : 9) * dt)); }
@@ -1906,7 +1961,7 @@ function gameFrame(t, dt) {
       if (e.reloadUntil > t) { const rw = WEAP[e.weps[e.reloadW]]; rl = rw ? 1 - (e.reloadUntil - t) / rw.reload : -1; }
       else if (e.rlAt && WEAP[e.model.gunId]) rl = Math.min(1, (t - e.rlAt) / WEAP[e.model.gunId].reload);
       const air = !e.dead && (e.kind === 'remote' ? Math.abs(e.vyS) > 1.5 : !e.onGround);
-      if (m.root.visible) m.animate(dt, e.dead ? 0 : e.spd, fw < -0.5, e === me ? me.pitch + (me.rcP || 0) : e.pitch, { mv: Math.atan2(rt, fw), air, kick: e.kick, rl, sprint: e.spd > 6.3 && !e.ads, stance: e.dead ? 0 : e.stF || 0 });
+      if (m.root.visible) m.animate(dt, e.dead ? 0 : e.spd, fw < -0.5, e === me ? me.pitch + (me.rcP || 0) : e.pitch, { mv: Math.atan2(rt, fw), air, kick: e.kick, rl, sprint: e.spd > 6.3 && !e.ads && !e.nd, stance: e.dead ? 0 : e.stF || 0, nade: e.dead ? null : e.nd });
     } else {
       m.head.rotation.x = e.pitch * 0.5;
       if (e.moving && !e.dead) e.walk += dt * 9; else e.walk *= 0.9;
@@ -1936,6 +1991,7 @@ function gameFrame(t, dt) {
   } else {
     camera.position.copy(eye); camera.rotation.set(aimPitch, aimYaw, 0);
   }
+  NADES.frame(t, me.nd && me.nd.held && me.nd.p >= 1 && !me.dead ? me : null);
   if (window.VB_PCAM) { const c = typeof window.VB_PCAM === 'function' ? window.VB_PCAM() : window.VB_PCAM; camera.position.set(...c[0]); camera.lookAt(...c[1]); vm.group.visible = false; }
   // viewmodel
   if (vm.gun) {
@@ -1951,7 +2007,8 @@ function gameFrame(t, dt) {
       const ad = u.ads, ax = ad ? ad.x : sg ? -sg.x : 0, ay = ad ? ad.y : sg ? -sg.y : -0.12, az = ad ? ad.z : sg ? -(eye + sg.z) : -0.34, sw = 1 - ads * 0.85;
       vm.group.scale.setScalar(0.6);
       vm.gun.scale.setScalar(1);
-      const tk = vm.tuck || 0;
+      vm.nade = lerp(vm.nade || 0, me.nd && me.nd.p < 1.6 ? 1 : 0, Math.min(1, dt * 10));   // the gun drops aside for a throw
+      const tk = Math.max(vm.tuck || 0, vm.nade * 0.62);
       vm.gun.position.set(lerp(hip[0], ax, ads) + Math.sin(vm.swayT) * 0.01 * sw + 0.03 * tk, lerp(hip[1], ay, ads) + Math.abs(Math.cos(vm.swayT)) * 0.01 * sw - 0.07 * tk, lerp(hip[2], az, ads) + vm.kick * 0.045 + 0.16 * tk);
       vm.gun.rotation.set(vm.kick * 0.09 - 0.55 * tk, lerp(hip[3], 0, ads) + 0.25 * tk, 0.15 * tk);
     } else {
@@ -1965,7 +2022,7 @@ function gameFrame(t, dt) {
     vm.flashes.forEach(f => { f.visible = vmOn; f.rotation.z = Math.random() * 3; });
   }
   if (me.reloadUntil > t && vm.gun) vm.gun.rotation.x = -0.5 * Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload));
-  if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner); }
+  if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner, me.nd); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
   me.model.root.visible = S.tp || me.dead || falling;
   checkFeed();
@@ -2052,5 +2109,5 @@ if (!/claude\.(ai|site)|claudeusercontent/.test(location.hostname) && location.p
 }
 window.addEventListener('gamepadconnected', () => { padActive = true; showTouch(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play' && match && match.practice && !paused) togglePause(); });
-window.VB_DEBUG = { get renderer() { return renderer; }, get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net, get world() { return world; }, inFoot, physics, botThink, rayWorld, groundY, supportY };
+window.VB_DEBUG = { get renderer() { return renderer; }, get drops() { return drops; }, get state() { return state; }, get menuModels() { return menuModels; }, get camera() { return camera; }, setGun: setModelGun, get ents() { return ents; }, get me() { return me; }, get match() { return match; }, startPractice: () => $('practiceBtn').click(), start: () => $('startBtn').click(), fire: v => { inp.mfire = v; }, aim: v => { inp.maim = v; }, swap: () => { inp.swap = true; }, get vm() { return vm; }, fpHip: FP_HIP, net: Net, get world() { return world; }, nades: NADES, inp, inFoot, physics, botThink, rayWorld, groundY, supportY };
 })();
