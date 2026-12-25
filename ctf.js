@@ -212,13 +212,14 @@ function build() {
     const stand = new T.Group(); stand.position.set(s.x, s.y || 0, s.z); stand.add(mesh(P.stand, hard, true), mesh(P.socket, hard, true));
     const ring = mesh(P.ring, glow({ opacity: 0.4 })), beam = mesh(P.beam, glow({ map: P.fade, opacity: 0.2 })); ring.position.y = 0.05; beam.renderOrder = 6; ring.renderOrder = 5; stand.add(ring, beam);
     const geo = new T.PlaneGeometry(LEN, HI, NX, NY); geo.translate(LEN / 2, 0, 0); geo.boundingSphere = new T.Sphere(new V3(LEN / 2, 0, 0), LEN);
-    const cloth = mesh(geo, mat({ map: clothTexture(t), side: T.DoubleSide, roughness: 0.8 }), true); cloth.position.y = TOP - 0.2 - HI / 2;
+    const map = clothTexture(t), cloth = mesh(geo, mat({ map, side: T.FrontSide, roughness: 0.8 }), true); cloth.position.y = TOP - 0.2 - HI / 2;
+    const back = map.clone(); back.wrapS = T.RepeatWrapping; back.repeat.x = -1; back.offset.x = 1; back.needsUpdate = true; cloth.add(mesh(geo, mat({ map: back, side: T.BackSide, roughness: 0.8 })));   // so the letters read the right way round from behind, too
     const flag = new T.Group(); flag.rotation.order = 'YXZ'; flag.add(mesh(P.pole, rod, true), cloth); flag.position.copy(stand.position);
     group.add(stand, flag); out[t] = { stand, ring, beam, flag, cloth, geo, y0: geo.attributes.position.array.slice(), t: rnd(0, 9), blow: 0.4, yaw: null, tilt: 0, side: 0, sz: 1, st: HOME };
   }
   G.scene.add(group); set = out;
 }
-function clear() { if (!set) return; G.scene.remove(set.group); for (const t of TEAMS) { const q = set[t]; q.geo.dispose(); q.cloth.material.map.dispose(); q.ring.material.dispose(); q.beam.material.dispose(); } set.mats.forEach(m => m.dispose()); set = null; }
+function clear() { if (!set) return; G.scene.remove(set.group); for (const t of TEAMS) { const q = set[t]; q.geo.dispose(); q.cloth.material.map.dispose(); q.cloth.children[0].material.map.dispose(); q.ring.material.dispose(); q.beam.material.dispose(); } set.mats.forEach(m => m.dispose()); set = null; }
 function wave(q, dt) {   // ripples running out from the pole, larger and faster the more wind there is
   q.t += dt * (2.2 + 7 * q.blow); const p = q.geo.attributes.position, n = q.geo.attributes.normal, o = q.y0, a = 0.05 + 0.17 * q.blow, droop = 0.34 * (1 - q.blow);
   for (let i = 0; i < p.count; i++) {
