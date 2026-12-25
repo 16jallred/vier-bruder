@@ -25,11 +25,16 @@ const store = {
 const S = {
   name: store.get('name', ''), ch: CHAR[store.get('ch', '')] ? store.get('ch') : 'blitz', tm: store.get('tm', 'A') === 'B' ? 'B' : 'A',
   sens: store.get('sens', 1), padSens: store.get('padSens', 1), invert: store.get('invert', false),
-  tp: store.get('tp', false), hq: store.get('hq', true), mode: store.get('mode', 'ffa') === 'team' ? 'team' : 'ffa', map: MAPS[store.get('map', '')] ? store.get('map') : C.maps[0].id,
+  tp: store.get('tp', false), hq: store.get('hq', true), mode: ['team', 'ctf'].includes(store.get('mode', 'ffa')) ? store.get('mode') : 'ffa', map: MAPS[store.get('map', '')] ? store.get('map') : C.maps[0].id,
   cls: store.get('cls', {}) || {}, vr: store.get('vr', 'near') === 'all' ? 'all' : 'near',
   vol: clamp(+store.get('vol', 1), 0, 1.5) || 0, mus: clamp(+store.get('mus', 0.7), 0, 1) || 0,
   bf: clamp(Math.round(+store.get('bf', 3)), 0, 3) || 0, be: clamp(Math.round(+store.get('be', 4)), 0, 4) || 0,   // Team Deathmatch: friendly and enemy bots
 };
+/* Capture The Flag (ctf.js) is team play with flags: match.def.mode is 'team' and match.def.ctf the captures needed to win.
+   Only maps that say where the flags stand can be played that way */
+const CTF = window.VB_CTF || null, flagMaps = CTF ? C.maps.filter(CTF.on) : [], hasFlags = id => flagMaps.some(m => m.id === id);
+if (S.mode === 'ctf' && !hasFlags(S.map)) S.mode = 'team';
+const modeName = d => d.ctf ? 'Capture The Flag' : d.mode === 'team' ? 'Team Deathmatch' : 'free for all';
 // the weapon class a soldier plays with: the player's pick for that soldier, else the soldier's own class
 const clsOf = (ch, pick) => CLASS[pick] || CLASS[S.cls && S.cls[ch]] || CLASS[CHAR[ch] && CHAR[ch].cls] || null;
 const save = k => store.set(k, S[k]);
@@ -1122,7 +1127,7 @@ function spawnPoint(e) {
   };
   if (!team) return pick(m.spawns).p;
   const own = pick(m.teamSpawns[e.team]);
-  if (own.far >= 14) return own.p;
+  if (own.far >= 14 || match.def.ctf) return own.p;   // with flags nobody ever starts next to the other base
   const any = pick(m.spawns);   // the enemy stands in our start area: come in somewhere else
   return any.far > own.far + 6 ? any.p : own.p;
 }
@@ -1228,14 +1233,16 @@ function botThink(b, dt) {
     let best = null, bd = 1e9;
     for (const e of ents) if (e !== b && !e.dead && (match.def.mode !== 'team' || e.team !== b.team)) { const d = e.pos.distanceTo(b.pos); if (d < bd && d < 70 && los(b, e)) { bd = d; best = e; } }
     if (best !== ai.target) { ai.target = best; ai.react = t + 0.35 + Math.random() * 0.45; }
-    if (!best && (!ai.wp || Math.hypot(ai.wp[0] - b.pos.x, ai.wp[1] - b.pos.z) < (world.map.graph ? 0.9 : 2) || ai.stuck > 1.2)) {
+    if (match.ctf && CTF.plan(b)) ;   // Capture The Flag: where to go next (ctf.js)
+    else if (!best && (!ai.wp || Math.hypot(ai.wp[0] - b.pos.x, ai.wp[1] - b.pos.z) < (world.map.graph ? 0.9 : 2) || ai.stuck > 1.2)) {
       ai.wp = botWaypoint(b); ai.stuck = 0;
     }
     if (Math.random() < 0.25) ai.strafe = -ai.strafe;
     NADES.bot(b, best, t);
   }
   let fwd = 0, side = 0, dyaw = b.yaw, dp = 0;
-  const tg = ai.target && !ai.target.dead ? ai.target : null;
+  let tg = ai.target && !ai.target.dead ? ai.target : null;
+  const run = match.ctf ? CTF.go(b, tg) : null; if (run && !run.look) tg = null;   // on the way with the flag or to it, shooting or not
   if (tg) {
     const dx = tg.pos.x - b.pos.x, dz = tg.pos.z - b.pos.z, dist = Math.hypot(dx, dz);
     dyaw = Math.atan2(-dx, -dz); dp = Math.atan2(tg.pos.y + tallOf(tg) * 0.72 - (b.pos.y + eyeOf(b)), dist);
@@ -1253,6 +1260,7 @@ function botThink(b, dt) {
   b.yaw += clamp(angDiff(b.yaw, dyaw), -5 * dt, 5 * dt); b.pitch = lerp(b.pitch, dp, 0.2);
   const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw);
   let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side;
+  if (run) { wx = run.x; wz = run.z; fwd = run.still ? 0 : 1; side = 0; }
   const away = NADES.flee(b); if (away) { wx = away[0]; wz = away[1]; fwd = 1; }   // a live grenade at their feet
   const ox = b.pos.x, oz = b.pos.z;
   if ((world.terr || world.map.ledges) && b.onGround && edgeAhead(b, wx, wz)) { wx = wz = 0; ai.stuck += dt * 2; ai.strafe = -ai.strafe; ai.jump = false; }
@@ -1497,6 +1505,7 @@ async function netInit() {
     for (const p of ch.peers) if (p.sameTab) Net.me = p.peer;
     if (me && Net.me && me.id !== Net.me && match && !match.practice) {   // connected after the match began: the kills made so far move to the new id
       const old = me.id; me.id = Net.me;
+      if (match.ctf) CTF.rename(old, me.id);
       for (const d of [match.gone.by, ...ents.flatMap(e => [e.dby, e.seen])]) if (d[old]) { d[me.id] = (d[me.id] || 0) + d[old]; delete d[old]; }
     }
     renderLobby();
@@ -1514,7 +1523,7 @@ function presenceObj() {
     gw: live && NADES.armed(me) ? 1 : null, gr: live ? nadesOut() : null,
     ...(window.VB_VOICE ? VB_VOICE.presence() : null),
     ...(live && HELI ? HELI.presence() : null),
-    lb: state === 'menu' && S.mode === 'team' ? botCounts() : null,   // lobby: I have Team Deathmatch picked, with these bots
+    lb: state === 'menu' && S.mode !== 'ffa' ? botCounts() : null, lf: state === 'menu' && S.mode === 'ctf' ? 1 : null,   // lobby: I have Team Deathmatch (lf: Capture The Flag) picked, with these bots
     bo: live && match.host && match.def.mode === 'team' ? botState() : null,
     sh: live ? Net.sh : null, hits: live && Net.hits.length ? Net.hits : null, dby: live ? me.dby : null,
   };
@@ -1606,7 +1615,8 @@ function balanceBots() {
     if (have.length === n) return;
     const want = botSlots(match.def, team, n, people).map(i => botId(team, i));
     if (have.length > n) {
-      const out = have.sort((a, b) => want.includes(a.id) - want.includes(b.id) || b.dead - a.dead).slice(0, have.length - n);
+      const flag = e => match.ctf && CTF.flagOf(e) ? 1 : 0;   // whoever carries a flag goes last
+      const out = have.sort((a, b) => flag(a) - flag(b) || want.includes(a.id) - want.includes(b.id) || b.dead - a.dead).slice(0, have.length - n);
       out.forEach(e => {   // whoever eliminated that bot keeps the points
         match.gone[foeOf(team)] += deathsOf(e); for (const k in e.dby) if (k !== '_') match.gone.by[k] = (match.gone.by[k] || 0) + e.dby[k];
         e.remove();
@@ -1639,6 +1649,7 @@ function addBotHit(to, dmg, head, blast, by) {
 }
 /* what the other phones need to draw the bots and to be hit by them. Numbers are whole (centimetres, hundredths) to keep it small:
    t term, q counter, a 1 = heard nobody lately, g points kept from soldiers who left, k who eliminated somebody, h hits,
+   f the flags and captures (ctf.js),
    b per bot [place 0-7, x, y, z, yaw, pitch, health, 1 out + 2 moving + 4 reloading, weapon in hand, shots fired, where the last one went x y z, times eliminated by each of k] */
 function botState() {
   const cm = v => Math.round(v * 100), k = [], b = [], t = now();
@@ -1650,7 +1661,7 @@ function botState() {
   }
   const G = match.gone, h = match.botHits.filter(x => t - x.t < 1.5).map(x => x.h);
   const ids = {}; for (const id in G.ids) ids[id] = G.ids[id].slice(0, 2);
-  return { t: match.term, q: match.botQ = (match.botQ || 0) + 1, a: alone() ? 1 : 0, g: [G.A, G.B, ids, G.by], k, b, ...(h.length ? { h } : null) };
+  return { t: match.term, q: match.botQ = (match.botQ || 0) + 1, a: alone() ? 1 : 0, g: [G.A, G.B, ids, G.by], k, b, ...(h.length ? { h } : null), ...(match.ctf ? { f: CTF.out() } : null) };
 }
 /* points made on soldiers who left stay on the board: gone.A and gone.B (gone.by = who made them, for bots that stepped out), plus gone.ids = [team, times eliminated] for a real
    player who may only have lost the connection. The phone running the bots keeps the list, the others copy it */
@@ -1689,12 +1700,13 @@ function claimOf(id, o) {
   const n = v => clamp(+v || 0, 0, 999) | 0, k = Array.isArray(o.k) ? o.k : [], g = Array.isArray(o.g) ? o.g : [];
   let pts = n(g[0]) + n(g[1]);
   for (const q of o.b.slice(0, 8)) if (Array.isArray(q)) k.forEach((who, i) => { if (who !== '_') pts += n(q[13 + i]); });
+  if (match.ctf) pts += 1000 * CTF.points(o.f);   // captures count first
   return { id, o, t: Math.min(+o.t, 1e6), a: o.a ? 1 : 0, n: pts };
 }
 function syncBots() {
   if (match.def.mode !== 'team') return;
   const id = match.def.id, t = now(), here = otherPeers().filter(p => p.presence.mi === id), seen = match.lastPr;
-  if (t - (match.syncAt || t) > 1) match.botAt = match.heardAt = match.aloneAt = t;   // this phone itself was asleep: listen first, before calling the others quiet
+  if (t - (match.syncAt || t) > 1) match.botAt = match.heardAt = match.aloneAt = match.wokeAt = t;   // this phone itself was asleep: listen first, before calling the others quiet
   match.syncAt = t;
   let c = null, top = match.term;   // the claim to run the bots that counts, among phones heard in the last second
   for (const p of here) {
@@ -1705,7 +1717,7 @@ function syncBots() {
   match.term = match.host ? match.term : top;
   if (match.host) {
     if (t - (match.heardAt || 0) > 2) match.aloneAt = t;
-    const mine = { id: Net.me, t: match.term, a: alone() ? 1 : 0, n: match.gone.A + match.gone.B + ents.reduce((a, e) => a + (e.bot ? deathsOf(e) : 0), 0) };
+    const mine = { id: Net.me, t: match.term, a: alone() ? 1 : 0, n: match.gone.A + match.gone.B + ents.reduce((a, e) => a + (e.bot ? deathsOf(e) : 0), 0) + (match.ctf ? 1000 * CTF.points(CTF.out()) : 0) };
     if (c && beats(c, mine)) dropBots();
     else { if (t - (match.balAt || 0) > 0.5 && !match.over) balanceBots(); return; }
   }
@@ -1723,6 +1735,12 @@ function drawBots(o, fresh) {
     const ids = {}, old = match.gone.ids; match.gone.ids = ids;
     for (const id in old) if (now() - (old[id][2] || 0) < 3) ids[id] = old[id];   // left a moment ago, and the other phone may not know yet
     if (o.g[2] && typeof o.g[2] === 'object') for (const id in o.g[2]) { const v = o.g[2][id]; if (Array.isArray(v)) ids[id] = [v[0] === 'B' ? 'B' : 'A', clamp(num(v[1]) | 0, 0, 999)]; }
+  }
+  if (match.ctf) {
+    const c = match.ctf.caps, A = c.A, B = c.B, f = Array.isArray(o.f) ? o.f : [];
+    // once it's over only a capture from the very last moment still counts, not the older score of a phone that was asleep
+    if (!match.over || Math.max(A, B) < match.def.ctf && num(f[2]) >= A && num(f[3]) >= B) CTF.read(o.f, fresh || now() - (match.wokeAt || -99) < 1);
+    if (match.over && (c.A !== A || c.B !== B)) showResult();
   }
   for (const q of o.b.slice(0, 8)) {
     if (!Array.isArray(q) || !(q[0] >= 0 && q[0] < 8)) continue;
@@ -1792,6 +1810,7 @@ function startMatch(def, practice, first) {   // first: this phone started the m
   clearMenuScene(); clearEnts();
   buildMap(def.map);
   match = { def, practice, over: false, startLocal: now(), host: false, hostId: null, term: 0, botHits: [], botHitN: 0, gone: { A: 0, B: 0, ids: {}, by: {} }, lastPr: new Map() };
+  if (def.ctf) { match.ctf = CTF.fresh(); CTF.start(); }
   me = new Ent({ id: practice ? 'me' : (Net.me || 'me'), name: S.name || 'You', ch: S.ch, team: S.tm, kind: 'me' });
   ents.push(me);
   const team = def.mode === 'team', early = def.t > Date.now();
@@ -1818,23 +1837,26 @@ function startMatch(def, practice, first) {   // first: this phone started the m
 }
 function newMatchDef(practice) {
   // more soldiers make more kills: teamKills is for 2 against 2 and grows with the match, in steps of 5 (4 against 4 = twice as many)
+  const base = { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode === 'ffa' ? 'ffa' : 'team', t: Date.now() + 4000, dur: R.minutes * 60, vr: S.vr,
+    ...(S.mode !== 'ffa' ? { nb: botCounts(), ht: S.tm, hc: S.ch } : null) };   // bots per team, and whose brothers the friendly ones are
+  if (S.mode === 'ctf') return { ...base, dur: (R.flagMinutes || R.minutes) * 60, ctf: R.flagCaptures || 3, lim: 999 };   // lim: kills don't end it
   const nb = botCounts(), sides = [S.tm, ...(practice ? [] : otherPeers().filter(p => p.presence.st === 'lobby').slice(0, SQUAD - 1).map(p => p.presence.tm === 'B' ? 'B' : 'A'))];
   const soldiers = ['A', 'B'].reduce((s, t, i) => { const n = sides.filter(x => x === t).length; return s + n + roomFor4(nb[i], n); }, 0);
   const lim = S.mode === 'team' ? Math.max(10, Math.round(R.teamKills * soldiers / 4 / 5) * 5) : R.ffaKills;
-  return { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode, t: Date.now() + 4000, dur: R.minutes * 60, lim, vr: S.vr,
-    ...(S.mode === 'team' ? { nb: botCounts(), ht: S.tm, hc: S.ch } : null) };   // bots per team, and whose brothers the friendly ones are
+  return { ...base, lim };
 }
 function scores() {
   const rows = ents.map(e => ({ e, k: 0, d: Object.values(e.dby).reduce((a, b) => a + b, 0) }));
   for (const r of rows) { for (const o of ents) r.k += o.dby[r.e.id] || 0; r.k += match.gone.by[r.e.id] || 0; }
   rows.sort((a, b) => b.k - a.k || a.d - b.d);
   const team = { A: 0, B: 0 };   // counted from who was eliminated, so points stay when the one who made them leaves
-  if (match.def.mode === 'team') { for (const e of ents) team[foeOf(e.team)] += deathsOf(e); team.A += goneScore('A'); team.B += goneScore('B'); }
+  if (match.ctf) { team.A = match.ctf.caps.A; team.B = match.ctf.caps.B; for (const r of rows) r.f = match.ctf.by[r.e.id] || 0; rows.sort((a, b) => b.f - a.f || b.k - a.k || a.d - b.d); }
+  else if (match.def.mode === 'team') { for (const e of ents) team[foeOf(e.team)] += deathsOf(e); team.A += goneScore('A'); team.B += goneScore('B'); }
   return { rows, team };
 }
 function scoreTable(sc) {
-  const table = (rows, head) => `<table><thead><tr><th>${head}</th><th class="n">Kills</th><th class="n">Deaths</th></tr></thead><tbody>${rows.map(r =>
-    `<tr class="${r.e === me ? 'me' : ''}"><td>${esc(r.e.name)}${r.e.bot ? '' : ` <span style="color:var(--dim)">${esc(CHAR[r.e.ch].name)}</span>`}</td><td class="n">${r.k}</td><td class="n">${r.d}</td></tr>`).join('')}</tbody></table>`;
+  const table = (rows, head) => `<table><thead><tr><th>${head}</th>${match.ctf ? '<th class="n">Flags</th>' : ''}<th class="n">Kills</th><th class="n">Deaths</th></tr></thead><tbody>${rows.map(r =>
+    `<tr class="${r.e === me ? 'me' : ''}"><td>${esc(r.e.name)}${r.e.bot ? '' : ` <span style="color:var(--dim)">${esc(CHAR[r.e.ch].name)}</span>`}</td>${match.ctf ? `<td class="n">${r.f}</td>` : ''}<td class="n">${r.k}</td><td class="n">${r.d}</td></tr>`).join('')}</tbody></table>`;
   if (match.def.mode !== 'team') return table(sc.rows, 'Soldier');
   return `<div class="tmScores">${[me.team, foeOf(me.team)].map(t => `<div>${table(sc.rows.filter(r => r.e.team === t), `<b class="${sideCls(t)}">${teamName(t)} <i>${sc.team[t]}</i></b>`)}</div>`).join('')}</div>`;
 }
@@ -1842,15 +1864,18 @@ const sideCls = t => t === me.team ? 'tmUs' : 'tmThem';   // your own team is al
 function endMatch() {
   if (match.over) return;
   match.over = true; SFX.cancel(); SFX.play('end', { v: 0.6, own: true, jit: 0 });
+  showResult();
+  $('results').classList.remove('hide'); $('pause').classList.add('hide');
+  if (document.pointerLockElement) document.exitPointerLock();
+  sendPresence(true);
+}
+function showResult() {
   const sc = scores(), isTeam = match.def.mode === 'team';
   let title;
   if (isTeam) title = sc.team.A === sc.team.B ? 'Draw' : ((sc.team.A > sc.team.B) === (me.team === 'A') ? 'Victory' : 'Defeat');
   else title = sc.rows[0] ? (sc.rows[0].e === me ? 'Victory' : esc(sc.rows[0].e.name) + ' wins') : 'Match over';
   $('resTitle').innerHTML = title + (isTeam ? ` <span style="font-size:22px">${[me.team, foeOf(me.team)].map(t => `<span class="${sideCls(t)}">${teamName(t)}: ${sc.team[t]}</span>`).join(' · ')}</span>` : '');
   $('resScores').innerHTML = scoreTable(sc); $('results').classList.toggle('team', isTeam);
-  $('results').classList.remove('hide'); $('pause').classList.add('hide');
-  if (document.pointerLockElement) document.exitPointerLock();
-  sendPresence(true);
 }
 function toMenu() {
   state = 'menu'; match = null; paused = false; SFX.cancel(); SFX.talk(false); MUSIC.play(); if (touchState.reset) touchState.reset();
@@ -1879,13 +1904,14 @@ function hitMarker(head, kill) {
 function toast(t) { const el = $('toast'); el.textContent = t; el.className = 'on'; toastT = 1.4; }
 function showCenter(h, p) { $('center').innerHTML = `<h2>${esc(h)}</h2><p>${esc(p || '')}</p>`; }
 function hideCenter() { $('center').innerHTML = ''; }
-function feed(killer, victim) {
-  const f = $('feed'), d = document.createElement('div');
-  if (killer === me || victim === me) d.className = 'me';
-  const c = e => match.def.mode === 'team' ? ' ' + sideCls(e.team) : '', nm = e => esc(e.name.replace(/ \(bot\)$/, ''));
-  d.innerHTML = killer ? `<span class="k${c(killer)}">${nm(killer)}</span><span class="x">✕</span><span class="v${c(victim)}">${nm(victim)}</span>` : `<span class="v${c(victim)}">${nm(victim)}</span><span class="x">blew themselves up</span>`;
+function feedLine(html, mine) {
+  const f = $('feed'), d = document.createElement('div'); if (mine) d.className = 'me'; d.innerHTML = html;
   f.prepend(d); while (f.children.length > 4) f.lastChild.remove();
   setTimeout(() => d.remove(), 6000);
+}
+function feed(killer, victim) {
+  const c = e => match.def.mode === 'team' ? ' ' + sideCls(e.team) : '', nm = e => esc(e.name.replace(/ \(bot\)$/, ''));
+  feedLine(killer ? `<span class="k${c(killer)}">${nm(killer)}</span><span class="x">✕</span><span class="v${c(victim)}">${nm(victim)}</span>` : `<span class="v${c(victim)}">${nm(victim)}</span><span class="x">blew themselves up</span>`, killer === me || victim === me);
 }
 function checkFeed() {
   for (const v of ents) {
@@ -1944,12 +1970,13 @@ function updateHud(dt) {
   const xh = $('xh').children; xh[0].style.top = (-gap - 8) + 'px'; xh[1].style.top = gap + 'px'; xh[2].style.left = (-gap - 8) + 'px'; xh[3].style.left = gap + 'px';
   $('xh').style.display = scoped || me.dead || me.seat === 1 ? 'none' : '';
   if (HELI) HELI.hud();
+  if (CTF) CTF.hud(dt);
   if (hitT > 0) { hitT -= dt; if (hitT <= 0) $('hit').className = ''; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').className = ''; }
   if (t < def.t / 1000 - (Date.now() / 1000 - t)) {} // (kept simple; countdown below)
   const pre = (def.t - Date.now()) / 1000;
   updateDeath(t);
-  if (pre > 0) { if (def.mode === 'team') showCenter(teamName(me.team), 'First to ' + def.lim + ' · starts in ' + Math.ceil(pre)); else showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre)); }
+  if (pre > 0) { if (def.ctf) showCenter(teamName(me.team), 'Bring their flag home\nstarts in ' + Math.ceil(pre)); else if (def.mode === 'team') showCenter(teamName(me.team), 'First to ' + def.lim + ' · starts in ' + Math.ceil(pre)); else showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre)); }
   else if ($('center').innerHTML) hideCenter();
   if (pre <= 0 && pre > -1.2 && !match.goShown) { match.goShown = true; toast('Fight!'); SFX.play('go', { v: 0.6, own: true, jit: 0 }); }
 }
@@ -2034,16 +2061,17 @@ function renderMenu() {
   $('clsBlurb').textContent = cur ? cur.blurb + (cur.id === CHAR[S.ch].cls ? ' (' + CHAR[S.ch].name + "'s own)" : '') : '';
   // map cards: a picture of the map (maps/thumb_<id>.jpg) over its sky colours, darkened at the bottom for the text
   $('maps').innerHTML = C.maps.map(m => `<button class="mapc" data-map="${m.id}" aria-pressed="${m.id === S.map}" style="background-image:linear-gradient(180deg,rgba(0,0,0,0) 28%,rgba(0,0,0,.82)),url(${m.thumb || 'maps/thumb_' + m.id + '.jpg'}),linear-gradient(180deg,${m.sky[1]},${m.sky[2]} 55%,${m.ground})"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
-  ['mFfa', 'mTeam'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.mode === S.mode));
+  ['mFfa', 'mTeam', 'mCtf'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.mode === S.mode));
+  $('mCtf').classList.toggle('hide', !flagMaps.length); $('mCtfMap').textContent = flagMaps.map(m => m.name).join(', ') + ' only';
   renderTeams();
-  ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode === 'team'); });
-  $('vrTeam').classList.toggle('hide', S.mode !== 'team');
+  ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode !== 'ffa'); });
+  $('vrTeam').classList.toggle('hide', S.mode === 'ffa');
   $('sfxVol').value = S.vol; if ($('musVol')) $('musVol').value = S.mus; $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
 }
-/* Team Deathmatch in the lobby: who stands on which team. It also shows when a squad mate has it picked, because whoever
+/* Team Deathmatch and Capture The Flag in the lobby: who stands on which team. It also shows when a squad mate has it picked, because whoever
    presses Start brings everyone along and you should have chosen your side by then */
 function renderTeams() {
-  const mine = S.mode === 'team', peers = otherPeers().filter(p => p.presence.st === 'lobby');
+  const mine = S.mode !== 'ffa', peers = otherPeers().filter(p => p.presence.st === 'lobby');
   const lead = mine ? null : peers.map(p => p.presence).find(pr => Array.isArray(pr.lb));
   $('teamBox').classList.toggle('hide', !mine && !lead);
   $('botRow').classList.toggle('hide', !mine);
@@ -2058,7 +2086,8 @@ function renderTeams() {
     b.setAttribute('aria-pressed', S.tm === t); if (b._html !== html) { b._html = html; b.innerHTML = html; }
   });
   [['bf', 3], ['be', TEAM_MAX]].forEach(([k, max]) => { $(k + 'N').textContent = S[k]; $(k + 'Less').disabled = S[k] <= 0; $(k + 'More').disabled = S[k] >= max; });
-  const t = mine ? (peers.length ? 'Real players come first: a bot steps out when its team already has four. Whoever presses Start sets the map and the bots.' : '') : String(lead.n || 'A squad mate').slice(0, 14) + ' has Team Deathmatch picked. Choose your team.';
+  const rule = 'Bring the enemy flag to your own to score. Your flag has to be at home, and the first team to ' + (R.flagCaptures || 3) + ' wins. ';
+  const t = mine ? (S.mode === 'ctf' ? rule : '') + (peers.length ? 'Real players come first: a bot steps out when its team already has four. Whoever presses Start sets the map and the bots.' : '') : String(lead.n || 'A squad mate').slice(0, 14) + (lead.lf ? ' has Capture The Flag picked. ' : ' has Team Deathmatch picked. ') + 'Choose your team.';
   if ($('teamNote').textContent !== t) $('teamNote').textContent = t;
 }
 function renderLobby() {
@@ -2079,7 +2108,7 @@ function renderLobby() {
   if (live.length) {
     const m = live[0].m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = isTeam && inIt.length >= SQUAD; jb.classList.remove('hide');
     const names = t => inIt.filter(pr => (pr.tm === 'B' ? 'B' : 'A') === t).map(pr => String(pr.n || 'Soldier').slice(0, 14)).join(', ');
-    $('joinTxt').textContent = `${String(live[0].n || 'Someone').slice(0, 14)} is playing ${MAPS[m.map].name} (${isTeam ? 'Team Deathmatch' : 'free for all'}).`
+    $('joinTxt').textContent = `${String(live[0].n || 'Someone').slice(0, 14)} is playing ${MAPS[m.map].name} (${modeName(m)}).`
       + (full ? ` The match is full: ${SQUAD} of ${SQUAD} players.` : isTeam ? ['A', 'B'].map(t => names(t) ? ` ${teamName(t)}: ${names(t)}.` : '').join('') : '');
     $('joinBtn').classList.toggle('hide', full || isTeam); $('joinTeams').classList.toggle('hide', full || !isTeam);
     jb.dataset.m = JSON.stringify(m);
@@ -2092,6 +2121,7 @@ const joinedIds = new Set();
 function joinMatch(m) {
   const def = { id: String(m.id).slice(0, 12), map: MAPS[m.map] ? m.map : C.maps[0].id, mode: m.mode === 'team' ? 'team' : 'ffa', t: +m.t, dur: clamp(+m.dur || 300, 30, 3600), lim: clamp(+m.lim || 15, 1, 999), vr: m.vr === 'all' ? 'all' : 'near' };
   if (def.mode === 'team') Object.assign(def, { nb: [0, 1].map(i => clamp(+(m.nb || [])[i] || 0, 0, TEAM_MAX) | 0), ht: m.ht === 'B' ? 'B' : 'A', hc: CHAR[m.hc] ? m.hc : null });
+  if (def.mode === 'team' && m.ctf && hasFlags(def.map)) def.ctf = clamp(m.ctf | 0, 1, 20);
   joinedIds.add(def.id);
   startMatch(def, false);
 }
@@ -2103,8 +2133,10 @@ function setupMenu() {
     const b = e.target.closest('[data-cls]'); if (!b) return;
     pickClass(b.dataset.cls); renderMenu(); highlightMenu(); renderLobby();
   });
-  $('maps').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (!b) return; S.map = b.dataset.map; save('map'); renderMenu(); buildMenuScene(); });
-  ['mFfa', 'mTeam'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); }));
+  // Capture The Flag goes with its map: picking it brings you there, and picking a map without flags makes it Team Deathmatch
+  const pickMap = id => { S.map = id; save('map'); renderMenu(); buildMenuScene(); };
+  $('maps').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (!b) return; if (S.mode === 'ctf' && !hasFlags(b.dataset.map)) { S.mode = 'team'; save('mode'); sendPresence(true); } pickMap(b.dataset.map); renderLobby(); });
+  ['mFfa', 'mTeam', 'mCtf'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); if (S.mode === 'ctf' && !hasFlags(S.map)) pickMap(flagMaps[0].id); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); }));
   ['vrNear', 'vrAll'].forEach(id => $(id).addEventListener('click', () => { S.vr = $(id).dataset.vr; save('vr'); renderMenu(); }));
   ['tA', 'tB'].forEach(id => $(id).addEventListener('click', () => { S.tm = $(id).dataset.team; save('tm'); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); }));
   [['bf', 3], ['be', TEAM_MAX]].forEach(([k, max]) => [['Less', -1], ['More', 1]].forEach(([w, d]) => $(k + w).addEventListener('click', () => { S[k] = clamp(S[k] + d, 0, max); save(k); renderTeams(); sendPresence(true); })));
@@ -2142,7 +2174,7 @@ function buildMenuScene() {
 }
 function highlightMenu() {
   const sc = world.map.showcase;
-  menuModels.forEach(m => { m.sel = m.id === S.ch; m.side = S.mode === 'team' ? (S.tm === 'B' ? 2 : 1) : 0; const cl = clsOf(m.id); if (cl && m.gunId !== cl.primary) setModelGun(m, cl.primary); });
+  menuModels.forEach(m => { m.sel = m.id === S.ch; m.side = S.mode !== 'ffa' ? (S.tm === 'B' ? 2 : 1) : 0; const cl = clsOf(m.id); if (cl && m.gunId !== cl.primary) setModelGun(m, cl.primary); });
 }
 function menuFrame(t, dt) {
   const sc = world.map.showcase, [lx, lz] = menuLine(sc), far = sc.dist || 6.2;
@@ -2262,6 +2294,7 @@ function gameFrame(t, dt) {
     updateRockets(simDt); NADES.update(simDt);
   }
   syncRemotes();
+  if (match.ctf && match.host && started && !match.over && simDt > 0) CTF.step(simDt);
   if (HELI) HELI.step(dt, simDt);
   { const h = !!(window.VB_VOICE && VB_VOICE.heard && VB_VOICE.heard()); if (h !== match.heard) { match.heard = h; SFX.talk(h); } }
   // animate models
@@ -2368,7 +2401,7 @@ function gameFrame(t, dt) {
   updateHud(dt);
   // end?
   const sc = scores();
-  const overByScore = def.mode === 'team' ? Math.max(sc.team.A, sc.team.B) >= def.lim : (sc.rows[0] && sc.rows[0].k >= def.lim);
+  const overByScore = def.ctf ? Math.max(sc.team.A, sc.team.B) >= def.ctf : def.mode === 'team' ? Math.max(sc.team.A, sc.team.B) >= def.lim : (sc.rows[0] && sc.rows[0].k >= def.lim);
   if (!match.over && (Date.now() >= def.t + def.dur * 1000 || overByScore)) endMatch();
   sendPresence(false);
 }
@@ -2417,6 +2450,7 @@ function loop() {
   else gameFrame(t, dt);
   updateFx(dt);
   if (HELI) HELI.frame(dt);
+  if (CTF) CTF.frame(t, dt);
   if (window.VB_WORLD && VB_WORLD.frame) VB_WORLD.frame(state === 'menu' ? menuModels : ents, state === 'menu', dt);   // room.js
   if (world.sun) placeSun();
   if (state === 'play') hideUnseen();
@@ -2433,6 +2467,10 @@ if (HELI) HELI.init({
   seated() { if (!me) return; touchState.aimToggle = false; me.rcP = me.rcY = 0; me.model.root.visible = tpView() || me.dead; SFX.cancel(); },
   keyNames: () => isTouch && !padActive ? ['', ''] : padActive ? ['X', '\u2191'] : ['F', 'E'],
   flyHint: () => padActive ? 'A or RT up, B or LT down, left stick flies, right stick turns' : isTouch ? 'Arrows: up and down. Left thumb flies, swipe to turn' : 'Space up, C down, WASD flies, mouse turns',
+});
+if (CTF) CTF.init({
+  R, scene, world, camera, ents, SFX, now, supportY, groundY, inFoot, tallOf, puff, feedLine, esc, whoIs, counts: sanitizeDby, get me() { return me; }, get match() { return match; },
+  outside: () => tpView() || !!(me && me.dead),   // the camera sees my own soldier
 });
 setupMenu(); setupTouch(); setupKeyboard();
 if (window.VB_VOICE) VB_VOICE.init({

@@ -31,6 +31,11 @@ Water (splash_*, wade_*, plip_*)
 Grenades (nade_*)
   layered from the bolts, magazines, shells, boots and cloth above
 
+Capture The Flag (flag_*)
+  trumpets, trombones, timpani, snare drum and cymbal: "VSCO 2: Community Edition" by Versilian Studios
+  (recorded by Sam Gossner and Simon Dalzell, cut by Elan Hickler), https://github.com/sgossner/VSCO-2-CE
+  the cloth of the flag: "Fantasy Weapons and Apparel SFX Library" and "12 wet towel hitting/falling/punching floor sounds" from above
+
 Helicopter (loop_heli)
   made only from the blast and rocket launcher recordings listed above
 

@@ -192,6 +192,9 @@ const rules = {
   minutes: 5,          // match length
   ffaKills: 15,        // free-for-all: first to this many kills wins
   teamKills: 25,       // Team Deathmatch: first team to this many kills wins, with 4 soldiers. It grows with the match: 8 soldiers = 50
+  flagCaptures: 3,     // Capture The Flag: first team to bring home this many flags wins
+  flagMinutes: 8,      // Capture The Flag: match length
+  flagBack: 20,        // seconds a dropped flag lies on the ground before it goes home on its own
   teamSize: 4,         // Team Deathmatch: most soldiers on one team, bots included (each map has at least this many start points per team)
   squadSize: 4,        // most real players in one match
   respawnSeconds: 3,   // earliest you can go back in after you are eliminated
