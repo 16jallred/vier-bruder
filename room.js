@@ -253,7 +253,7 @@ function setPlastic(on, env) {
   CH.materials.forEach(({ m }) => {
     if (on) return green(m);
     const s = m.userData.stock; if (!s) return;
-    FIELDS.forEach(k => { if (k === 'onBeforeCompile' || k === 'customProgramCacheKey') { if (s.own[k]) m[k] = s.own[k]; else delete m[k]; return; } m[k] = s[k]; }); m.color.copy(s.color); m.normalScale.copy(s.ns); if (CH.env && s.envMap) m.envMap = CH.env; m.needsUpdate = true;
+    FIELDS.forEach(k => { if (k === 'onBeforeCompile' || k === 'customProgramCacheKey') { if (s.own[k]) m[k] = s.own[k]; else delete m[k]; return; } m[k] = s[k]; }); m.color.copy(s.color); m.normalScale.copy(s.ns); if (CH.env && s.envMap) m.envMap = CH.env; if (/_hair$/.test(m.name)) m.visible = VB_DEBUG.renderer.shadowMap.enabled; m.needsUpdate = true;   // soft hair edges: only in high quality, which may have been switched meanwhile
   });
 }
 /* Team 2 is tan: their soldiers, guns and arms wear a second set of the same materials (same shader, other colour) */
@@ -274,7 +274,10 @@ function tint(o, side) {   // o: any object made of soldier or gun materials; si
   });
 }
 W.tint = (o, ent) => tint(o, ent && ent.side);
-W.hooks.end.push(() => { CH && CH.materials && CH.materials.forEach(({ m }) => { if (m.userData.twin) { m.userData.twin.dispose(); delete m.userData.twin; } }); });   // rebuilt with the next room
+W.hooks.end.push(() => {      // the tan set is rebuilt with the next room; the first-person arms and gun outlive the map, so they go back to the shared materials
+  const vm = window.VB_DEBUG && VB_DEBUG.vm; if (vm && vm.group) vm.group.traverse(q => { const u = q.isMesh && q.material.userData; if (u && u.green) q.material = u.green; });
+  CH && CH.materials && CH.materials.forEach(({ m }) => { if (m.userData.twin) { m.userData.twin.dispose(); delete m.userData.twin; } });
+});
 
 /* ---------- building the room ---------- */
 let envRT = null;

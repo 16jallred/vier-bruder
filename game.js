@@ -1823,7 +1823,7 @@ function teamColor(e) {
   return '#ff4a3d';
 }
 function refreshTags() { for (const e of ents) if (e !== me) e.setTag(teamColor(e)); }
-function clearEnts() { while (ents.length) ents[0].remove(); me = null; rockets.forEach(r => scene.remove(r.m)); rockets.length = 0; NADES.clear(); }
+function clearEnts() { while (ents.length) ents[0].remove(); me = null; rockets.forEach(r => scene.remove(r.m)); rockets.length = 0; drops.forEach(d => scene.remove(d.g)); drops.length = 0; NADES.clear(); }
 
 function startMatch(def, practice, first) {   // first: this phone started the match (it runs the bots)
   audioInit();
