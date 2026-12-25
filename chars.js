@@ -532,9 +532,10 @@ function makeRagdoll(bones, model) {
 
 function make(chId, CH) {
   const { model, bones, root } = cloneModel(chId, CH);
-  model.traverse(o => { if (o.isMesh) { o.castShadow = !/_(hair|haircore)$|lens$/.test(o.material.name); o.frustumCulled = false; } });
+  model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   const hands = rigHands(bones);
 
+  model.traverse(o => { if (o.isMesh && /_(hair|haircore)$|lens$/.test(o.material.name)) o.castShadow = false; });   // hair strands and glass
   const shoulderY = bones.R_UpperArm ? bones.R_UpperArm.getWorldPosition(new V3()).y : 1.42;
   const aim = new T.Group(); aim.position.set(0, shoulderY - 0.02, 0); root.add(aim);
   const holder = new T.Group(); holder.position.set(0.12, -0.08, -0.3); aim.add(holder);
