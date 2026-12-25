@@ -53,6 +53,7 @@ function material(m, gun) {
   if (e.side) nm.side = T.DoubleSide;
   if (e.flat) nm.flatShading = true;
   if (e.transparent) { nm.transparent = true; nm.opacity = e.opacity != null ? e.opacity : 1; nm.depthWrite = false; }
+  if (e.kind && window.VB_HEADS) VB_HEADS.patch(nm, e.kind);
   API.materials.push({ m: nm, gun: !!gun });          // room.js repaints them as green plastic on the Toy Room map
   return nm;
 }
@@ -72,7 +73,8 @@ function loadModel(id) {
         const src = o.material; if (!mats[src.name]) mats[src.name] = material(src);
         o.material = mats[src.name];
       });
-      proto[id] = { scene: g.scene, mats };
+      proto[id] = { scene: g.scene, mats, top: g.scene.userData.top };
+      if (window.VB_HEADS) VB_HEADS.lod(g.scene);
       progress[id] = 0.9; report(); res(true);
     }, ev => { if (ev.total) { progress[id] = 0.9 * ev.loaded / ev.total; report(); } }, () => res(false));
   });
@@ -155,8 +157,8 @@ API.rocket = () => {
   g.add(r); return g;
 };
 API.setLowDetail = v => {
-  lowDetail = !!v;
-  Object.values(proto).forEach(p => Object.values(p.mats).forEach(m => { if (/beard(\d+)/.test(m.name)) m.visible = !lowDetail || +m.name.match(/beard(\d+)/)[1] <= 2; }));
+  lowDetail = !!v; if (window.VB_HEADS) VB_HEADS.far = lowDetail ? 4 : 7;
+  Object.values(proto).forEach(p => Object.values(p.mats).forEach(m => { if (/_hair$/.test(m.name)) m.visible = !lowDetail; }));   // the soft edges of the strands; the solid part stays
 };
 
 /* ---------- helpers ---------- */
@@ -564,6 +566,7 @@ function make(chId, CH) {
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   const hands = rigHands(bones);
 
+  model.traverse(o => { if (o.isMesh && /_(hair|haircore)$|lens$/.test(o.material.name)) o.castShadow = false; });   // hair strands and glass
   const shoulderY = bones.R_UpperArm ? bones.R_UpperArm.getWorldPosition(new V3()).y : 1.42;
   const aim = new T.Group(); aim.position.set(0, shoulderY - 0.02, 0); root.add(aim);
   const holder = new T.Group(); holder.position.set(0.12, -0.08, -0.3); aim.add(holder);
