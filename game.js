@@ -47,6 +47,18 @@ const canvas = $('game');
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: store.get('hq', true) !== false, powerPreference: 'high-performance' }); }
 catch (e) { $('bootMsg').textContent = 'This device could not start 3D graphics (WebGL).'; return; }
+/* three.js r128 keeps one set of shader values per material, the one made with the last shader it built. A soldier who came back to
+   Black Tide or the Toy Room from another map got that map's shader again, but with the other map's values: it then took its light
+   from whatever picture was in that slot, his own bump map, and he turned purple. So every shader of a material keeps its own values. */
+THREE.Material.prototype.onBuild = function (sh, rn) {   // three calls this for every shader a material gets, just before it stores it
+  const own = rn.properties.get(this), p = own.programs;
+  if (!p.vals) {
+    const { get, set } = p; p.vals = new Map();
+    p.get = k => { const g = get.call(p, k); if (g) own.uniforms = p.vals.get(k); return g; };
+    p.set = (k, g) => { p.vals.set(k, p.made); return set.call(p, k, g); };
+  }
+  p.made = sh.uniforms;
+};
 /* Sharpness: how many dots are drawn per point of the screen. High quality starts at 1.5 and then follows the phone: up to 2
    while pictures keep coming on time, down to 1 when they don't. A step that didn't help (or cost too much) is taken back for good. */
 const Sharp = {
