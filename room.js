@@ -236,14 +236,16 @@ function patch(m, k, o = {}) {
 /* ---------- the green plastic look ---------- */
 const FIELDS = ['roughness', 'metalness', 'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaTest', 'transparent', 'opacity', 'depthWrite', 'side', 'envMap', 'envMapIntensity', 'visible', 'onBeforeCompile', 'customProgramCacheKey'];
 let plastic = false, plasticEnv = null;
+const gloss = m => /_lens$|slens$/.test(m.name) ? 0.12 : /_haircore$/.test(m.name) ? 0.55 : 0.33;
 function green(m) {
-  if (!m.userData.stock) { const s = {}; FIELDS.forEach(k => { s[k] = m[k]; }); s.color = m.color.clone(); s.ns = m.normalScale.clone(); m.userData.stock = s; }
+  if (!m.userData.stock) { const s = {}; FIELDS.forEach(k => { s[k] = m[k]; }); s.color = m.color.clone(); s.ns = m.normalScale.clone(); s.own = {}; ['onBeforeCompile', 'customProgramCacheKey'].forEach(k => { if (Object.prototype.hasOwnProperty.call(m, k)) s.own[k] = m[k]; }); m.userData.stock = s; }
   if (/_reticle$|_glass$|glens$/.test(m.name)) return;                 // sight glass and red dots still work as sights
   const s = m.userData.stock, bd = m.name.match(/beard(\d+)$/); m.envMap = plasticEnv; m.envMapIntensity = 1;
   if (bd) { m.visible = +bd[1] === 2; m.alphaTest = 0; }              // beards are moulded in one piece
+  if (/_hair$/.test(m.name)) { m.visible = false; m.alphaTest = 2; }  // only the solid part of the hair strands, no soft edges on plastic
   m.color.set('#ffffff'); if (!m.map) m.color.set('#6a6a6a');
   m.normalScale.set(s.ns.x * 1.15, s.ns.y * 1.15); m.roughnessMap = m.metalnessMap = null;
-  patch(m, 'dyn', { rough: /_lens$|slens$/.test(m.name) ? 0.12 : 0.33 }); m.needsUpdate = true;
+  patch(m, 'dyn', { rough: gloss(m) }); m.needsUpdate = true;
 }
 function setPlastic(on, env) {
   if (!CH || !CH.materials || (!on && !plastic)) return;
@@ -251,7 +253,7 @@ function setPlastic(on, env) {
   CH.materials.forEach(({ m }) => {
     if (on) return green(m);
     const s = m.userData.stock; if (!s) return;
-    FIELDS.forEach(k => { if (k === 'onBeforeCompile' || k === 'customProgramCacheKey') { delete m[k]; return; } m[k] = s[k]; }); m.color.copy(s.color); m.normalScale.copy(s.ns); if (CH.env && s.envMap) m.envMap = CH.env; m.needsUpdate = true;
+    FIELDS.forEach(k => { if (k === 'onBeforeCompile' || k === 'customProgramCacheKey') { if (s.own[k]) m[k] = s.own[k]; else delete m[k]; return; } m[k] = s[k]; }); m.color.copy(s.color); m.normalScale.copy(s.ns); if (CH.env && s.envMap) m.envMap = CH.env; m.needsUpdate = true;
   });
 }
 /* Team 2 is tan: their soldiers, guns and arms wear a second set of the same materials (same shader, other colour) */
@@ -259,7 +261,7 @@ function twin(m) {
   if (m.userData.tan || /_reticle$|_glass$|glens$/.test(m.name)) return m;
   if (!m.userData.twin) {
     const u = m.userData; m.userData = {}; const t = m.clone(); m.userData = u; t.userData = { tan: true, green: m }; u.twin = t;
-    patch(t, 'dyn', { rough: /_lens$|slens$/.test(m.name) ? 0.12 : 0.33 });
+    patch(t, 'dyn', { rough: gloss(m) });
   }
   return m.userData.twin;
 }
