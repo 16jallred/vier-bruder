@@ -6,10 +6,6 @@ menu.mp3
   Muldjord's own text and the full licence: LICENSE-Muldjord.txt
   copy used: the Ubuntu package fretsonfire-songs-muldjord (song and guitar track, mixed together)
 
-Changes made for this game: shortened and cut so that it loops without a gap, the original vocals taken out,
-new German vocals added ("Vier Brüder, die in den Krieg ziehen", four times), loudness evened out.
+Changes made for this game: shortened and cut so that it loops without a gap, the vocals taken out (instrumental),
+loudness evened out.
 This changed version is under the same licence, CC BY-SA 3.0. That covers the music file only, not the rest of the game.
-
-The new vocals (throat-sung chant, raspy yells and harmonies) are computer voices, roughened with the texture of the song's own growls and built on the Thorsten-Voice recordings by
-Thorsten Müller (https://github.com/thorstenMueller/Thorsten-Voice, public domain, CC0) and turned into singing with the
-PC-NSF-HiFiGAN vocoder by the OpenVPI Team (https://openvpi.github.io/vocoders/, a tool used for the making, not part of the game). Thank you!
