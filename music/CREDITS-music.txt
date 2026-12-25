@@ -1,8 +1,14 @@
 VIER BRÜDER: where the menu music comes from
 
 menu.mp3
-  "Storm Chasers" by Eldritch Grim, https://opengameart.org/content/storm-chasers, given to the public domain under CC0 1.0
-  (https://creativecommons.org/publicdomain/zero/1.0/): free for any use, no credit needed. Thank you anyway.
-  copy used: https://github.com/zuujis-cc0/opengameart-music-24, storm-chasers/
+  "Internal Degeneration" by El Senator of the Danish metal band Muldjord, www.muldjord.com
+  licence: Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0), https://creativecommons.org/licenses/by-sa/3.0/
+  Muldjord's own text and the full licence: LICENSE-Muldjord.txt
+  copy used: the Ubuntu package fretsonfire-songs-muldjord (song and guitar track, mixed together)
 
-The track was evened out in loudness and cut so that it loops without a gap.
+Changes made for this game: shortened and cut so that it loops without a gap, the original vocals taken out,
+new German vocals added ("Vier Brüder, die in den Krieg ziehen", four times), loudness evened out.
+This changed version is under the same licence, CC BY-SA 3.0. That covers the music file only, not the rest of the game.
+
+The new vocals are computer voices built on the Thorsten-Voice recordings by Thorsten Müller
+(https://github.com/thorstenMueller/Thorsten-Voice, public domain, CC0). Thank you!
