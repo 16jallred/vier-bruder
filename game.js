@@ -822,9 +822,12 @@ function updateFx(dt) {
 }
 const rockets = [];
 function spawnRocket(owner, w, from, dir, endPt, local) {
-  const m = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6), flat('#4d4a33')); body.rotation.x = Math.PI / 2; m.add(body);
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 4), glowMat('#ffb040')); glow.position.z = -0.3; m.add(glow);
+  const m = new THREE.Group(), real = window.VB_CHARS && VB_CHARS.rocket && VB_CHARS.rocket();
+  if (real) { m.add(real); if (window.VB_WORLD && VB_WORLD.tint) VB_WORLD.tint(real, owner); }
+  else { const body = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6), flat('#4d4a33')); body.rotation.x = Math.PI / 2; m.add(body); }
+  [['#ff8a2a', 0.55], ['#fff0c0', 0.24]].forEach(([c, k]) => {   // the motor's flame, soft edged
+    const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); f.scale.setScalar(k); f.position.z = real ? -0.62 : -0.3; m.add(f);
+  });
   m.position.copy(from); m.lookAt(from.clone().add(dir)); scene.add(m);
   rockets.push({ owner, w, pos: from.clone(), dir: dir.clone(), maxD: from.distanceTo(endPt), d: 0, m, local, smoke: 0 });
 }
@@ -925,6 +928,7 @@ function endDeath(e) {
 }
 function dropGun(e, dir, boxes) {
   const m = e.model, g = m.gun; if (!g) return;
+  (g.userData.rocket || []).forEach(o => { if (o.position.lengthSq() > 0) { o.visible = false; o.position.set(0, 0, 0); o.quaternion.identity(); } });   // a rocket still in the hand is not part of the launcher
   g.updateMatrixWorld(true);
   const wm = g.matrixWorld.clone();
   m.holder.remove(g); m.gun = null; m.gunId = null;
@@ -1012,6 +1016,8 @@ function jitter(d, s) {
 function finishReload(e) {
   if (e.reloadUntil && now() >= e.reloadUntil) { e.ammo[e.reloadW] = WEAP[e.weps[e.reloadW]].mag; e.reloadUntil = 0; }
 }
+// a launcher that has fired and is not loaded yet: the rocket is not drawn on it
+function tubeEmpty(e) { return e.kind === 'remote' ? !!e.emp : !!e.wep.rocket && e.ammo[e.w] <= 0 && !(e.reloadUntil && now() >= e.reloadUntil); }
 function startReload(e) {
   finishReload(e);
   const w = e.wep; if (e.reloadUntil > now() || e.ammo[e.w] >= w.mag) return;
@@ -1519,7 +1525,7 @@ function presenceObj() {
     v: 1, n: (S.name || 'Soldier').slice(0, 14), ch: S.ch, tm: S.tm, cl: (clsOf(S.ch) || {}).id || null,
     st: inM ? (match.over ? 'done' : 'play') : 'lobby', m: inM ? match.def : null, mi: inM ? match.def.id : null,
     p: live ? [r2(me.pos.x), r2(me.pos.y), r2(me.pos.z)] : null, yw: live ? r2(me.yaw + (me.rcY || 0)) : null, pt: live ? r2(me.pitch + (me.rcP || 0)) : null,
-    po: live ? (me.stance || 0) : 0, hp: live ? Math.round(me.hp) : null, dd: live ? (me.dead ? 1 : 0) : null, w: live ? me.wep.id : null, mv: live ? (me.moving ? 1 : 0) : null, rl: live && me.reloadUntil > now() ? 1 : 0,
+    po: live ? (me.stance || 0) : 0, hp: live ? Math.round(me.hp) : null, dd: live ? (me.dead ? 1 : 0) : null, w: live ? me.wep.id : null, mv: live ? (me.moving ? 1 : 0) : null, rl: live && me.reloadUntil > now() ? 1 : 0, em: live && tubeEmpty(me) ? 1 : 0,
     gw: live && NADES.armed(me) ? 1 : null, gr: live ? nadesOut() : null,
     ...(window.VB_VOICE ? VB_VOICE.presence() : null),
     ...(live && HELI ? HELI.presence() : null),
@@ -1558,6 +1564,7 @@ function syncRemotes() {
     e.hpShown = +pr.hp || 0; e.moving = !!pr.mv; e.stance = clamp(+pr.po || 0, 0, 2) | 0;
     if (HELI) HELI.read(e, pr);
     if (pr.rl && !e.rlAt) e.rlAt = now(); else if (!pr.rl) e.rlAt = 0;
+    e.emp = !!pr.em;
     const wasDead = e.dead; e.dead = !!pr.dd; if (wasDead && !e.dead) { e.pos.copy(e.tgt); e.model.root.rotation.x = 0; }
     if (WEAP[pr.w]) setModelGun(e.model, pr.w);
     e.dby = sanitizeDby(pr.dby);
@@ -1656,7 +1663,7 @@ function botState() {
   for (const e of ents) if (e.bot) for (const id in e.dby) if (e.dby[id] && !k.includes(id)) k.push(id);
   for (const e of ents) if (e.bot) {
     const s = e.shotTo || e.pos;
-    b.push([(e.team === 'B' ? 4 : 0) + +e.id[2], cm(e.pos.x), cm(e.pos.y), cm(e.pos.z), cm(angDiff(0, e.yaw)), cm(e.pitch), Math.round(e.hp), (e.dead ? 1 : 0) + (e.moving ? 2 : 0) + (e.reloadUntil > t ? 4 : 0), e.w,
+    b.push([(e.team === 'B' ? 4 : 0) + +e.id[2], cm(e.pos.x), cm(e.pos.y), cm(e.pos.z), cm(angDiff(0, e.yaw)), cm(e.pitch), Math.round(e.hp), (e.dead ? 1 : 0) + (e.moving ? 2 : 0) + (e.reloadUntil > t ? 4 : 0) + (tubeEmpty(e) ? 8 : 0), e.w,
       e.shotN || 0, cm(s.x), cm(s.y), cm(s.z), ...k.map(id => e.dby[id] || 0)]);
   }
   const G = match.gone, h = match.botHits.filter(x => t - x.t < 1.5).map(x => x.h);
@@ -1755,6 +1762,7 @@ function drawBots(o, fresh) {
     }
     e.tgt.set(m(q[1]), m(q[2]), m(q[3])); e.tyaw = num(q[4]) / 100; e.pitch = clamp(num(q[5]) / 100, -1.5, 1.5);
     e.hpShown = num(q[6]); e.moving = !!(q[7] & 2); if (!(q[7] & 4)) e.rlAt = 0; else if (!e.rlAt) e.rlAt = now();
+    e.emp = !!(q[7] & 8);
     if (e.dead && !out) { e.pos.copy(e.tgt); e.model.root.rotation.x = 0; }
     e.dead = out; e.dby = dby;
     const w = WEAP[e.weps[q[8] ? 1 : 0]]; setModelGun(e.model, w.id);
@@ -2326,7 +2334,7 @@ function gameFrame(t, dt) {
       if (e.reloadUntil > t) { const rw = WEAP[e.weps[e.reloadW]]; rl = rw ? 1 - (e.reloadUntil - t) / rw.reload : -1; }
       else if (e.rlAt && WEAP[e.model.gunId]) rl = Math.min(1, (t - e.rlAt) / WEAP[e.model.gunId].reload);
       const air = !e.dead && (e.kind === 'remote' ? Math.abs(e.vyS) > 1.5 : !e.onGround);
-      if (m.root.visible) m.animate(dt, e.dead ? 0 : e.spd, fw < -0.5, e === me ? me.pitch + (me.rcP || 0) : e.pitch, { mv: Math.atan2(rt, fw), air, kick: e.kick, rl, sprint: e.spd > 6.3 && !e.ads && !e.nd, stance: e.dead ? 0 : e.stF || 0, nade: e.dead ? null : e.nd, sit: e.seat === 1 && !e.dead });
+      if (m.root.visible) m.animate(dt, e.dead ? 0 : e.spd, fw < -0.5, e === me ? me.pitch + (me.rcP || 0) : e.pitch, { mv: Math.atan2(rt, fw), air, kick: e.kick, rl, empty: tubeEmpty(e), sprint: e.spd > 6.3 && !e.ads && !e.nd, stance: e.dead ? 0 : e.stF || 0, nade: e.dead ? null : e.nd, sit: e.seat === 1 && !e.dead });
     } else {
       m.head.rotation.x = e.pitch * 0.5;
       if (e.moving && !e.dead) e.walk += dt * 9; else e.walk *= 0.9;
@@ -2388,13 +2396,17 @@ function gameFrame(t, dt) {
     const vmOn = (vm.flashT || 0) > 0; vm.flashT = (vm.flashT || 0) - dt;
     vm.flashes.forEach(f => { f.visible = vmOn; f.rotation.z = Math.random() * 3; });
   }
-  if (me.reloadUntil > t && vm.gun) {
-    const rk = Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload)), fit = vm.inner && vm.inner.userData.fit;
-    if (vm.arms && fit && fit.rest) {   // a tube on the shoulder: the muzzle dips and swings in, the back stays behind the camera
-      vm.gun.rotation.x = -0.26 * rk; vm.gun.rotation.y += 0.3 * rk; vm.gun.position.x += 0.05 * rk; vm.gun.position.y -= 0.05 * rk;
-    } else vm.gun.rotation.x = -0.5 * rk;
+  const vrl = me.reloadUntil > t ? 1 - (me.reloadUntil - t) / w.reload : -1;
+  if (vrl >= 0 && vm.gun) {
+    const u = vm.inner && vm.inner.userData;
+    if (vm.arms && u && u.rocket && u.fit) {   // a launcher: the muzzle comes up and across, so the left hand can push the next rocket in
+      const st = (a, b) => { const k = clamp((vrl - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }, k = st(0, 0.2) * (1 - st(0.82, 1));
+      const nudge = Math.exp(-Math.pow((vrl - 0.735) / 0.025, 2));   // the rocket knocks home
+      vm.gun.rotation.x = lerp(vm.gun.rotation.x, 0.5, k) + 0.03 * nudge; vm.gun.rotation.y = lerp(vm.gun.rotation.y, 0.62, k);
+      const h = FP_HIP[w.model]; vm.gun.position.lerp(_wd.set(h[0] + 0.06, h[1] - 0.1, h[2] + 0.06), k); vm.gun.position.z += 0.012 * nudge;   // the same place from the hip and while aiming
+    } else vm.gun.rotation.x = -0.5 * Math.sin(Math.PI * vrl);
   }
-  if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner, me.nd); }
+  if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner, me.nd, vrl, tubeEmpty(me)); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
   me.model.root.visible = tpView() || me.dead || falling;
   checkFeed();
