@@ -18,7 +18,8 @@ let dec = null; try { dec = new Off(1, 1, 44100); } catch (e) {}   // decoding n
 const loading = fetch(DIR + 'index.json').then(r => r.json()).then(list => {
   names = list;
   for (const n of list) { const k = n.replace(/_\d+$/, ''); if (!takes.has(k)) takes.set(k, []); takes.get(k).push(n); }
-  const q = list.slice().sort((a, b) => b.startsWith('ui_') - a.startsWith('ui_'));   // the menu needs its clicks first
+  const rank = n => n.startsWith('ui_') ? 0 : /^(rex|tri|sty|lion|beast)_/.test(n) ? 2 : 1;
+  const q = list.slice().sort((a, b) => rank(a) - rank(b));   // the menu needs its clicks first, the animals of the Toy Room come last
   let i = 0;
   const next = () => {
     if (i >= q.length) return null;

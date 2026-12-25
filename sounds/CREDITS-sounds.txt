@@ -1,6 +1,6 @@
 VIER BRÜDER: where the sounds come from
 
-Every sound is built from real recordings that their makers gave to the public domain under CC0 1.0
+Every sound is built from real recordings. Unless a licence is named, their makers gave them to the public domain under CC0 1.0
 (https://creativecommons.org/publicdomain/zero/1.0/): free for any use, no credit needed. Thank you anyway to:
 
 Guns, magazines, bolts, slides, shells, menu clicks (shot_*, *_out, *_in, *_bolt, *_cycle, *_open, *_close, *_belt, shell_*, swap_*, ui_*, go, end)
@@ -38,5 +38,45 @@ Capture The Flag (flag_*)
 
 Helicopter (loop_heli)
   made only from the blast and rocket launcher recordings listed above
+
+Toy Room animals (rex_*, tri_*, sty_*, lion_*, beast_*, power_on_1)
+  Not all of these are CC0. Where a licence is named, it asks for the credit given here; every recording was cut, slowed, filtered and layered.
+  CC BY 3.0: https://creativecommons.org/licenses/by/3.0/   CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Lion (lion_*), T-rex (rex_*)
+  "Lion lament" by roman_cgr, https://freesound.org/s/223978/
+  "Lions two" by Bidone, https://freesound.org/s/69571/
+  "Lion raring-sound1TamilNadu178" by த*உழவன், https://commons.wikimedia.org/wiki/File:Lion_raring-sound1TamilNadu178.ogg (public domain)
+T-rex, triceratops, styracosaurus (rex_*, tri_*, sty_*)
+  "tiger roar" by videog, https://freesound.org/s/149190/ (CC BY 3.0)
+  African elephant: Movie S3 of "Visualizing Sound Emission of Elephant Vocalizations: Evidence for Two Rumble Production Types"
+  by Angela S. Stoeger, Gunnar Heilmann, Matthias Zeppelzauer, André Ganswindt, Sean Hensman and Benjamin D. Charlton,
+  PLoS ONE 7(11): e48907 (2012), https://doi.org/10.1371/journal.pone.0048907 (CC BY 4.0)
+  Asian elephants: Videos S1 and S2 of "Sound Visualization Demonstrates Velopharyngeal Coupling and Complex Spectral Variability in Asian Elephants"
+  by Veronika C. Beeck, Gunnar Heilmann, Michael Kerscher and Angela S. Stoeger,
+  Animals 12(16): 2119 (2022), https://doi.org/10.3390/ani12162119 (CC BY 4.0)
+  "Alligator Growls 02" by D.jones, https://freesound.org/people/D.jones/sounds/527844/
+  "Alligatorbellow1" by Borisblue, https://commons.wikimedia.org/wiki/File:Alligatorbellow1.ogg (public domain)
+  Bison: Yellowstone Sound Library, US National Park Service, https://www.nps.gov/yell/learn/photosmultimedia/sounds-bison.htm (public domain)
+  Red deer: iNaturalist observation 398725178 by aga_l_, https://www.inaturalist.org/observations/398725178 (CC BY 4.0)
+  Moose: iNaturalist observation 228107348 by Linda Lötjönen, https://www.inaturalist.org/observations/228107348 (CC BY 4.0)
+  "a donkey is braying in his enclosure in South of France" by felix.blume, https://commons.wikimedia.org/wiki/File:157763_felix-blume_a-donkey-is-braying-in-his-enclosure-in-south-of-france.wav
+  "Steller sea lions at South Marble Island, Glacier Bay National Park", US National Park Service, https://www.nps.gov/glba/learn/nature/marble-islands-soundscape-gallery.htm (public domain)
+Feet, teeth and throat (beast_*)
+  "Wooden Floor Body Slams" by Project_Trident, https://freesound.org/people/Project_Trident/sounds/128103/
+  "Body - Fall, heavy dangerous" by Vrymaa, https://freesound.org/people/Vrymaa/sounds/734629/
+  "FXSaSc Wood Tree Trunk Impact Ground Forest 5 Variants" by Profispiesser, https://freesound.org/people/Profispiesser/sounds/550918/
+  "Big tree fall in forest" by Kinoton, https://freesound.org/people/Kinoton/sounds/494071/
+  "Fantasy Weapons and Apparel SFX Library" by Vehicle, https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library
+  "Sound Effects Pack" by OwlishMedia, https://opengameart.org/content/sound-effects-pack
+  "Bone Breaks (celery snaps)" by ericnorcross81, https://freesound.org/people/ericnorcross81/sounds/574752/
+  "Oculus Audio Pack 01" by Oculus VR, LLC, https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/ (CC BY 4.0),
+  copy used: https://github.com/facebookincubator/Meta-open-sound (files renamed to the UCS naming convention; OGG previews transcoded from the original WAVs)
+  "Eating Juicy Meat" by ProductionNow, https://freesound.org/people/ProductionNow/sounds/234237/
+  "Gulp - Hard Swallow" by magnuswaker, https://freesound.org/people/magnuswaker/sounds/531755/
+The power strip (power_on_1)
+  "Switch.Big.Power" by jessepash, https://freesound.org/people/jessepash/sounds/139970/
+  "Switch on a power strip" by Joseph Sardin (BigSoundBank), https://bigsoundbank.com/switch-on-a-power-strip-s0027.html
+  "LiveWire" by kbnevel, https://freesound.org/people/kbnevel/sounds/119842/
+  and the wooden floor from above
 
 The recordings were cut, layered and mixed for this game.

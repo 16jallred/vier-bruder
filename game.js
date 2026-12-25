@@ -168,6 +168,7 @@ const glowMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, 
 
 /* ---------------- world / map ---------------- */
 const HELI = window.VB_HELI || null;   // the flyable helicopters (heli.js), only on maps that have them
+const BEASTS = window.VB_BEASTS || null;   // the toy animals that come alive (beasts.js), only on maps that have them
 const world = { map: null, group: null, boxes: [], anim: [], water: [], terr: null };
 /* a collider: an upright box {x, z, w, d, h, y}, optionally turned by a degrees (from +x toward +z).
    see: bullets and sight pass through it (chain-link fences, nets, the pool's water) but players can't. */
@@ -180,6 +181,7 @@ function addCol(b) {
     r = { mn: [b.x - ex, y, b.z - ez], mx: [b.x + ex, y + b.h, b.z + ez], o: { x: b.x, z: b.z, c, s, hx, hz } };
   }
   if (b.see) r.see = true;
+  if (b.beast) r.beast = b.beast;   // goes away while that toy is alive (beasts.js)
   world.boxes.push(r); return r;
 }
 /* terrain (maps with hills and cliffs, e.g. maps/frost.js): a grid of ground heights H every s metres from x0, z0, and
@@ -840,6 +842,8 @@ function updateRockets(dt) {
       if (h) { hitPt = r.pos.clone().addScaledVector(r.dir, h.t); direct = h.ent; }
       const hh = HELI ? HELI.ray([r.pos.x, r.pos.y, r.pos.z], [r.dir.x, r.dir.y, r.dir.z], h ? h.t : Math.min(step, r.maxD - r.d), r.owner) : -1;
       if (hh >= 0) { hitPt = r.pos.clone().addScaledVector(r.dir, hh); direct = null; }
+      const hb = BEASTS ? BEASTS.ray([r.pos.x, r.pos.y, r.pos.z], [r.dir.x, r.dir.y, r.dir.z], hh >= 0 ? hh : h ? h.t : Math.min(step, r.maxD - r.d)) : -1;
+      if (hb >= 0) { hitPt = r.pos.clone().addScaledVector(r.dir, hb); direct = null; }
     }
     if (!hitPt && r.d + step >= r.maxD) hitPt = r.pos.clone().addScaledVector(r.dir, r.maxD - r.d);
     if (hitPt) {
@@ -1044,7 +1048,8 @@ function fireWeapon(e, origin, dir, tMin = 0) {
   for (let k = 0; k < pellets; k++) {
     const d = jitter(dir, spread), da = [d.x, d.y, d.z];
     let tw = rayWorld(o, da, w.range);
-    const th = HELI ? HELI.ray(o, da, tw, e) : -1; if (th > tMin) tw = th;
+    let th = HELI ? HELI.ray(o, da, tw, e) : -1; if (th > tMin) tw = th;
+    const tb = BEASTS ? BEASTS.ray(o, da, tw) : -1; if (tb > tMin) { tw = tb; th = -1; }
     const he = rayEnts(o, da, tw, e, tMin);
     const pe = origin.clone().addScaledVector(d, he ? he.t : tw);
     if (!end) end = pe;
@@ -1055,7 +1060,8 @@ function fireWeapon(e, origin, dir, tMin = 0) {
       puff(pe, hitColor(he.ent), 0.16, 0.3, 0.85);
     } else if (th > tMin) {
       heliDmg[HELI.last] = (heliDmg[HELI.last] || 0) + w.dmg * 0.6; puff(pe, hitColor({ side: HELI.side(HELI.last) }), 0.16, 0.3, 0.85); if (k < 2) SFX.chip(pe);
-    } else if (tw < w.range && (k < 3 || Math.random() < 0.4)) {
+    } else if (tb > tMin) { puff(pe, '#b7a98c', 0.18, 0.35, 0.8); if (k < 2) SFX.chip(pe); }
+    else if (tw < w.range && (k < 3 || Math.random() < 0.4)) {
       puff(pe, '#c8c0b0', pellets > 1 ? 0.12 : 0.2, 0.45, 0.75);
       if (k < 2 && !underWater(pe)) SFX.chip(pe);
       if (k === 0 && !underWater(pe)) sparks(pe.clone().addScaledVector(d, -0.04), d.clone().negate(), pellets > 1 ? 1 : 2);
@@ -1267,7 +1273,7 @@ function botThink(b, dt) {
   const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw);
   let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side;
   if (run) { wx = run.x; wz = run.z; fwd = run.still ? 0 : 1; side = 0; }
-  const away = NADES.flee(b); if (away) { wx = away[0]; wz = away[1]; fwd = 1; }   // a live grenade at their feet
+  const away = NADES.flee(b) || (BEASTS ? BEASTS.flee(b) : null); if (away) { wx = away[0]; wz = away[1]; fwd = 1; }   // a live grenade at their feet, or one of the toy animals after them
   const ox = b.pos.x, oz = b.pos.z;
   if ((world.terr || world.map.ledges) && b.onGround && edgeAhead(b, wx, wz)) { wx = wz = 0; ai.stuck += dt * 2; ai.strafe = -ai.strafe; ai.jump = false; }
   physics(b, wx, wz, 5.0, ai.jump, dt); ai.jump = false; fellOff(b); if (b.dead) return;
@@ -1529,6 +1535,7 @@ function presenceObj() {
     gw: live && NADES.armed(me) ? 1 : null, gr: live ? nadesOut() : null,
     ...(window.VB_VOICE ? VB_VOICE.presence() : null),
     ...(live && HELI ? HELI.presence() : null),
+    ...(live && BEASTS ? BEASTS.presence() : null),
     lb: state === 'menu' && S.mode !== 'ffa' ? botCounts() : null, lf: state === 'menu' && S.mode === 'ctf' ? 1 : null,   // lobby: I have Team Deathmatch (lf: Capture The Flag) picked, with these bots
     bo: live && match.host && match.def.mode === 'team' ? botState() : null,
     sh: live ? Net.sh : null, hits: live && Net.hits.length ? Net.hits : null, dby: live ? me.dby : null,
@@ -1563,6 +1570,7 @@ function syncRemotes() {
     e.tgt.set(+pr.p[0] || 0, +pr.p[1] || 0, +pr.p[2] || 0); e.tyaw = +pr.yw || 0; e.pitch = clamp(+pr.pt || 0, -1.5, 1.5);
     e.hpShown = +pr.hp || 0; e.moving = !!pr.mv; e.stance = clamp(+pr.po || 0, 0, 2) | 0;
     if (HELI) HELI.read(e, pr);
+    if (BEASTS) BEASTS.read(e, pr);
     if (pr.rl && !e.rlAt) e.rlAt = now(); else if (!pr.rl) e.rlAt = 0;
     e.emp = !!pr.em;
     const wasDead = e.dead; e.dead = !!pr.dd; if (wasDead && !e.dead) { e.pos.copy(e.tgt); e.model.root.rotation.x = 0; }
@@ -1827,6 +1835,7 @@ function startMatch(def, practice, first) {   // first: this phone started the m
     others.slice(0, 3).forEach((c, i) => { const b = new Ent({ id: 'bot' + i, name: c.name + ' (bot)', ch: c.id, kind: 'bot' }); b.ai = { t: 0, strafe: 1, stuck: 0 }; ents.push(b); });
   }
   if (HELI) HELI.reset();
+  if (BEASTS) BEASTS.reset();
   ents.forEach(e => respawn(e, team && early ? mySpot() : null));
   me.model.root.visible = S.tp;
   setViewGun(me.weps[0]);
@@ -1919,7 +1928,7 @@ function feedLine(html, mine) {
 }
 function feed(killer, victim) {
   const c = e => match.def.mode === 'team' ? ' ' + sideCls(e.team) : '', nm = e => esc(e.name.replace(/ \(bot\)$/, ''));
-  feedLine(killer ? `<span class="k${c(killer)}">${nm(killer)}</span><span class="x">✕</span><span class="v${c(victim)}">${nm(victim)}</span>` : `<span class="v${c(victim)}">${nm(victim)}</span><span class="x">blew themselves up</span>`, killer === me || victim === me);
+  feedLine(killer ? `<span class="k${c(killer)}">${nm(killer)}</span><span class="x">✕</span><span class="v${c(victim)}">${nm(victim)}</span>` : `<span class="v${c(victim)}">${nm(victim)}</span><span class="x">${BEASTS && BEASTS.ate(victim) ? 'was eaten by ' + BEASTS.ate(victim) : 'blew themselves up'}</span>`, killer === me || victim === me);
 }
 function checkFeed() {
   for (const v of ents) {
@@ -1979,6 +1988,7 @@ function updateHud(dt) {
   $('xh').style.display = scoped || me.dead || me.seat === 1 ? 'none' : '';
   if (HELI) HELI.hud();
   if (CTF) CTF.hud(dt);
+  if (BEASTS) BEASTS.hud(dt);
   if (hitT > 0) { hitT -= dt; if (hitT <= 0) $('hit').className = ''; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').className = ''; }
   if (t < def.t / 1000 - (Date.now() / 1000 - t)) {} // (kept simple; countdown below)
@@ -2005,7 +2015,7 @@ function openDeath() {
   dk.tilt = Math.atan(clamp(1 - 2 * y / h, 0, 0.8) * Math.tan(75 * Math.PI / 360));
 }
 function closeDeath() {
-  if (!dk.on) return;
+  $('hud').classList.remove('eaten'); if (!dk.on) return;
   dk.on = false; $('dead').classList.add('hide'); $('hud').classList.remove('dead');
   if (dk.lock && state === 'play' && !paused && !match.over) lockMouse();
 }
@@ -2049,7 +2059,7 @@ function setupDeath() {
 }
 function updateDeath(t) {
   if (!me.dead || match.over) { closeDeath(); return; }
-  if (!dk.on) openDeath();
+  if (!dk.on) { const eaten = !!BEASTS && BEASTS.dinner; $('hud').classList.toggle('eaten', eaten); if (eaten) return; openDeath(); }
   const wait = Math.ceil(me.respawnAt - t), auto = Math.max(0, me.autoAt - t);
   setText('deployT', wait > 0 ? (dk.go ? 'Deploying in ' : 'Deploy in ') + wait : 'Deploy now');
   setText('deployS', wait > 0 || !R.classPickSeconds ? '' : 'Auto in ' + Math.ceil(auto));
@@ -2304,6 +2314,7 @@ function gameFrame(t, dt) {
   syncRemotes();
   if (match.ctf && match.host && started && !match.over && simDt > 0) CTF.step(simDt);
   if (HELI) HELI.step(dt, simDt);
+  if (BEASTS) BEASTS.step(dt, simDt);
   { const h = !!(window.VB_VOICE && VB_VOICE.heard && VB_VOICE.heard()); if (h !== match.heard) { match.heard = h; SFX.talk(h); } }
   // animate models
   for (const e of ents) {
@@ -2356,7 +2367,8 @@ function gameFrame(t, dt) {
   else if (!me.lip) { const L = Math.hypot(me.pos.x, me.pos.z) || 1; me.lip = new V3(me.pos.x + me.pos.x / L * 6 + 1.5, me.pos.y + 1.5, me.pos.z + me.pos.z / L * 6 - 1.5); }
   if (falling) {
     camera.position.copy(me.lip); camera.lookAt(me.pos.x, Math.max(me.pos.y, -16) + 1, me.pos.z); vm.group.visible = false;
-  } else if (me.dead) {
+  } else if (me.dead && BEASTS && BEASTS.deathCam(camera, dt, dk.on ? dk.tilt : 0)) {}   // watching how a toy that came alive eats you
+  else if (me.dead) {
     camera.position.lerp(new V3(me.pos.x + 2.5, me.pos.y + 4, me.pos.z + 2.5), 0.05); camera.lookAt(me.pos); camera.rotateX(-dk.tilt);
   } else if (me.seat === 1 && HELI) {
     HELI.camera(camera, pilotTp, aimYaw, aimPitch);
@@ -2366,6 +2378,7 @@ function gameFrame(t, dt) {
   } else {
     camera.position.copy(eye); camera.rotation.set(aimPitch, aimYaw, 0);
   }
+  if (BEASTS) BEASTS.rattle(camera, dt);
   NADES.frame(t, me.nd && me.nd.held && me.nd.p >= 1 && i.nadeHold && !me.dead ? me : null);
   if (window.VB_PCAM) { const c = typeof window.VB_PCAM === 'function' ? window.VB_PCAM() : window.VB_PCAM; camera.position.set(...c[0]); camera.lookAt(...c[1]); vm.group.visible = false; }
   // viewmodel
@@ -2408,7 +2421,7 @@ function gameFrame(t, dt) {
   }
   if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner, me.nd, vrl, tubeEmpty(me)); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
-  me.model.root.visible = tpView() || me.dead || falling;
+  me.model.root.visible = (tpView() || me.dead || falling) && !me.gone;
   checkFeed();
   updateHud(dt);
   // end?
@@ -2445,6 +2458,7 @@ function hideUnseen() {
   const L = world.sunDir, shade = !!(L && world.sun && world.sun.castShadow && renderer.shadowMap.enabled);
   for (const e of ents) {
     if (e === me) continue;
+    if (e.gone) { e.model.root.visible = false; continue; }   // eaten
     const p = e.pos; let on = e.dead || e.model.down || inView(p.x, p.y + 1, p.z, 1.9);
     if (!on && shade && p.distanceTo(camera.position) < 50) {   // follow the shadow from the feet to where the head's falls
       const len = Math.min(30, (2 + Math.max(0, p.y)) / Math.max(L.y, 0.1)), n = Math.ceil(len / 2.5);
@@ -2463,6 +2477,7 @@ function loop() {
   updateFx(dt);
   if (HELI) HELI.frame(dt);
   if (CTF) CTF.frame(t, dt);
+  if (BEASTS) BEASTS.frame(dt);
   if (window.VB_WORLD && VB_WORLD.frame) VB_WORLD.frame(state === 'menu' ? menuModels : ents, state === 'menu', dt);   // room.js
   if (world.sun) placeSun();
   if (state === 'play') hideUnseen();
@@ -2483,6 +2498,9 @@ if (HELI) HELI.init({
 if (CTF) CTF.init({
   R, scene, world, camera, ents, SFX, now, supportY, groundY, inFoot, tallOf, puff, feedLine, esc, whoIs, counts: sanitizeDby, get me() { return me; }, get match() { return match; },
   outside: () => tpView() || !!(me && me.dead),   // the camera sees my own soldier
+});
+if (BEASTS) BEASTS.init({
+  R, world, camera, ents, SFX, now, supportY, inFoot, tallOf, puff, rayWorld, addCol, applyDamage, hitColor, get me() { return me; }, get match() { return match; }, freeAt: e => !blockedAt(e, e.pos.y), send: () => sendPresence(true),
 });
 setupMenu(); setupTouch(); setupKeyboard();
 if (window.VB_VOICE) VB_VOICE.init({

@@ -308,6 +308,9 @@ svg .slash{display:none}
 @keyframes flagOut{to{opacity:.2}}
 #flagMsg{position:absolute;left:50%;top:max(17%,62px);transform:translateX(-50%);padding:5px 16px;border-radius:9px;background:rgba(9,8,7,.68);border-bottom:2px solid currentColor;font-family:"Black Ops One";font-size:clamp(16px,2.5vw,21px);letter-spacing:.02em;white-space:nowrap;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .35s;color:#fff}
 #flagMsg.on{opacity:1;transition:none}#flagMsg.good{color:#8fc9ff}#flagMsg.bad{color:#ff9a8c}#flagMsg.gold{color:#ffcf6e}
+#beastMsg{position:absolute;left:50%;top:max(26%,104px);transform:translateX(-50%);padding:6px 18px;border-radius:9px;background:rgba(9,8,7,.72);border-bottom:2px solid currentColor;font-family:"Black Ops One";font-size:clamp(18px,3vw,26px);letter-spacing:.02em;white-space:nowrap;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .4s;color:#fff}
+#beastMsg.on{opacity:1;transition:none}#beastMsg.bad{color:#ff9a8c}#hud.dead #beastMsg{display:none}
+#hud.eaten #touch,#hud.eaten #ammo,#hud.eaten #xh{visibility:hidden}
 @media (max-width:740px){#flagMsg{left:43%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}   /* a short phone: beside the kill list, not over it */
 #feed .fl{display:inline-flex;align-items:center;gap:4px;color:#ffe2ae}#feed .fl svg{width:14px;height:14px;color:#ffc24a}
 .pill small{font-size:.76em;font-weight:500;color:var(--dim);margin-left:4px}.pill small:empty{display:none}
@@ -431,7 +434,7 @@ tr.me td{color:var(--fire2)}
         <li>When you are eliminated: pick any weapon class for your next life, then press Deploy (A on a controller, Space on a computer). You go back in on your own after a few seconds.</li>
       </ul>
       <p>Voice: your mic is off every time the game opens, until you turn it on. It goes quiet while the game is in the background. Headphones stop the others hearing your game sounds.</p>
-      <p style="font-size:14px;color:var(--dim)">Credits: soldiers, motion-capture animations and the pistol come from the Microsoft Rocketbox avatar library (MIT licence), recoloured and fitted with gear for this game. Their heads were built from the title picture on the base of the ICT-FaceKit head by the USC Institute for Creative Technologies (MIT licence). Other weapons were modelled for this game. The Toy Room map uses scanned toys and materials from Google Scanned Objects and Amazon Berkeley Objects (CC BY 4.0, changed; list in maps/toyroom/CREDITS.txt). Menu music: “Internal Degeneration” by Muldjord, www.muldjord.com (CC BY-SA 3.0, shortened and without the vocals; details in music/CREDITS-music.txt). 3D engine three.js (MIT).</p>
+      <p style="font-size:14px;color:var(--dim)">Credits: soldiers, motion-capture animations and the pistol come from the Microsoft Rocketbox avatar library (MIT licence), recoloured and fitted with gear for this game. Their heads were built from the title picture on the base of the ICT-FaceKit head by the USC Institute for Creative Technologies (MIT licence). Other weapons were modelled for this game. The Toy Room map uses scanned toys and materials from Google Scanned Objects and Amazon Berkeley Objects (CC BY 4.0, changed; list in maps/toyroom/CREDITS.txt). Menu music: “Internal Degeneration” by Muldjord, www.muldjord.com (CC BY-SA 3.0, shortened and without the vocals; details in music/CREDITS-music.txt). Sounds: real recordings, public domain or CC BY 3.0 / 4.0, cut and mixed for this game (list in sounds/CREDITS-sounds.txt). 3D engine three.js (MIT).</p>
     </details>
   </div>
 </div>
@@ -511,6 +514,6 @@ tr.me td{color:var(--fire2)}
 <script src="voice.js"></script>
 <script src="sfx.js"></script><script src="music.js"></script>
 <script src="grenade.js"></script>
-<script src="room.js"></script><script src="base.js"></script><script src="heli.js"></script><script src="ctf.js"></script><script src="game.js"></script>
+<script src="room.js"></script><script src="base.js"></script><script src="heli.js"></script><script src="ctf.js"></script><script src="beastrig.js"></script><script src="beasts.js"></script><script src="game.js"></script>
 </body>
 </html>

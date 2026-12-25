@@ -479,7 +479,7 @@ function makeRagdoll(bones, model) {
   for (let i = 0; i < n; i++) { P.push(new V3()); O.push(new V3()); }
   const rest = {};                      // local rotations of every bone we touch, to put back on revive
   const touched = ['Root', 'Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', ...SEGS.map(s => s[0])].filter(b => bones[b]);
-  let links = [], q0 = {}, a0 = {}, f0 = {}, on = false, still = 0, age = 0, boxes = null, collide = null;
+  let links = [], q0 = {}, a0 = {}, f0 = {}, on = false, still = 0, age = 0, boxes = null, collide = null, held = null, grip = 0;
   const p = k => P[RI[k]];
   const frames = () => ({
     low: ragFrame(p('chest').clone().sub(p('pel')), p('lhp').clone().sub(p('rhp'))),
@@ -489,6 +489,7 @@ function makeRagdoll(bones, model) {
   const rd = {
     get on() { return on; },
     get center() { return P[0]; },
+    hold(p) { if (p) { (held = held || new V3()).copy(p); still = 0; } else { held = null; grip = 0; } },   // carried by something at the chest (beasts.js): a point in the world, or null to let go
     start(o) {
       model.updateMatrixWorld(true);
       touched.forEach(b => { rest[b] = [bones[b].quaternion.clone(), bones[b].position.clone()]; });
@@ -510,7 +511,7 @@ function makeRagdoll(bones, model) {
         v.x += (Math.random() - 0.5) * 0.4; v.z += (Math.random() - 0.5) * 0.4;
         O[i].copy(P[i]).addScaledVector(v, -dt);
       });
-      collide = o.collide || null; boxes = null; on = true; still = 0; age = 0;
+      collide = o.collide || null; boxes = null; on = true; still = 0; age = 0; held = null; grip = 0;
     },
     stop() {
       if (!on) return; on = false;
@@ -528,6 +529,7 @@ function makeRagdoll(bones, model) {
             const c = P[i], o = O[i], vx = (c.x - o.x) * 0.995, vy = (c.y - o.y) * 0.995, vz = (c.z - o.z) * 0.995;
             o.copy(c); c.x += vx; c.y += vy + g; c.z += vz; moved += vx * vx + vy * vy + vz * vz;
           }
+          if (held) { const c = P[RI.chest], o = O[RI.chest], g = grip = Math.min(1, grip + h * 5), x = c.x, y = c.y, z = c.z; c.lerp(held, g); o.set(x, y, z); }
           for (let it = 0; it < 6; it++) {
             for (const [a, b, lo, hi] of links) {
               const A = P[a], B = P[b], dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
@@ -536,6 +538,7 @@ function makeRagdoll(bones, model) {
               A.x += dx * k * M[a]; A.y += dy * k * M[a]; A.z += dz * k * M[a];
               B.x -= dx * k * M[b]; B.y -= dy * k * M[b]; B.z -= dz * k * M[b];
             }
+            if (held) P[RI.chest].lerp(held, grip);
             if (collide && (it & 1)) for (let i = 0; i < n; i++) collide(P[i], O[i], i === RI.head ? 0.11 : i === RI.pel || i === RI.chest ? 0.12 : 0.07);
           }
           still = moved < 4e-7 * n && age > 1 ? still + h : 0;
@@ -634,6 +637,7 @@ function make(chId, CH) {
     ragdoll,
     die(o) { if (soldier.nade) soldier.nade.visible = false; holder.visible = true; root.updateMatrixWorld(true); ragdoll.start(o || {}); },
     revive() { ragdoll.stop(); },
+    hold(p) { ragdoll.hold(p); },
     dbg: { bones },
     root, aim, holder, head: headProxy, legs: [new T.Group(), new T.Group()], gun: null, gunId: null, real: true,
     /* o: { mv: move direction from facing (0 ahead, +pi/2 right), air, kick (recoil 0..1), rl (reload 0..1, or -1), sprint, nade (a grenade throw, see throwHand) } */
