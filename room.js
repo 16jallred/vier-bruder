@@ -101,11 +101,11 @@ const U = {   // shared by everything on the map
   rLM: { value: null }, rPB: { value: null }, rHF: { value: null }, rDT: { value: null }, rFL: { value: null },
   rSun: { value: new V3(-0.5554, 0.5554, -0.6172).normalize() }, rSunC: { value: new V3(4.6, 3.35, 2.05) }, rExp: { value: 1 }, rEM: { value: 4 }, rHQ: { value: 1 }, rT: { value: 0 },
   rFeet: { value: Array.from({ length: NF }, () => new V4(0, -99, 0, 0)) }, rFN: { value: 0 }, rPl: { value: new T.Color(PLASTIC) }, rPlG: { value: new T.Color(PLASTIC) }, rPlT: { value: new T.Color(TAN) },
-  rHe: { value: new V4(0, -99, 0, 0) }, rHd: { value: new V4(1, 0, 0, 0) },   // the helicopter: x y z and how solid (0 = none); its heading
+  rHe: { value: [new V4(0, -99, 0, 0), new V4(0, -99, 0, 0)] }, rHd: { value: [new V4(1, 0, 0, 0), new V4(1, 0, 0, 0)] },   // the helicopters: x y z and how solid (0 = none); heading, tan or not
 };
 const COMMON = `
 uniform sampler2D rLM; uniform sampler2D rPB; uniform sampler2D rHF; uniform sampler2D rDT; uniform sampler2D rFL;
-uniform vec3 rSun; uniform vec3 rSunC; uniform float rExp; uniform float rEM; uniform float rHQ; uniform float rT; uniform vec4 rFeet[8]; uniform int rFN; uniform vec3 rPl; uniform vec3 rPlG; uniform vec3 rPlT; uniform vec4 rHe; uniform vec4 rHd;
+uniform vec3 rSun; uniform vec3 rSunC; uniform float rExp; uniform float rEM; uniform float rHQ; uniform float rT; uniform vec4 rFeet[8]; uniform int rFN; uniform vec3 rPl; uniform vec3 rPlG; uniform vec3 rPlT; uniform vec4 rHe[2]; uniform vec4 rHd[2];
 varying vec3 vRW;
 vec3 rLin(vec3 c){ return c*(c*(c*0.305306011+0.682171111)+0.012522878); }
 float rWin(float t, float u, float y, float u0, float u1){
@@ -133,7 +133,7 @@ vec3 rBox(vec3 p,vec3 r){ vec3 b=mix(vec3(-50.0,0.0,-44.0),vec3(50.0,76.0,44.0),
 vec2 rAB(float r,float nv){ vec4 q=r*vec4(-1.0,-0.0275,-0.572,0.022)+vec4(1.0,0.0425,1.04,-0.04); float a=min(q.x*q.x,exp2(-9.28*nv))*q.x+q.y; return vec2(-1.04,1.04)*a+q.zw; }
 float rFeetDark(vec3 p){ float o=1.0;
   for(int i=0;i<8;i++){ if(i>=rFN) break; vec4 f=rFeet[i]; float h=f.y-p.y; vec2 d=p.xz-f.xz; o*=1.0-0.62*exp(-dot(d,d)/0.13)*smoothstep(0.7,0.0,h)*smoothstep(-1.4,-0.2,h); }
-  if(rHe.w>0.0){ float h=rHe.y-p.y; vec2 d=p.xz-rHe.xz; float a=dot(d,rHd.xy), b=dot(d,vec2(-rHd.y,rHd.x)), w=1.0+max(h,0.0)*0.55; float bd=exp(-(b*b/(1.5*w)+pow(max(abs(a-0.4)-1.6,0.0),2.0)/(1.6*w))), bm=exp(-(b*b/(0.35*w)+pow(max(abs(a+4.6)-2.8,0.0),2.0)/(0.8*w)))*0.45; o*=1.0-(0.70*bd+0.70*bm*(1.0-bd))*rHe.w*step(-0.1,h)/(1.0+0.16*max(h,0.0)); }
+  for(int i=0;i<2;i++){ vec4 H=rHe[i]; if(H.w<=0.0) continue; vec4 D=rHd[i]; float h=H.y-p.y; vec2 d=p.xz-H.xz; float a=dot(d,D.xy), b=dot(d,vec2(-D.y,D.x)), w=1.0+max(h,0.0)*0.55; float bd=exp(-(b*b/(1.5*w)+pow(max(abs(a-0.4)-1.6,0.0),2.0)/(1.6*w))), bm=exp(-(b*b/(0.35*w)+pow(max(abs(a+4.6)-2.8,0.0),2.0)/(0.8*w)))*0.45; o*=1.0-(0.70*bd+0.70*bm*(1.0-bd))*H.w*step(-0.1,h)/(1.0+0.16*max(h,0.0)); }
   return o; }
 vec3 rTone(vec3 x){ x*=rExp; x=pow(clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0),vec3(1.0/2.2)); x=mix(vec3(dot(x,vec3(0.3,0.59,0.11))),x,1.05); return x*mix(vec3(1.02,0.99,0.95),vec3(1.0,0.985,0.94),x.g); }
 `;
@@ -171,7 +171,7 @@ const FLOORREF = `
     for(int i=0;i<16;i++){ vec3 q=vRW+rRf*t; if(q.y>8.0||cov>0.98) break; vec4 h=texture2D(rHF,vec2((q.x+50.0)/100.0,(q.z+44.0)/88.0)); float hh=h.a*h.a*9.0; float c=smoothstep(q.y-0.20-0.05*t,q.y+0.16+0.05*t,hh)*step(0.03,hh); hc+=(1.0-cov)*c*h.rgb*h.rgb*2.0; cov+=(1.0-cov)*c; t*=1.28; }
     vec2 rd=rRf.xz; float rl=max(dot(rd,rd),1e-4);
     for(int i=0;i<8;i++){ if(i>=rFN) break; vec4 f=rFeet[i]; vec2 d=f.xz-vRW.xz; float s=dot(d,rd)/rl; if(s<0.0) continue; float y=vRW.y+rRf.y*s-f.y, m=length(d-rd*s); float k=smoothstep(0.40,0.16,m)*step(-0.05,y)*smoothstep(1.86,1.6,y)*smoothstep(0.0,0.25,s); hc=mix(hc,rLin(f.w>1.5?rPlT:rPlG)*(rE*1.2+0.05),k); cov=mix(cov,1.0,k); }
-    if(rHe.w>0.0){ vec3 rm=vec3(1.25,1.15,2.9), o3=vRW-vec3(rHe.x,rHe.y+1.75,rHe.z), q=vec3(dot(o3.xz,vec2(-rHd.y,rHd.x)),o3.y,dot(o3.xz,rHd.xy)-0.6)/rm, e=vec3(dot(rRf.xz,vec2(-rHd.y,rHd.x)),rRf.y,dot(rRf.xz,rHd.xy))/rm; float qe=dot(q,e), ee=dot(e,e), m2=dot(q,q)-qe*qe/ee; float k=smoothstep(1.05,0.75,m2)*step(qe,0.0)*rHe.w; hc=mix(hc,rLin(rPlG)*(rE*1.1+0.05),k); cov=mix(cov,1.0,k); }
+    for(int i=0;i<2;i++){ vec4 H=rHe[i]; if(H.w<=0.0) continue; vec4 D=rHd[i]; vec3 rm=vec3(1.25,1.15,2.9), o3=vRW-vec3(H.x,H.y+1.75,H.z), q=vec3(dot(o3.xz,vec2(-D.y,D.x)),o3.y,dot(o3.xz,D.xy)-0.6)/rm, e=vec3(dot(rRf.xz,vec2(-D.y,D.x)),rRf.y,dot(rRf.xz,D.xy))/rm; float qe=dot(q,e), ee=dot(e,e), m2=dot(q,q)-qe*qe/ee; float k=smoothstep(1.05,0.75,m2)*step(qe,0.0)*H.w; hc=mix(hc,rLin(D.z>0.5?rPlT:rPlG)*(rE*1.1+0.05),k); cov=mix(cov,1.0,k); }
     rL=mix(rL*rO,hc/max(cov,0.001),cov); rO=1.0;
   }
 `;
@@ -216,7 +216,7 @@ function patch(m, k, o = {}) {
     for(int i=0;i<6;i++){ float n=float(i); float y=sin(rT*(0.11+0.031*n)+n*2.1)*3.1, x=0.42*sin(rT*0.17+n*1.7), r=0.50+0.22*fract(n*0.618); vec2 d=q-vec2(x,y); fld+=r*r/(dot(d,d)+0.02); }
     fld+=0.55*smoothstep(-2.6,-3.6,c.y)+0.25*smoothstep(3.0,3.6,c.y); float wx=smoothstep(0.85,1.25,fld); rA=mix(vec3(0.62,0.05,0.10),vec3(1.0,0.50,0.12),wx); rGl=mix(2.4,5.2,wx)*(0.85+0.15*sin(rT*0.7)); }`;
     } else {
-      a = o.keep ? '\n  vec3 rA=rLin(diffuseColor.rgb);' : o.ao ? '\n  vec3 rA=rLin(rPlG)*(0.52+0.96*diffuseColor.r);' : `\n  float rLu=dot(diffuseColor.rgb,vec3(0.3,0.59,0.11)); vec3 rA=rLin(rPl)*clamp(0.72+0.62*sqrt(rLu),0.6,1.35);`;
+      a = o.keep ? '\n  vec3 rA=rLin(diffuseColor.rgb);' : o.ao ? `\n  vec3 rA=rLin(${o.ao})*(0.52+0.96*diffuseColor.r);` : `\n  float rLu=dot(diffuseColor.rgb,vec3(0.3,0.59,0.11)); vec3 rA=rLin(rPl)*clamp(0.72+0.62*sqrt(rLu),0.6,1.35);`;
       b = `\n  vec4 rp=rProbe(vRW); vec3 rn0=inverseTransformDirection(normal,viewMatrix), wa=normalize(vec3(-22.0,44.0,-44.0)-vRW), wb=normalize(vec3(-50.0,44.0,0.0)-vRW);
   vec3 rE=rp.rgb*1.15*(0.60+0.62*max(0.0,dot(rn0,wa))+0.42*max(0.0,dot(rn0,wb))+0.18*rn0.y+0.05); float rSV=rp.a*rGate(vRW); float rGl=0.0;`;
       if (o.ao) b += '\n  rE*=diffuseColor.g; roughnessFactor=mix(0.62,0.30,diffuseColor.b); metalnessFactor=0.0; diffuseColor.rgb=vec3(1.0);';
@@ -229,7 +229,7 @@ function patch(m, k, o = {}) {
       .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>' + a);
     sh.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => 'room-' + k + (o.keep ? 'k' : '') + (o.ao ? 'a' : '') + (o.bump || '') + (o.rough || '');
+  m.customProgramCacheKey = () => 'room-' + k + (o.keep ? 'k' : '') + (o.ao || '') + (o.bump || '') + (o.rough || '');
   return m;
 }
 
@@ -303,7 +303,7 @@ function build(r, m, g, anim) {
     const me = new T.Mesh(geo.clone(), r.mats[c.m]); me.scale.setScalar(D.q); me.position.y = 38; me.castShadow = !!c.s; me.receiveShadow = true; me.updateMatrix(); me.matrixAutoUpdate = false; me.geometry.boundingSphere = geo.boundingSphere; room.add(me);
   });
   const fg = new T.PlaneGeometry(100, 88); fg.rotateX(-Math.PI / 2); const fl = new T.Mesh(fg, r.mats.floor); fl.receiveShadow = true; room.add(fl);
-  if (!r.heli) { r.heli = { mat: patch(std({ envMap: env, vertexColors: true }), 'dyn', { ao: true }), glass: patch(std({ envMap: env, color: '#8fb07a', roughness: 0.06, transparent: true, opacity: 0.20, depthWrite: false, side: T.DoubleSide }), 'dyn', { keep: true }) }; }
+  if (!r.heli) r.heli = [['rPlG', '#8fb07a'], ['rPlT', '#c9b184']].map(([ao, color]) => ({ mat: patch(std({ envMap: env, vertexColors: true }), 'dyn', { ao }), glass: patch(std({ envMap: env, color, roughness: 0.06, transparent: true, opacity: 0.20, depthWrite: false, side: T.DoubleSide }), 'dyn', { keep: true }) }));   // green, tan
   if (W.onRoom) W.onRoom(m, g, r.heli);
   outside(room, X); if (hq) { shafts(room, anim); dust(room, anim); }
   anim.push(t => { U.rT.value = t; });
@@ -365,11 +365,11 @@ W.frame = (list, menu) => {
   near.sort((a, b) => a[0] - b[0]); const n = Math.min(near.length, U.rHQ.value ? NF : 4);
   for (let i = 0; i < n; i++) { const p = near[i][1]; U.rFeet.value[i].set(p.x, p.y, p.z, near[i][2]); }
   U.rFN.value = n;
-  const H = window.VB_HELI; if (H && H.on && H.model) { U.rHe.value.set(H.s.pos.x, H.s.pos.y, H.s.pos.z, 1); U.rHd.value.set(-Math.sin(H.s.yaw), -Math.cos(H.s.yaw), 0, 0); } else U.rHe.value.set(0, -99, 0, 0);
+  for (let i = 0; i < 2; i++) { const h = window.VB_HELI && VB_HELI.all[i], s = h && h.s; if (s && h.model && s.wreck <= 0) { U.rHe.value[i].set(s.pos.x, s.pos.y, s.pos.z, 1); U.rHd.value[i].set(-Math.sin(s.yaw), -Math.cos(s.yaw), h.pad.side === 2 ? 1 : 0, 0); } else U.rHe.value[i].set(0, -99, 0, 0); }
 };
 // fetch the files quietly while people sit in the menu, so a friend who picks this map does not keep the others waiting
 addEventListener('load', () => setTimeout(async () => {
   const c = navigator.connection; if (c && (c.saveData || /2g/.test(c.effectiveType || ''))) return;
-  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.room && !rooms[m.room]) for (const f of ['room.json', 'floor.jpg', 'oak.jpg', 'pale.jpg', 'rug.jpg', 'plaid.jpg', 'art.jpg', 'scan.jpg', 'detail.jpg', 'env.jpg', ...(m.heli ? ['heli.json'] : [])]) { try { await (await fetch(m.room + f)).arrayBuffer(); } catch (e) { return; } }
+  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.room && !rooms[m.room]) for (const f of ['room.json', 'floor.jpg', 'oak.jpg', 'pale.jpg', 'rug.jpg', 'plaid.jpg', 'art.jpg', 'scan.jpg', 'detail.jpg', 'env.jpg', ...(m.helis ? ['heli.json'] : [])]) { try { await (await fetch(m.room + f)).arrayBuffer(); } catch (e) { return; } }
 }, 9000));
 })();

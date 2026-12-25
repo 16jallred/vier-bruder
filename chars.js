@@ -101,7 +101,7 @@ API.ready = Promise.all([
     j.clips.forEach(c => { clips[c.name] = T.AnimationClip.parse(c); });
     if (j.speeds) speeds = j.speeds;
   }).catch(() => {}),
-  fetch(GDIR + 'holds.json').then(r => r.json()).then(j => { Object.keys(j).forEach(id => { holds[id] = { r: readHold(j[id].r), l: readHold(j[id].l) }; }); }).catch(() => {}),
+  fetch(GDIR + 'holds.json').then(r => r.json()).then(j => { Object.keys(j).forEach(id => { holds[id] = { r: readHold(j[id].r), l: readHold(j[id].l) }; if (j[id].rest) holds[id].rest = new V3(...j[id].rest); }); }).catch(() => {}),
   ...MODELS.map(loadModel),
 ]).then(r => Promise.all(texWait).then(() => {
   MODELS.forEach(id => { progress[id] = 1; }); report();
@@ -216,7 +216,7 @@ function cloneModel(chId, CH) {
   model.scale.setScalar(H / P.top);
   const root = new T.Group(); root.rotation.order = 'YXZ';
   model.rotation.y = Math.PI; root.add(model); root.updateMatrixWorld(true);
-  return { model, bones, root };
+  return { model, bones, root, id };
 }
 /* top of the scalp in the loaded (unscaled) model */
 function headTop(model, bones) {
@@ -230,6 +230,8 @@ function headTop(model, bones) {
   (API.tops = API.tops || []).push([+top.toFixed(3), +fb.toFixed(3)]);
   return top > 1.3 && top < 2.3 ? top : fb;
 }
+/* how far the top of the shoulder (cloth, straps) is above the shoulder joint, measured on each soldier */
+const SHOULDER_TOP = { blitz: 0.108, boom: 0.142, hawk: 0.107, rust: 0.132 };
 /* finger grip + hand frames, computed once from the bind pose */
 function rigHands(bones) {
   const hands = {};
@@ -531,7 +533,7 @@ function makeRagdoll(bones, model) {
 }
 
 function make(chId, CH) {
-  const { model, bones, root } = cloneModel(chId, CH);
+  const { model, bones, root, id } = cloneModel(chId, CH);
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   const hands = rigHands(bones);
 
@@ -555,6 +557,7 @@ function make(chId, CH) {
   const ragdoll = makeRagdoll(bones, model);
   // procedural layers on top of the motion capture
   const HB = holder.position.clone();
+  const TOP = SHOULDER_TOP[id] || 0.12;
   let hipYaw = 0, legLag = 0, prevYaw = null, airW = 0, sprW = 0, rlW = 0, ndW = 0, dropS = 0, crawlP = 0, shS = null;
   const aimBase = aim.position.clone();
   /* reloads: the support hand goes to the magazine, out to the belt for a fresh one, back in, then onto the handguard */
@@ -567,6 +570,18 @@ function make(chId, CH) {
     let i = 0; while (i < K.length - 2 && r > K[i + 1][0]) i++;
     const s = Math.min(1, Math.max(0, (r - K[i][0]) / (K[i + 1][0] - K[i][0]))), e = s * s * (3 - 2 * s);
     return { leftGrip: K[i][1].clone().lerp(K[i + 1][1], e), leftPose: 'under' };
+  }
+  /* a launcher lies on the right shoulder: its rest point stays on the body as it breathes, runs, crouches or lies down.
+     Running, the muzzle points up a little; for a reload it dips so the left hand can reach it */
+  function shoulderRest(g, rest, kick, pr, pitch, right) {
+    holder.rotation.set(0.16 * sprW - 0.4 * rlW * (1 - pr) + 0.04 * kick, 0.1 * rlW, 0);
+    const sh = bones.R_UpperArm.getWorldPosition(new V3()), nk = bones.Neck.getWorldPosition(new V3()), fwd = new V3().crossVectors(up, right);
+    const P = sh.clone().addScaledVector(right, nk.sub(sh).dot(right) + 0.165).addScaledVector(fwd, 0.03 * (1 - pr));
+    P.addScaledVector(up.clone().applyAxisAngle(right, pitch * 0.4 * (1 - pr)), (TOP + 0.012 * rlW) * (1 - pr) + (TOP * 0.5 + 0.078) * pr + Math.max(0, pitch) * (0.02 + 0.05 * pr));
+    aim.updateMatrixWorld(true); aim.worldToLocal(P);
+    holder.position.copy(P).sub(rest.clone().add(g.position).applyEuler(holder.rotation)); holder.position.z += 0.03 * kick;
+    const k = (1 - sprW) * (1 - rlW) * (1 - pr);      // cheek to the tube, eye down behind the sight
+    rotateWorld(bones.Neck, right, -0.14 * k); rotateWorld(bones.Neck, fwd, 0.1 * k); rotateWorld(bones.Head, fwd, 0.1 * k); rotateWorld(bones.Head, right, 0.06 * k);
   }
   /* in the pilot's seat: hips on the cushion, knees up, right hand on the stick, left hand on the lever beside the seat */
   let wasSit = false;
@@ -687,6 +702,7 @@ function make(chId, CH) {
 
       const g = soldier.gun; if (!g) return;
       // the gun: carried low across the body when sprinting, kicks back when fired, tilted for reloads, moves with the steps
+      const rest = g.userData.fit && g.userData.fit.rest;
       const twin = g.userData.model === 'twin', kick = o.kick || 0, rl = o.rl != null && o.rl >= 0 ? Math.min(1, o.rl) : -1;
       sprW += ((o.sprint && rl < 0 ? 1 : 0) - sprW) * Math.min(1, dt * 7);
       rlW += ((rl >= 0 && rl < 0.9 ? 1 : 0) - rlW) * Math.min(1, dt * 8);
@@ -695,7 +711,8 @@ function make(chId, CH) {
       holder.position.set(HB.x - 0.04 * sprW - 0.03 * rlW + 0.03 * ndW, HB.y - 0.07 * sprW - 0.05 * rlW - 0.05 * ndW * (1 - pr) + 0.06 * pr + bob, HB.z + 0.1 * sprW + 0.05 * kick + 0.03 * rlW);
       if (twin) holder.rotation.set(-0.75 * sprW - 0.5 * rlW + 0.16 * kick, 0, 0);
       else holder.rotation.set(-0.5 * sprW - 0.3 * rlW + 0.1 * kick, 0.55 * sprW, 0.2 * sprW - 0.45 * rlW);
-      if (ndW > 0.001) { holder.rotation.x -= 0.22 * ndW * (1 - pr); holder.rotation.z -= 0.18 * ndW; }
+      if (rest) shoulderRest(g, rest, kick, pr, pitch, right);
+      else if (ndW > 0.001) { holder.rotation.x -= 0.22 * ndW * (1 - pr); holder.rotation.z -= 0.18 * ndW; }
       if (twin && g.children[0]) g.children[0].visible = !nd || nd.p > 1.78;   // the left pistol is put away for the throw
       if (kick > 0.05) rotateWorld(bones.Spine2, right, 0.04 * kick);
       if (nd) {      // the chest winds up to the left and whips round with the arm
