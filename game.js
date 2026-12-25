@@ -2355,7 +2355,12 @@ function gameFrame(t, dt) {
     const vmOn = (vm.flashT || 0) > 0; vm.flashT = (vm.flashT || 0) - dt;
     vm.flashes.forEach(f => { f.visible = vmOn; f.rotation.z = Math.random() * 3; });
   }
-  if (me.reloadUntil > t && vm.gun) vm.gun.rotation.x = -0.5 * Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload));
+  if (me.reloadUntil > t && vm.gun) {
+    const rk = Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload)), fit = vm.inner && vm.inner.userData.fit;
+    if (vm.arms && fit && fit.rest) {   // a tube on the shoulder: the muzzle dips and swings in, the back stays behind the camera
+      vm.gun.rotation.x = -0.26 * rk; vm.gun.rotation.y += 0.3 * rk; vm.gun.position.x += 0.05 * rk; vm.gun.position.y -= 0.05 * rk;
+    } else vm.gun.rotation.x = -0.5 * rk;
+  }
   if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner, me.nd); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
   me.model.root.visible = tpView() || me.dead || falling;
