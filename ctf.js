@@ -143,23 +143,26 @@ function hud(dt) {
   }
 }
 const short = e => e.name.replace(/ \(bot\)$/, '').slice(0, 12);
-let first = null, ammo = null, ammoAt = -9;   // the sign already standing at an edge; where the ammunition panel is
+let first = null, ammo = null, ammoAt = -9;   // where the first of the two signs stands; where the ammunition panel is
 const touchOn = () => { const t = $('touch'); return !!t && t.classList.contains('on'); };
 function place(s, show, label, cls, color, W, H, k, cam, me, calm) {
   if (!show) { if (s.key !== '-') { s.key = '-'; s.el.className = 'fsign hide'; } return; }
   const far = Math.max(0, Math.round(Math.hypot(_p.x - me.pos.x, _p.z - me.pos.z)));
   _p.applyMatrix4(cam.matrixWorldInverse);
   const z = -_p.z, inFront = z > 0.2, touch = touchOn(), x0 = touch ? Math.max(64, W * 0.2) : 64, x1 = touch ? W * 0.77 : W - 64;   // on a phone the sides belong to the buttons
-  let x = inFront ? W / 2 + _p.x / z * k * H / 2 : _p.x >= 0 ? 1e6 : -1e6, y = inFront ? H / 2 - _p.y / z * k * H / 2 : 0, low = false;
+  let x = inFront ? W / 2 + _p.x / z * k * H / 2 : _p.x >= 0 ? 1e6 : -1e6, y = inFront ? H / 2 - _p.y / z * k * H / 2 : 0, low = false, near = false;
   const edge = x < x0 ? 'lt' : x > x1 ? 'rt' : ''; x = clamp(x, x0, x1);
-  if (edge) {   // on a phone the right one stands between the score and the microphone, clear of the kill list
-    y = touch ? (edge === 'rt' ? 54 : 112) : clamp(inFront ? y : H * 0.42, H * 0.3, H * 0.5);
-    if (first && first.edge === edge && Math.abs(first.y - y) < 46) x += edge === 'lt' ? 40 : -40; else first = { edge, y };   // both flags on the same side: next to each other
-  } else {
+  if (edge) y = touch ? (edge === 'rt' ? 54 : 112) : clamp(inFront ? y : H * 0.42, Math.max(H * 0.3, 165), Math.max(H * 0.5, 175));   // on a phone the right one stands between the score and the microphone, clear of the kill list
+  else {
     y = clamp(y, 112, H * 0.7);
     if (G.now() - ammoAt > 1) { ammoAt = G.now(); ammo = $('ammo').getBoundingClientRect(); }
-    if (ammo && ammo.width && x > ammo.left - 28 && x < ammo.right + 28 && y > ammo.top - 4 && y - 58 < ammo.bottom) { y = ammo.top - 4; low = true; }   // never behind the ammunition panel: above it, without its label
+    near = !!ammo && ammo.width > 0 && x > ammo.left - 28 && x < ammo.right + 28;
+    if (near && y > ammo.top - 4 && y - 58 < ammo.bottom) { y = ammo.top - 4; low = true; }   // never behind the ammunition panel: above it, without its label
   }
+  if (me.seat && x < 270 && y < 160) y = 160;   // below the helicopter's health
+  if (first && edge && first.edge === edge && Math.abs(first.y - y) < 46) x += edge === 'lt' ? 40 : -40;             // both flags to the same side: next to each other
+  else if (first && Math.abs(first.x - x) < 64 && Math.abs(first.y - y) < 58) if (near) x = first.x - 44; else y = first.y - 60 >= (me.seat && x < 270 ? 160 : 105) ? first.y - 60 : first.y + 60;   // both in the same direction: one above the other
+  first = { edge, x, y };
   const mid = Math.hypot(x - W / 2, y - H / 2) < 90, key = label + '|' + cls + '|' + color + '|' + edge + '|' + (mid ? 1 : 0) + (calm ? 1 : 0) + (low ? 1 : 0) + '|' + far;
   if (s.key !== key) { s.key = key; s.el.className = 'fsign ' + cls + (edge ? ' ' + edge : '') + (mid ? ' mid' : '') + (calm ? ' calm' : '') + (low ? ' low' : ''); s.el.firstChild.style.color = color; s.b.textContent = label; s.s.textContent = far + ' m'; }
   s.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
@@ -276,8 +279,7 @@ function grid() {
   const w = G.world; if (nav && nav.map === w.map && nav.boxes === w.boxes) return nav;
   const m = w.map, B = m.bounds || [-m.size, -m.size, m.size, m.size], x0 = B[0], z0 = B[1], nx = Math.ceil((B[2] - x0) / CS), nz = Math.ceil((B[3] - z0) / CS), M = nx * nz, N = M * LV;
   const bs = 2, bx = Math.ceil((B[2] - x0) / bs) + 1, bins = Array.from({ length: bx * (Math.ceil((B[3] - z0) / bs) + 1) }, () => []), bz = bins.length / bx;
-  for (const b of w.boxes) {
-    if (b.heli) continue;   // it won't stay there
+  for (const b of w.boxes) {   // the helicopters on their pads count, too: better to walk round an empty pad than into a parked one
     const i0 = clamp(Math.floor((b.mn[0] - 0.6 - x0) / bs), 0, bx - 1), i1 = clamp(Math.floor((b.mx[0] + 0.6 - x0) / bs), 0, bx - 1), j0 = clamp(Math.floor((b.mn[2] - 0.6 - z0) / bs), 0, bz - 1), j1 = clamp(Math.floor((b.mx[2] + 0.6 - z0) / bs), 0, bz - 1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) bins[j * bx + i].push(b);
   }
@@ -321,9 +323,9 @@ function nearest(x, y, z, r = 3) {
   }
   return best;
 }
-// for a place they can't walk to (on top of something one has to jump on): the closest square on any level, so they gather around it
+// for a place they can't walk to (on top of something one has to jump on): the closest square, best at the same height, from where they can see it
 function below(x, y, z) {
-  let best = -1, bd = 1e9; for (let i = 0; i < nav.N; i++) if (nav.H[i] === nav.H[i]) { const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + Math.abs(nav.H[i] - y) * 0.3; if (d < bd) { bd = d; best = i; } } return best;
+  let best = -1, bd = 1e9; for (let i = 0; i < nav.N; i++) if (nav.H[i] === nav.H[i]) { const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + Math.abs(nav.H[i] - y) * 2; if (d < bd) { bd = d; best = i; } } return best;
 }
 // distance from every square to the one at x, y, z (tenths of a square; walking along walls costs more). Buckets instead of sorting: a few milliseconds
 function field(key, x, y, z) {
