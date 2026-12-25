@@ -1,6 +1,6 @@
 # VIER BRÜDER
 
-A private 4-player military shooter for phones and computers. You can play free-for-all or Team Deathmatch (Team 1 against Team 2, up to four soldiers each, with bots for the places your squad leaves open) on five maps, in first or third person, with touch controls, keyboard and mouse, or an Xbox controller.
+A private 4-player military shooter for phones and computers. You can play free-for-all or Team Deathmatch (Team 1 against Team 2, up to four soldiers each, with bots for the places your squad leaves open) on five maps, and Capture The Flag on the Toy Room, in first or third person, with touch controls, keyboard and mouse, or an Xbox controller.
 
 - Play: open the GitHub Pages link, then tap **Add to Home Screen** to get an app icon.
 - Black Tide map (a hidden submarine base in a storm): `base.js` draws the ready-lit base in `maps/blacktide/`, with rain, wet floors, sea and lightning; `maps/blacktide.js` holds its starts, collision boxes and the bots' walking graph. Everything on it was made for this game; the sky and most surface pictures start from Poly Haven (CC0), see [maps/blacktide/CREDITS.txt](maps/blacktide/CREDITS.txt).
@@ -9,6 +9,7 @@ A private 4-player military shooter for phones and computers. You can play free-
 - Content (maps, weapons, soldiers, rules): `content.js`
 - Engine: `game.js`. Soldiers, first-person arms and weapon models: `chars.js`, with the files in `soldiers/` and `guns/`
 - Grenades: `grenade.js` (throw, bounces, blast, how bots use them). Every soldier starts each life with two; `grenade` in `content.js` sets how many, the fuse, the damage and the reach. Phone: hold the grenade button, drag to aim, let go. Xbox controller: RB. Keyboard: G.
+- Capture The Flag: `ctf.js` (rules, flags, signs on the screen, how bots play it, what goes over the network). It is offered on every map whose file says where the flags stand: `flags: { A: { x, y, z }, B: { x, y, z } }`, A for Team 1. `flagCaptures`, `flagMinutes` and `flagBack` in `content.js` set the rules.
 - Sounds: `sfx.js` (mixer, and a list of which recording plays when) with the recordings in `sounds/`
 - Menu music: `music.js` with one track, `music/menu.mp3`. It starts with the tap on the title screen, loops in the lobby and stops when a match starts.
 - Squad voice chat: `voice.js` (and `voice-worklet.js`). Voices go straight from phone to phone, encrypted. Each phone needs the squad voice code once; the code is made in the game's lobby and is never stored in this repository. `rules.voiceNear` and `rules.voiceFar` in `content.js` set how far nearby voices carry in free-for-all.

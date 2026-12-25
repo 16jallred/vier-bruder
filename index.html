@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>VIER BRÜDER</title>
-<meta name="claude:search" content="A private four-player military shooter for phones and computers, played in first or third person. Players pick one of four bearded soldiers, then fight free-for-all or in Team Deathmatch, up to four against four with bots, on maps such as a hidden submarine base, a desert depot and a snowy mountain station. Works with touch controls, keyboard and mouse, or a Bluetooth game controller, with a practice mode against bots.">
+<meta name="claude:search" content="A private four-player military shooter for phones and computers, played in first or third person. Players pick one of four bearded soldiers, then fight free-for-all, in Team Deathmatch or in Capture The Flag, up to four against four with bots, on maps such as a hidden submarine base, a desert depot and a snowy mountain station. Works with touch controls, keyboard and mouse, or a Bluetooth game controller, with a practice mode against bots.">
 <meta name="theme-color" content="#120d0b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -289,6 +289,28 @@ svg .slash{display:none}
 .pilot #bCrouch::before{border-bottom:0;border-top:24px solid #fff}
 .pilot #bCam{right:calc(env(safe-area-inset-right) + 150px);bottom:calc(env(safe-area-inset-bottom) + 30px)}
 #hud.dead #heliBar{display:none}
+/* Capture The Flag: a sign over each flag, its state next to the score, and what just happened */
+.fsign{position:absolute;left:0;top:0;display:grid;justify-items:center;gap:1px;will-change:transform;text-align:center;white-space:nowrap;--c:#fff;transition:opacity .2s}
+.fsign.us{--c:#5db4ff}.fsign.them{--c:#ff6a5a}.fsign.gold{--c:#ffc24a}
+.fsign .fi{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(9,8,7,.72);border:2px solid var(--c);box-shadow:0 1px 6px rgba(0,0,0,.5);position:relative}
+.fsign svg{width:19px;height:19px}
+.fsign .cl,.fbar .cl,#feed .fl .cl{fill:currentColor}
+.fsign b{font-weight:700;font-size:14px;line-height:1.1;letter-spacing:.03em;color:var(--c);text-shadow:0 1px 2px #000,0 0 5px rgba(0,0,0,.85)}
+.fsign span{font-size:12px;line-height:1;color:#fff;text-shadow:0 1px 2px #000,0 0 4px #000}
+.fsign.lt b,.fsign.rt b{display:none}.fsign.calm{opacity:.72}.fsign.mid{opacity:.4}.fsign.mid b,.fsign.calm.mid{opacity:.55}
+.fsign.gold .fi{animation:flagPulse .8s ease-in-out infinite alternate}.fsign.wait .fi{animation:none}.fsign.wait b{color:#ff9a8c}
+.fsign.lt .fi::before,.fsign.rt .fi::before{content:"";position:absolute;top:50%;margin-top:-6px;border:6px solid transparent}
+.fsign.lt .fi::before{left:-15px;border-right-color:var(--c)}.fsign.rt .fi::before{right:-15px;border-left-color:var(--c)}
+@keyframes flagPulse{to{box-shadow:0 0 0 6px rgba(255,194,74,.28),0 1px 6px rgba(0,0,0,.5)}}
+.fbar{display:grid;place-items:center;padding:0 2px}#top .fbar+span{padding-left:6px}#top span:has(+.fbar){padding-right:6px}
+.fbar svg{width:19px;height:19px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+.fbar.s1 svg{animation:flagOut .45s steps(2,jump-none) infinite alternate}.fbar.s2 .cl{fill:none;stroke:currentColor;stroke-width:1.6}
+@keyframes flagOut{to{opacity:.2}}
+#flagMsg{position:absolute;left:50%;top:max(17%,62px);transform:translateX(-50%);padding:5px 16px;border-radius:9px;background:rgba(9,8,7,.68);border-bottom:2px solid currentColor;font-family:"Black Ops One";font-size:clamp(16px,2.5vw,21px);letter-spacing:.02em;white-space:nowrap;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .35s;color:#fff}
+#flagMsg.on{opacity:1;transition:none}#flagMsg.good{color:#8fc9ff}#flagMsg.bad{color:#ff9a8c}#flagMsg.gold{color:#ffcf6e}
+@media (max-width:740px){#flagMsg{left:43%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}   /* a short phone: beside the kill list, not over it */
+#feed .fl{display:inline-flex;align-items:center;gap:4px;color:#ffe2ae}#feed .fl svg{width:14px;height:14px;color:#ffc24a}
+.pill small{font-size:.76em;font-weight:500;color:var(--dim);margin-left:4px}.pill small:empty{display:none}
 
 /* ---------- overlays ---------- */
 .ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(8,5,4,.72);padding:16px;overflow:auto;touch-action:pan-y}
@@ -333,6 +355,7 @@ tr.me td{color:var(--fire2)}
     <div class="row">
       <button class="pill" id="mFfa" data-mode="ffa">Free for all</button>
       <button class="pill" id="mTeam" data-mode="team">Team Deathmatch</button>
+      <button class="pill" id="mCtf" data-mode="ctf">Capture The Flag <small id="mCtfMap"></small></button>
     </div>
     <div id="teamBox" class="hide">
       <div class="teams">
@@ -404,6 +427,7 @@ tr.me td{color:var(--fire2)}
         <li>Grenades: you get 2 for every life. They go off about 3 seconds after you throw. A red grenade sign round the crosshair means one is close: run away from it or get behind cover. Swapping your weapon while you hold one puts it back.</li>
         <li>Helicopter (Toy Room): stand next to it and tap Fly, or Ride in the back to shoot from it. The pilot's left thumb flies, swiping turns, and the two arrows go up and down. Controller: X to get in or out, D-pad up for the other seat, A or RT up, B or LT down. Computer: F to get in or out, E for the other seat, Space up, C down.</li>
         <li>Team Deathmatch: tap Team 1 or Team 2, and choose 0 to 3 friendly bots and 0 to 4 enemy bots. A team has four places and a match takes up to four real players. Teammates have blue names and can't hurt each other. Practice vs bots is just you; Start match also lets your squad join.</li>
+        <li>Capture The Flag (Toy Room only): run into the enemy flag to take it, then carry it to your own flag to score. Your flag has to be at home for that. If someone has it, stop them and touch it where it falls to send it back. The first team to 3 wins. You can shoot while you carry the flag, but you can't use the helicopter.</li>
         <li>When you are eliminated: pick any weapon class for your next life, then press Deploy (A on a controller, Space on a computer). You go back in on your own after a few seconds.</li>
       </ul>
       <p>Voice: your mic is off every time the game opens, until you turn it on. It goes quiet while the game is in the background. Headphones stop the others hearing your game sounds.</p>
@@ -487,6 +511,6 @@ tr.me td{color:var(--fire2)}
 <script src="voice.js"></script>
 <script src="sfx.js"></script><script src="music.js"></script>
 <script src="grenade.js"></script>
-<script src="room.js"></script><script src="base.js"></script><script src="heli.js"></script><script src="game.js"></script>
+<script src="room.js"></script><script src="base.js"></script><script src="heli.js"></script><script src="ctf.js"></script><script src="game.js"></script>
 </body>
 </html>
