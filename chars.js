@@ -86,6 +86,7 @@ function loadGun(id) {
       o.castShadow = true;
     });
     const node = g.scene.getObjectByName(id) || g.scene.children[0], lo = g.scene.getObjectByName(id + '_lo');
+    const fins = g.scene.getObjectByName(id + '_fins'); if (fins) fins.visible = false;   // they open once the rocket is out
     if (lo) {                                    // far-away version: a few thousand triangles, swapped in by distance
       const lod = new T.LOD(); lod.addLevel(node, 0); lod.addLevel(lo, LOD_DIST); g.scene.add(lod);
     }
@@ -141,9 +142,17 @@ API.gun = model => {
     else g.userData.hold = new V3(0, 0, 0.35 - P.box.max.z);   // stock butt in the shoulder pocket
   }
   if (ex.caps) g.userData.caps = ex.caps;
+  g.traverse(o => { if (/_rocket(_lo)?$/.test(o.name)) (g.userData.rocket = g.userData.rocket || []).push(o); });
   const hf = holds[id];
   if (hf) g.userData.fit = model === 'twin' ? { r: shiftHold(hf.r, 0.17), l: shiftHold(mirrorHold(hf.r), -0.17) } : hf;
   return g;
+};
+/* the launcher's rocket on its own, for the flight: the tip at the origin, flying toward +z, fins open */
+API.rocket = () => {
+  const src = API.ok && gunProto.launcher && gunProto.launcher.scene.getObjectByName('launcher_rocket'); if (!src) return null;
+  const g = new T.Group(), r = src.clone(true), k = src.parent.scale.x, z = gunProto.launcher.ex.muzzles[0][2];
+  r.scale.setScalar(k); r.rotation.y = Math.PI; r.position.set(0, 0, z); r.traverse(o => { o.visible = true; o.castShadow = false; });
+  g.add(r); return g;
 };
 API.setLowDetail = v => {
   lowDetail = !!v;
@@ -329,15 +338,35 @@ function reach(h, up, lo, target, max, bend) {
   }
   h.clavSet = (h.clavSet || new Q()).copy(cl.quaternion);
 }
-/* one hand on the gun in its fitted hold; move: how far the hand is off its place (gun space, for reloads) */
+/* one hand on the gun in its fitted hold; move: how far the hand is off its place (gun space, for reloads), or { p, q } to turn it too */
 function holdTo(bones, h, g, hold, move, gq, pole, ctx) {
   const up = bones[h.s + '_UpperArm'], lo = bones[h.s + '_Forearm'];
   if (!h.size) h.size = h.hand.getWorldScale(new V3()).x / g.getWorldScale(new V3()).x;   // taller soldiers have larger hands
-  const tgt = hold.w.clone().sub(hold.c).multiplyScalar(h.size).add(hold.c); if (move) tgt.add(move);
+  const tgt = hold.w.clone().sub(hold.c).multiplyScalar(h.size).add(hold.c);
+  if (move && move.q) { tgt.applyQuaternion(move.q).add(move.p); gq = gq.clone().multiply(move.q); } else if (move) tgt.add(move);
   g.localToWorld(tgt);
   reach(h, up, lo, tgt, (ctx && ctx.reach) || 0.5, (ctx && ctx.bend) || 0.94); ik(up, lo, h.hand, tgt, pole);
   setWorldQuat(h.hand, frameQuat(hold.f.clone().applyQuaternion(gq), hold.n.clone().applyQuaternion(gq)).multiply(h.localFrameInv));
   if (h.wrapKey !== hold) { h.fingers.forEach(F => F.bones.forEach((b, k) => b.quaternion.copy(F.bind[k]).multiply(hold.q[F.f * 3 + k]))); h.wrapKey = hold; }
+}
+/* the launcher's rocket: gone after the shot, brought from the hip by the left hand and pushed into the pipe.
+   r: how far the reload is (0..1, below 0 = not reloading), empty: fired and not loaded yet. pouch: where the new one comes from,
+   up: how it is held there (both in gun space). Returns how far the left hand is off its place on the pipe, or null */
+const RKT = { neck: 0.1, out: 0.255, take: 0.25, seat: 0.72 };   // neck: hand on the rocket's neck, this far ahead of its place on the pipe; out: tail clear of the pipe; seat: timed to the sound (sfx.js)
+function showRocket(g, on, p, q) {
+  for (const o of g.userData.rocket) { o.visible = on; if (p) { o.position.copy(p).divideScalar(o.parent.scale.x); o.quaternion.copy(q); } else { o.position.set(0, 0, 0); o.quaternion.identity(); } }
+}
+function loadRocket(g, r, empty, pouch, up) {
+  if (r < 0) { showRocket(g, !empty); return null; }
+  const c = g.userData.fit.l.c, I = new Q(), at = (x, y, z) => c.clone().add(new V3(x, y, z)), N = RKT.neck, F = N + RKT.out;
+  const K = [[0, c, I], [0.2, pouch, up], [0.29, pouch, up], [0.42, at(-0.05, -0.07, -F - 0.02), new Q().setFromAxisAngle(new V3(1, 0, 0), 0.22)], [0.52, at(0, 0, -F), I],
+    [RKT.seat, at(0, 0, -N), I], [0.8, at(0, 0, -N), I], [0.93, c, I], [1, c, I]];
+  let i = 0; while (i < K.length - 2 && r > K[i + 1][0]) i++;
+  const s = Math.min(1, Math.max(0, (r - K[i][0]) / (K[i + 1][0] - K[i][0]))), e = i === 4 ? s * s * (1.6 - 0.6 * s) : ease(s);   // the push gets faster and ends with a knock
+  const G = K[i][1].clone().lerp(K[i + 1][1], e), q = K[i][2].clone().slerp(K[i + 1][2], e), p = G.clone().sub(c.clone().applyQuaternion(q));
+  if (r >= RKT.seat) showRocket(g, true);
+  else showRocket(g, r > RKT.take, p.clone().add(new V3(0, 0, N).applyQuaternion(q)), q);
+  return { p, q };
 }
 /* throwing a grenade: the support hand leaves the gun, takes the grenade to the pouch, cocks it back by the ear, throws and comes back.
    nd.p = 0..1 winding up (1 = cocked and waiting), 1..2 the throw; it leaves the hand at VB_NADES.LET into the throw.
@@ -392,7 +421,7 @@ function armsTo(bones, hands, g, right, down, ctx) {
     holdTo(bones, hands.R, g, u.fit.r, null, gq, pole('R', pr[0], pr[1]), ctx);
     if (ctx && ctx.nade) return throwHand(bones, hands.L, g, u.fit.l, gq, ctx.nade, ctx.ax, ctx.keys, ctx);
     if (hands.L.shut) { hands.L.shut = null; hands.L.wrapKey = null; }
-    holdTo(bones, hands.L, g, u.fit.l, ctx && ctx.leftGrip ? ctx.leftGrip.clone().sub(gr.l) : null, gq, pole('L', -pl[0], pl[1]), ctx);
+    holdTo(bones, hands.L, g, u.fit.l, ctx && ctx.leftMove ? ctx.leftMove : ctx && ctx.leftGrip ? ctx.leftGrip.clone().sub(gr.l) : null, gq, pole('L', -pl[0], pl[1]), ctx);
     return;
   }
   const sR = bones.R_UpperArm.getWorldPosition(new V3()), sL = bones.L_UpperArm.getWorldPosition(new V3());
@@ -569,16 +598,23 @@ function make(chId, CH) {
     return { leftGrip: K[i][1].clone().lerp(K[i + 1][1], e), leftPose: 'under' };
   }
   /* a launcher lies on the right shoulder: its rest point stays on the body as it breathes, runs, crouches or lies down.
-     Running, the muzzle points up a little; for a reload it dips so the left hand can reach it */
+     Running, the muzzle points up a little */
   function shoulderRest(g, rest, kick, pr, pitch, right) {
-    holder.rotation.set(0.16 * sprW - 0.4 * rlW * (1 - pr) + 0.04 * kick, 0.1 * rlW, 0);
-    const sh = bones.R_UpperArm.getWorldPosition(new V3()), nk = bones.Neck.getWorldPosition(new V3()), fwd = new V3().crossVectors(up, right);
-    const P = sh.clone().addScaledVector(right, nk.sub(sh).dot(right) + 0.165).addScaledVector(fwd, 0.03 * (1 - pr));
-    P.addScaledVector(up.clone().applyAxisAngle(right, pitch * 0.4 * (1 - pr)), (TOP + 0.012 * rlW) * (1 - pr) + (TOP * 0.5 + 0.078) * pr + Math.max(0, pitch) * (0.02 + 0.05 * pr));
-    aim.updateMatrixWorld(true); aim.worldToLocal(P);
-    holder.position.copy(P).sub(rest.clone().add(g.position).applyEuler(holder.rotation)); holder.position.z += 0.03 * kick;
+    const sh = bones.R_UpperArm.getWorldPosition(new V3()), nk = bones.Neck.getWorldPosition(new V3()), fwd = new V3().crossVectors(up, right), side = nk.sub(sh).dot(right);
+    const place = (P, at, E) => aim.worldToLocal(P).sub(at.clone().add(g.position).applyEuler(E));   // where the holder goes so that this point of the gun is at P
+    const P = sh.clone().addScaledVector(right, side + 0.165).addScaledVector(fwd, 0.03 * (1 - pr));
+    P.addScaledVector(up.clone().applyAxisAngle(right, pitch * 0.4 * (1 - pr)), TOP * (1 - pr) + (TOP * 0.5 + 0.078) * pr + Math.max(0, pitch) * (0.02 + 0.05 * pr));
+    aim.updateMatrixWorld(true);
+    const R = new T.Euler(0.16 * sprW + 0.04 * kick, 0, 0), L = place(P.clone(), rest, R);
+    if (rlW > 0.001) {   // loading: off the shoulder, the back end under the arm, the muzzle up in front of the chest. Lying down it only slides back
+      const R2 = new T.Euler((0.9 - pitch * 0.85) * (1 - pr) + 0.1 * pr, 0.26 * (1 - pr) - 0.04 * pr, 0);
+      const P2 = pr > 0.5 ? P.clone().addScaledVector(fwd, -0.3) : sh.clone().addScaledVector(right, side + 0.24).addScaledVector(up, -0.27).addScaledVector(fwd, 0.17);
+      L.lerp(place(P2, pr > 0.5 ? rest : new V3(0, 0, 0.08), R2), rlW); R.set(R.x + (R2.x - R.x) * rlW, R2.y * rlW, 0);
+    }
+    holder.rotation.copy(R); holder.position.copy(L); holder.position.z += 0.03 * kick;
     const k = (1 - sprW) * (1 - rlW) * (1 - pr);      // cheek to the tube, eye down behind the sight
     rotateWorld(bones.Neck, right, -0.14 * k); rotateWorld(bones.Neck, fwd, 0.1 * k); rotateWorld(bones.Head, fwd, 0.1 * k); rotateWorld(bones.Head, right, 0.06 * k);
+    if (rlW > 0.001) rotateWorld(bones.Head, right, (-0.22 - pitch * 0.5) * rlW * (1 - pr));   // eyes on the muzzle
   }
   /* in the pilot's seat: hips on the cushion, knees up, right hand on the stick, left hand on the lever beside the seat */
   let wasSit = false;
@@ -717,7 +753,12 @@ function make(chId, CH) {
         rotateWorld(bones.Spine1, up, t * 0.5); rotateWorld(bones.Spine2, up, t * 0.5); rotateWorld(bones.Head, up, -t * 0.85);
       }
       root.updateMatrixWorld(true);
-      const held = armsTo(bones, hands, g, right, down, nd ? { nade: nd, keys: THROW.tp, ax: { right, up, fwd: new V3().crossVectors(up, right), k: 1 } } : rl >= 0 && !twin ? reloadHand(g, rl) : undefined);
+      let load = null;
+      if (g.userData.rocket && rest) {
+        const gq = g.getWorldQuaternion(new Q()).invert(), up2 = gq.multiply(root.getWorldQuaternion(new Q())).multiply(new Q().setFromAxisAngle(new V3(1, 0, 0), 0.95 * (1 - pr)));
+        load = loadRocket(g, rl, o.empty, g.worldToLocal(root.localToWorld(new V3(-0.27, shoulderY * 0.7, 0.02).lerp(new V3(-0.3, 0.12, -shoulderY * 0.9), pr))), up2);
+      }
+      const held = armsTo(bones, hands, g, right, down, nd ? { nade: nd, keys: THROW.tp, ax: { right, up, fwd: new V3().crossVectors(up, right), k: 1 } } : load ? { leftMove: load } : rl >= 0 && !twin ? reloadHand(g, rl) : undefined);
       heldNade(soldier, root, held, nd);
     },
   };
@@ -726,7 +767,7 @@ function make(chId, CH) {
 API.make = make;
 
 /* first-person arms: the same soldier, arms only, attached to the view-model group in front of the camera */
-const FP = { shoulder: [0.0, -0.28, -0.02], yaw: -0.33 };
+const FP = { shoulder: [0.0, -0.28, -0.02], yaw: -0.33, pouch: [-0.22, -0.55, -0.3] };
 API.makeArms = (chId, CH) => {
   if (!API.ok) return null;
   const { model, bones, root } = cloneModel(chId, CH);
@@ -774,7 +815,7 @@ API.makeArms = (chId, CH) => {
   const right = new V3(), down = new V3(), cq = new Q();
   const view = {
     root: outer, bones, cfg: FP,
-    update(g, nade) {
+    update(g, nade, rl, empty) {
       torso.rotation.y = FP.yaw; outer.position.set(...FP.shoulder);
       outer.updateMatrixWorld(true);
       outer.parent.getWorldQuaternion(cq);
@@ -782,6 +823,11 @@ API.makeArms = (chId, CH) => {
       const c = { poleR: [0.6, 0.45], poleL: [0.35, 0.7], reach: 1.1, bend: 0.985 };
       if (nade) { const u = down.clone().negate(); Object.assign(c, { nade, keys: THROW.fp, ax: { right, up: u, fwd: new V3().crossVectors(u, right), k: root.getWorldScale(new V3()).x } }); }
       if (g.userData.model === 'twin' && g.children[0]) g.children[0].visible = !nade || nade.p > 1.78;
+      if (g.userData.rocket && g.userData.fit) {
+        const up2 = g.getWorldQuaternion(new Q()).invert().multiply(cq).multiply(new Q().setFromAxisAngle(new V3(1, 0, 0), 0.8));
+        const load = loadRocket(g, rl == null ? -1 : rl, empty, g.worldToLocal(outer.parent.localToWorld(new V3(...FP.pouch))), up2);
+        if (load) c.leftMove = load;
+      }
       heldNade(view, root, armsTo(bones, hands, g, right, down, c), nade);
     },
   };
