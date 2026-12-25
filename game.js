@@ -167,7 +167,7 @@ function boxGeo(w, h, d) {
 const glowMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 
 /* ---------------- world / map ---------------- */
-const HELI = window.VB_HELI || null;   // the flyable helicopter (heli.js), only on maps that have one
+const HELI = window.VB_HELI || null;   // the flyable helicopters (heli.js), only on maps that have them
 const world = { map: null, group: null, boxes: [], anim: [], water: [], terr: null };
 /* a collider: an upright box {x, z, w, d, h, y}, optionally turned by a degrees (from +x toward +z).
    see: bullets and sight pass through it (chain-link fences, nets, the pool's water) but players can't. */
@@ -514,7 +514,7 @@ function rayGrid(o, d, t, all) {
 function rayEnts(o, d, maxT, skip, tMin = 0) {
   let best = null, bt = maxT;
   for (const e of ents) {
-    if (e === skip || e.dead || (skip && skip.seat && e.seat)) continue;   // the two in the helicopter can't hit each other
+    if (e === skip || e.dead || (skip && skip.seat && e.seat && skip.heli === e.heli)) continue;   // the two in one helicopter can't hit each other
     const p = e.pos;
     if ((e.stF || 0) > 1.5) {
       // lying down: test in the body's own frame (local -z is where they face)
@@ -1034,7 +1034,7 @@ function fireWeapon(e, origin, dir, tMin = 0) {
   const spread = spreadOf(e);
   e.bloom = Math.min((e.bloom || 0) + (w.bloom != null ? w.bloom : w.spread * 0.2) * (e.ads ? 0.45 : 1), w.spread * 0.8);
   const mz = muzzleWorld(e), o = [origin.x, origin.y, origin.z], pellets = w.pellets || 1, dmgTo = new Map();
-  let end = null, heliDmg = 0;
+  let end = null; const heliDmg = [];
   for (let k = 0; k < pellets; k++) {
     const d = jitter(dir, spread), da = [d.x, d.y, d.z];
     let tw = rayWorld(o, da, w.range);
@@ -1048,7 +1048,7 @@ function fireWeapon(e, origin, dir, tMin = 0) {
       q.d += w.dmg * (he.head ? w.head : 1) * (1 - 0.4 * far); q.head = q.head || he.head; dmgTo.set(he.ent, q);
       puff(pe, hitColor(he.ent), 0.16, 0.3, 0.85);
     } else if (th > tMin) {
-      heliDmg += w.dmg * 0.6; puff(pe, hitColor(null), 0.16, 0.3, 0.85); if (k < 2) SFX.chip(pe);
+      heliDmg[HELI.last] = (heliDmg[HELI.last] || 0) + w.dmg * 0.6; puff(pe, hitColor({ side: HELI.side(HELI.last) }), 0.16, 0.3, 0.85); if (k < 2) SFX.chip(pe);
     } else if (tw < w.range && (k < 3 || Math.random() < 0.4)) {
       puff(pe, '#c8c0b0', pellets > 1 ? 0.12 : 0.2, 0.45, 0.75);
       if (k < 2 && !underWater(pe)) SFX.chip(pe);
@@ -1059,7 +1059,7 @@ function fireWeapon(e, origin, dir, tMin = 0) {
     if (k < 2) waterHit(origin, pe);
   }
   dmgTo.forEach((q, ent) => damageEnt(ent, q.d, e, q.head));
-  if (heliDmg) HELI.hit(heliDmg, e);
+  heliDmg.forEach((d, i) => HELI.hit(d, e, i));
   if (e === me) {
     Net.shotSeq++; Net.sh = [Net.shotSeq, w.id, r2(mz.x), r2(mz.y), r2(mz.z), r2(end.x), r2(end.y), r2(end.z)];
     const kick = w.recoil * (me.ads ? 0.65 : 1) * STANCE_KICK[me.stance || 0];
@@ -1576,7 +1576,7 @@ function syncRemotes() {
         if (!Array.isArray(h)) continue;
         const seq = +h[0] || 0; if (seq <= e.lastHit) continue;
         e.lastHit = Math.max(e.lastHit, seq);
-        if (h[1] === 'heli' && HELI) HELI.gotHit(e, +h[2] || 0);
+        if (HELI && HELI.gotHit(h[1], e, +h[2] || 0)) continue;
         const to = h[1] === Net.me ? me : match.host ? ents.find(x => x.kind === 'bot' && x.id === h[1]) : null;   // me, or a bot this phone runs
         if (to && !to.dead) { const at = h.length >= 7 && h.slice(4, 7).every(Number.isFinite) ? new V3(h[4], h[5], h[6]) : null; applyDamage(to, clamp(+h[2] || 0, 0, 300), e.id, at || e.pos, !!h[3], at ? 'nade' : false); }
       }
@@ -1773,7 +1773,7 @@ function drawBots(o, fresh) {
   else for (const h of hits) {
     if (num(h[0]) <= match.botHitN) continue;
     match.botHitN = num(h[0]); const by = ents.find(e => e.bot && e.id === h[4]);
-    if (h[1] === 'heli' && HELI && by) HELI.gotHit(by, num(h[2]));
+    if (HELI && HELI.gotHit(h[1], by, num(h[2]))) continue;
     if (h[1] !== Net.me || me.dead) continue;
     applyDamage(me, clamp(num(h[2]), 0, 300), String(h[4]).slice(0, 4), by ? by.pos : null, !!(h[3] & 1), h[3] & 4 ? 'nade' : !!(h[3] & 2));
   }
@@ -2301,7 +2301,7 @@ function gameFrame(t, dt) {
   for (const e of ents) {
     if (e.kind === 'remote') {
       const k = 1 - Math.exp(-14 * dt);
-      if (e.seat && HELI && HELI.on) ; else if (e.pos.distanceTo(e.tgt) > 6) e.pos.copy(e.tgt); else e.pos.lerp(e.tgt, k);   // in the helicopter the seat gives the place
+      if (e.seat && HELI && HELI.holds(e)) ; else if (e.pos.distanceTo(e.tgt) > 6) e.pos.copy(e.tgt); else e.pos.lerp(e.tgt, k);   // in the helicopter the seat gives the place
       e.yaw += angDiff(e.yaw, e.tyaw) * k;
       if (e.winding && !e.nd && !e.dead) e.nd = { p: 0, held: true, armed: false, e };
       NADES.tick(e, dt, e.winding);
@@ -2388,7 +2388,12 @@ function gameFrame(t, dt) {
     const vmOn = (vm.flashT || 0) > 0; vm.flashT = (vm.flashT || 0) - dt;
     vm.flashes.forEach(f => { f.visible = vmOn; f.rotation.z = Math.random() * 3; });
   }
-  if (me.reloadUntil > t && vm.gun) vm.gun.rotation.x = -0.5 * Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload));
+  if (me.reloadUntil > t && vm.gun) {
+    const rk = Math.sin(Math.PI * (1 - (me.reloadUntil - t) / w.reload)), fit = vm.inner && vm.inner.userData.fit;
+    if (vm.arms && fit && fit.rest) {   // a tube on the shoulder: the muzzle dips and swings in, the back stays behind the camera
+      vm.gun.rotation.x = -0.26 * rk; vm.gun.rotation.y += 0.3 * rk; vm.gun.position.x += 0.05 * rk; vm.gun.position.y -= 0.05 * rk;
+    } else vm.gun.rotation.x = -0.5 * rk;
+  }
   if (vm.arms && vm.gun && vm.group.visible) { vm.group.updateMatrixWorld(true); vm.arms.update(vm.inner, me.nd); }
   setModelGun(me.model, me.weps[me.w]); setViewGun(me.weps[me.w]);
   me.model.root.visible = tpView() || me.dead || falling;
