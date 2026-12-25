@@ -1535,7 +1535,7 @@ function presenceObj() {
     gw: live && NADES.armed(me) ? 1 : null, gr: live ? nadesOut() : null,
     ...(window.VB_VOICE ? VB_VOICE.presence() : null),
     ...(live && HELI ? HELI.presence() : null),
-    ...(live && BEASTS ? BEASTS.presence() : null),
+    bs: null, ...(live && BEASTS ? BEASTS.presence() : null),
     lb: state === 'menu' && S.mode !== 'ffa' ? botCounts() : null, lf: state === 'menu' && S.mode === 'ctf' ? 1 : null,   // lobby: I have Team Deathmatch (lf: Capture The Flag) picked, with these bots
     bo: live && match.host && match.def.mode === 'team' ? botState() : null,
     sh: live ? Net.sh : null, hits: live && Net.hits.length ? Net.hits : null, dby: live ? me.dby : null,

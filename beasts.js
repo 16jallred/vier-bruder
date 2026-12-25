@@ -88,7 +88,7 @@ function flood(b) {                                    // how far it is to every
     for (const [u, v, w] of DIR) { const i = a + u, j = r + v; if (i < 0 || j < 0 || i >= nx || j >= nz) continue; const m = j * nx + i; if (!ok[m] || (u && v && !(ok[r * nx + i] && ok[j * nx + a]))) continue; const e = d + w + cost[m]; if (e < D[m]) { D[m] = e; P[m] = c; Q[e & 63].push(m); left++; } } } q.length = 0; }
   return g;
 }
-function straight(b, g, x, z) { const dx = x - b.pos[0], dz = z - b.pos[2], n = Math.ceil(Math.hypot(dx, dz) / 0.5); let was = g.ok[cellAt(b.pos[0], b.pos[2])]; for (let i = 1; i <= n; i++) { const o = g.ok[cellAt(b.pos[0] + dx * i / n, b.pos[2] + dz * i / n)]; if (!o && was) return false; was = was || o; } return true; }
+function straight(b, g, x, z) { const dx = x - b.pos[0], dz = z - b.pos[2], n = Math.ceil(Math.hypot(dx, dz) / 0.5); let was = g.ok[cellAt(b.pos[0], b.pos[2])]; for (let i = 1; i <= n; i++) { const o = g.ok[cellAt(b.pos[0] + dx * i / n, b.pos[2] + dz * i / n)]; if (!o && (was || i > 4)) return false; was = was || o; } return true; }
 /* nothing solid between two points? slack: how close to the second one counts */
 function sees(x, y, z, p, slack = 0.6) { const dx = p.x - x, dy = p.y - y, dz = p.z - z, L = Math.hypot(dx, dy, dz) || 1; return L < slack || G.rayWorld([x, y, z], [dx / L, dy / L, dz / L], L) >= L - slack; }
 const slackOf = e => e.seat ? 4.5 : 0.6;
@@ -133,13 +133,14 @@ function arc(x0, y0, z0, x1, y1, z1, more = 0) {       // speed and time of a ju
   const L = Math.hypot(x1 - x0, z1 - z0), top = Math.max(y0, y1) + 0.8 + 0.07 * L + more, vy = Math.sqrt(2 * G9 * (top - y0)), t = vy / G9 + Math.sqrt(2 * (top - y1) / G9); return { v: [(x1 - x0) / t, vy, (z1 - z0) / t], T: t, y: y1 };
 }
 function clear(b, a) { let x = b.pos[0], y = b.pos[1] + 0.9, z = b.pos[2]; const n = 7, y0 = y; for (let i = 1; i <= n; i++) { const t = a.T * i / n * (i === n ? 0.94 : 1); _p.set(b.pos[0] + a.v[0] * t, y0 + a.v[1] * t - G9 / 2 * t * t, b.pos[2] + a.v[2] * t); if (!sees(x, y, z, _p, 0.02)) return false; x = _p.x; y = _p.y; z = _p.z; } return true; }
+function standsAt(e) { let h = 0; for (const q of G.world.boxes) if (q.mx[1] > h && q.mx[1] <= e.pos.y + 0.3 && G.inFoot(e.pos.x, e.pos.z, q, 0.38)) h = q.mx[1]; return h; }
 function canJump(b, e) {
-  const dx = e.pos.x - b.pos[0], dz = e.pos.z - b.pos[2], d = Math.hypot(dx, dz); if (e.seat ? e.pos.y > b.pos[1] + 8 : e.pos.y > b.pos[1] + 11) return false; if (d < 1.5 || d > 15) return false;
-  const s = Math.max(0, d - (e.seat ? 2.2 : 1.1)) / d, y = e.seat ? e.pos.y : Math.max(0, G.supportY(e.pos.x, e.pos.z, e.pos.y + 0.2)); for (const more of [0, 1.6]) { const a = arc(b.pos[0], b.pos[1], b.pos[2], b.pos[0] + dx * s, y, b.pos[2] + dz * s, more); if (clear(b, a)) { b.jump = a; return true; } } return false;
+  const dx = e.pos.x - b.pos[0], dz = e.pos.z - b.pos[2], d = Math.hypot(dx, dz); if (e.seat ? e.pos.y > b.pos[1] + 8 : e.pos.y > b.pos[1] + 11) return false; if (d < 1.5 || d > (b.id === 'lion' ? 15 : 9)) return false;
+  const s = Math.max(0, d - (e.seat ? 2.2 : 1.1)) / d, y = e.seat || e.onGround ? e.pos.y : standsAt(e); for (const more of [0, 1.6]) { const a = arc(b.pos[0], b.pos[1], b.pos[2], b.pos[0] + dx * s, y, b.pos[2] + dz * s, more); if (clear(b, a)) { b.jump = a; return true; } } return false;
 }
 function downFrom(b) {                                 // from something high to the floor: the nearest good place that it can jump to
-  const g = gridOf(b), L = [], c = cellAt(b.pos[0], b.pos[2]), n = 11, main = biggest(g), h = b.home.x === b.pos[0] ? b.home.yaw : null;
-  for (let v = -n; v <= n; v++) for (let u = -n; u <= n; u++) { const i = c % way.nx + u, j = (c / way.nx | 0) + v; if (i < 0 || j < 0 || i >= way.nx || j >= way.nz) continue; const q = j * way.nx + i; if (!main[q] || g.cost[q] > 1) continue; const d = Math.hypot(u, v); if (d < 3) continue; L.push([d + (h == null ? 0 : 3 * Math.abs(wrap(Math.atan2(-u, -v) - h))), q]); }
+  const g = gridOf(b), L = [], c = cellAt(b.pos[0], b.pos[2]), main = biggest(g), h = b.home.x === b.pos[0] ? b.home.yaw : null, n = h == null ? 15 : 11;
+  for (let v = -n; v <= n; v++) for (let u = -n; u <= n; u++) { const i = c % way.nx + u, j = (c / way.nx | 0) + v; if (i < 0 || j < 0 || i >= way.nx || j >= way.nz) continue; const q = j * way.nx + i; if (!main[q] || g.cost[q] > (h == null ? 3 : 1)) continue; const d = Math.hypot(u, v); if (d < 3) continue; L.push([d + (h == null ? g.cost[q] : 3 * Math.abs(wrap(Math.atan2(-u, -v) - h))), q]); }
   L.sort((a, b) => a[0] - b[0]); for (let i = 0; i < Math.min(L.length, 60); i++) for (const more of [0.6, 2.2, 3.8]) { const a = arc(b.pos[0], b.pos[1], b.pos[2], midX(L[i][1]), 0, midZ(L[i][1]), more); if (clear(b, a)) return a; } return L.length ? arc(b.pos[0], b.pos[1], b.pos[2], midX(L[0][1]), 0, midZ(L[0][1]), 2.5) : null;
 }
 function biggest(g) {                                  // the squares of the largest connected piece of floor
@@ -168,8 +169,8 @@ function apart(dt) {                                   // they don't walk throug
   for (const b of B) for (const o of B) {
     if (b === o || b.k.weight > o.k.weight || !b.rig || b.st === TOY || o.st === TOY || b.st === LEAP || o.st === LEAP || b.st === WAKE || Math.abs(b.pos[1] - o.pos[1]) > 3) continue;
     const dx = b.pos[0] - o.pos[0], dz = b.pos[2] - o.pos[2], d = Math.hypot(dx, dz) || 0.01, need = b.k.r + o.k.r + 0.9; if (d >= need) continue;
-    const s = (need - d) * Math.min(1, dt * 5), a = Math.atan2(dz, dx), shove = (q, a) => { const x = q.pos[0] + Math.cos(a) * s, z = q.pos[2] + Math.sin(a) * s; if (q.pos[1] < 0.6 && !gridOf(q).ok[cellAt(x, z)]) return false; q.pos[0] = x; q.pos[2] = z; return true; };
-    if (b.k.weight === o.k.weight && b.I > o.I) continue; if (![0, 0.9, -0.9, 1.5, -1.5].some(t => shove(b, a + t)) && o.st === HUNT) shove(o, a + Math.PI);
+    const s = (need - d) * Math.min(1, dt * 5), a = Math.atan2(dz, dx), waits = q => q.st === HUNT && !q.tgt, shove = (q, a) => { const x = q.pos[0] + Math.cos(a) * s, z = q.pos[2] + Math.sin(a) * s; if (q.pos[1] < 0.6 && !gridOf(q).ok[cellAt(x, z)]) return false; q.pos[0] = x; q.pos[2] = z; return true; };
+    if (b.k.weight === o.k.weight && b.I > o.I) continue; if (b.tgt && waits(o)) { shove(o, a + Math.PI); continue; } if (![0, 0.9, -0.9, 1.5, -1.5].some(t => shove(b, a + t)) && o.st === HUNT) shove(o, a + Math.PI);
   }
 }
 function decide(b, dt) {
@@ -182,12 +183,13 @@ function decide(b, dt) {
   if (b.st === EAT) { halt(b, dt); if (b.t >= k.eat) { b.fed = (b.fed || 0) + 1; if (Math.random() < 0.4 && B.every(o => o === b || o.st !== ROAR) && !hungryNear(b)) set(b, ROAR, null); else set(b, HUNT, null); b.think = 0; } return; }
   if (b.st === BITE) return snap(b, e, dt);
   // hunting
+  if ((b.clock = (b.clock || 0) + dt) >= 0.5) { const m = b.mark || b.pos; b.slow = Math.hypot(b.pos[0] - m[0], b.pos[2] - m[2]) < 0.35; b.mark = b.pos.slice(); b.clock = 0; }   // is it getting anywhere? Also when another one is in its way
   if (G.match.over || ev.phase !== ON) { b.tgt = null; b.wp = null; return halt(b, dt); }
   if ((b.think -= dt) <= 0 || !huntable(b, e)) { if (b.think <= 0 || b.tgt) { b.think = 0.32 + 0.05 * b.I; choose(b); } }
   const t = b.tgt && find(b.tgt);
   if (!t) {
-    if (b.pos[1] > 0.6) { if (b.cool < -1.5 && b.id !== 'rex') { const a = downFrom(b); b.cool = 0; if (a) return jump(b, a, null); } return halt(b, dt); }
-    const o = b.lurk && find(b.lurk), q = b.path && along(b); if (q && !q.near) walk(b, q.x, q.z, dt, 0.7); else halt(b, dt, o ? Math.atan2(b.pos[0] - o.pos.x, b.pos[2] - o.pos.z) : null); return;
+    const up = b.pos[1] > 0.6; if (b.cool < -1.5 && b.id !== 'rex') { const g = gridOf(b), c = openNear(g, b.pos[0], b.pos[2]); if (up || c < 0 || !biggest(g)[c]) { const a = downFrom(b); b.cool = 0; if (a) return jump(b, a, null); } } if (up) return halt(b, dt);
+    const o = b.lurk && find(b.lurk), q = b.path && along(b); b.stuck = b.slow && b.path ? b.stuck + dt : 0; if (q && !q.near && b.stuck < 0.8) walk(b, q.x, q.z, dt, 0.7); else halt(b, dt, o ? Math.atan2(b.pos[0] - o.pos.x, b.pos[2] - o.pos.z) : null); return;
   }
   const p = chest(t, _d), dx = p.x - b.pos[0], dz = p.z - b.pos[2], d = Math.hypot(dx, dz), yaw = Math.atan2(-dx, -dz), off = Math.abs(wrap(yaw - b.yaw)), hi = p.y - b.pos[1], R = hi < b.rig.top ? b.rig.reachAt(hi) : 0;
   if (b.cool <= 0 && R && d < R + 0.7 && off < (b.id === 'rex' ? 0.9 : 0.7) && sees(b.pos[0] + dx / (d || 1) * Math.min(b.id === 'rex' ? 2.4 : 0, d * 0.4), b.pos[1] + k.eye, b.pos[2] + dz / (d || 1) * Math.min(b.id === 'rex' ? 2.4 : 0, d * 0.4), p, slackOf(t))) { set(b, BITE); return; }
@@ -199,7 +201,7 @@ function decide(b, dt) {
   else if (b.path) ({ x, z, near } = along(b));
   if (near) halt(b, dt, yaw); else walk(b, x, z, dt);
   // no way through after all: leave this one to the others for a while
-  b.stuck = Math.hypot(b.vel[0], b.vel[2]) < 0.7 ? b.stuck + dt : Math.max(0, b.stuck - dt * 2); if (b.stuck > 2.2) { b.skip.set(b.tgt, G.now() + 4); b.stuck = 0; b.think = 0; b.tgt = null; }
+  b.stuck = b.slow ? b.stuck + dt : Math.max(0, b.stuck - dt * 2); if (b.stuck > 2.2) { b.skip.set(b.tgt, G.now() + 4); b.stuck = 0; b.think = 0; b.tgt = null; }
 }
 const hungryNear = b => G.ents.some(e => !e.dead && wanted(e) && Math.hypot(e.pos.x - b.pos[0], e.pos.z - b.pos[2]) < 14);
 function jump(b, a, id) { set(b, LEAP, id); b.jump = a; b.from = b.pos.slice(); b.vel = a.v.slice(); b.yaw = Math.atan2(-a.v[0], -a.v[2]); }
@@ -240,7 +242,7 @@ function chips(b, e, n) {                              // bits of plastic fall o
 function act(b, dt) {
   const k = b.k, q = b.rig, c = b.c, t = b.t, e = b.tgt ? find(b.tgt) : null; if (!q) { b.tp = b.t; return; }
   if (b.st === TOY) { if (!q.asleep) q.toy(b.pos, b.yaw); return; }
-  c.pos = b.pos; c.yaw = b.yaw; c.vel = b.vel; c.wake = 1; c.reach = null; c.reachW = c.jaw = c.neck = c.head = c.shakeY = c.shakeR = c.crouch = c.tremble = 0; c.snap = false; c.air = b.st === LEAP; c.look = null;
+  c.pos = b.pos; c.yaw = b.yaw; c.vel = b.vel; c.wake = 1; c.reach = null; c.reachW = c.jaw = c.neck = c.head = c.shakeY = c.shakeR = c.crouch = c.tremble = 0; c.snap = false; c.air = b.st === LEAP || b.pos[1] > 0.5 && b.how !== 'climb' && dt > 0 && (b.lastY - b.pos[1]) / dt > 4; b.lastY = b.pos[1]; c.look = null;
   const eye = (o) => { if (!o) return; const p = chest(o); b.eyes = b.eyes || [p.x, p.y, p.z]; const s = ease(dt, 7); b.eyes[0] += (p.x - b.eyes[0]) * s; b.eyes[1] += (p.y + 0.3 - b.eyes[1]) * s; b.eyes[2] += (p.z - b.eyes[2]) * s; c.look = b.eyes; };
   if (b.st === WAKE) {
     if (t <= 0) { if (!q.asleep) q.toy(b.pos, b.yaw); b.tp = b.t; return; }
@@ -299,7 +301,7 @@ function begin(k, t = 0) {
   ev.phase = ON; ev.t = t; ev.k = k; ev.idle = 0; ev.eaten.clear(); ev.by.clear(); for (const b of B) { toToy(b); set(b, WAKE, null, t - b.k.delay); b.fed = 0; }
   if (t < 1) { if (btn) { _at.x = btn.s.x; _at.y = btn.s.y; _at.z = btn.s.z; G.SFX.at('power_on', _at, 1.4, { own: true, jit: 0 }); } say('The toys are alive. Run!', 'bad', 4.2); }
 }
-function trigger() { let n = claim.n; for (const e of G.ents) if (e.bs) n = Math.max(n, e.bs.n); claim.n = n + 1; claim.on = true; claim.lost = 0; begin(ev.k + 1); G.send(); }
+function trigger() { let n = claim.n; for (const e of G.ents) if (e.bs) n = Math.max(n, e.bs.n); claim.n = n + 1; claim.on = true; claim.alone = false; claim.lost = 0; begin(ev.k + 1); G.send(); }
 function finish() { if (ev.phase !== ON) return; ev.phase = END; ev.t = 0; for (const b of B) if (b.st !== TOY) set(b, ROAR, null); }
 function allHome() { B.forEach(toToy); if (cam.on) cam.b = null; }
 function over() { ev.phase = 0; ev.t = 0; light(1); }
@@ -310,28 +312,30 @@ function light(v) { if (v === lit || !kit) return; lit = v; kit.light(v); }
 function lamps() { if (!ev.phase) return light(1); const t = ev.t; light(ev.phase === ON ? (t < 1.2 ? stepped(FLICK, t) : 1) : t < 2.2 ? stepped(FLICK2, t) : t < 2.8 ? Math.max(0.0, 0.9 * (1 - sm(2.2, 2.45, t))) : sm(2.8, 3.35, t)); }
 function agree(dt) {                                   // who decides? see heli.js
   if (G.match.practice) { claim.on = true; return; }
-  let best = null; for (const e of G.ents) if (e.kind === 'remote' && !e.bot && e.bs && (!best || e.bs.n > best.bs.n || (e.bs.n === best.bs.n && e.id < best.id))) best = e; const s = best && best.bs;
+  const t = G.now(); if (t - (claim.at || t) > 1) { claim.on = claim.alone = false; claim.lost = -3; } claim.at = t;   // this phone was asleep: listen first
+  let best = null, people = false; for (const e of G.ents) if (e.kind === 'remote' && !e.bot && t - (e.bsAt || -99) < 1.5) { people = true; if (e.bs && (!best || e.bs.n > best.bs.n || (e.bs.n === best.bs.n && e.id < best.id))) best = e; } const s = best && best.bs;
+  if (claim.alone && people) { claim.alone = claim.on = false; claim.lost = 0; }   // heard somebody again: what they do counts
   if (s && (s.n > claim.n || (s.n === claim.n && (!claim.on || best.id < G.me.id)))) { claim.on = false; claim.n = s.n; claim.lost = 0; if (s.got) return; s.got = true; adopt(s); }
-  else if (!best && !claim.on && ev.phase && (claim.lost += dt) > 0.7) { claim.n++; claim.on = true; claim.lost = 0; for (const b of B) { b.net = null; b.think = 0; if (b.st === LEAP) { b.jump = null; b.pos[1] = Math.max(0, b.pos[1]); if (b.pos[1] < 3) b.pos[1] = 0; } } }
+  else if (!(s && s.n >= claim.n) && !claim.on && claim.n && (!ev.phase || B.every(b => b.rig)) && (claim.lost += dt) > 0.7) { claim.alone = !people; if (people) claim.n++; claim.on = true; claim.lost = 0; for (const b of B) { b.net = null; b.think = 0; if (b.st === LEAP) { b.jump = null; b.pos[1] = Math.max(0, b.pos[1]); if (b.pos[1] < 3) b.pos[1] = 0; } } }
 }
 function adopt(s) {                                    // news from the phone that decides
   if (s.phase === ON && (s.k !== ev.k || !ev.phase)) begin(s.k, s.t);
-  ev.k = s.k; if (!s.phase) { if (ev.phase) { allHome(); over(); } return; } if (!ev.phase) return;
+  ev.k = s.k; if (!s.phase) { if (ev.phase) { allHome(); over(); } return; } if (!ev.phase) return; for (const id of s.eaten) ev.eaten.add(id);
   if (s.phase === END && ev.phase === ON) { ev.phase = END; ev.t = s.t; } else if (Math.abs(s.t - ev.t) > 0.3) ev.t = s.t;
   s.b.forEach((q, i) => { const b = B[i]; if (!b || ev.phase === END && ev.t > HOME_T) return; b.net = q; q.age = 0; if (q.st === TOY) { if (b.st !== TOY) toToy(b); return; }
     if (q.st !== b.st || q.tgt !== b.tgt && q.st !== HUNT || q.t < b.t - 1) set(b, q.st, q.tgt, q.t); else { b.tgt = q.tgt; if (Math.abs(q.t - b.t) > 0.25) b.t = q.t; } });
 }
 function follow(b, dt) {                               // the other phones glide after it
   b.t += dt; const q = b.net; if (!q || b.st === TOY) return; q.age += dt; const a = Math.min(q.age, 0.25), s = ease(dt, 10), x = q.p[0] + q.v[0] * a, y = Math.max(0, q.p[1] + q.v[1] * a - (b.st === LEAP ? G9 / 2 * a * a : 0)), z = q.p[2] + q.v[2] * a;
-  if (Math.hypot(x - b.pos[0], y - b.pos[1], z - b.pos[2]) > 7) b.pos = [x, y, z]; else { b.pos[0] += q.v[0] * dt; b.pos[1] += q.v[1] * dt; b.pos[2] += q.v[2] * dt; b.pos[0] += (x - b.pos[0]) * s; b.pos[1] += (y - b.pos[1]) * s; b.pos[2] += (z - b.pos[2]) * s; }
+  if (Math.hypot(x - b.pos[0], y - b.pos[1], z - b.pos[2]) > 7) b.pos = [x, y, z]; else { b.pos[0] += q.v[0] * dt; b.pos[1] = Math.max(0, b.pos[1] + q.v[1] * dt); b.pos[2] += q.v[2] * dt; b.pos[0] += (x - b.pos[0]) * s; b.pos[1] += (y - b.pos[1]) * s; b.pos[2] += (z - b.pos[2]) * s; }
   b.vel[0] = q.v[0]; b.vel[1] = q.v[1]; b.vel[2] = q.v[2]; b.sp = Math.hypot(q.v[0], q.v[2]); b.yaw = wrap(b.yaw + wrap(q.yaw - b.yaw) * s);
 }
 function step(dt, simDt) {
   if (!live()) return; const M = G.match, run = claim.on || M.practice; for (const e of G.ents) { if (e.dead) e.wasDown = true; else if (e.wasDown || !e.upAt) { e.wasDown = false; e.upAt = G.now(); e.gone = false; if (e === G.me) cam.on = false; } }
+  if (way.match !== M) { way.match = M; if (window.VB_CTF && G.world.map.flags) VB_CTF.dbg.field('beast', btn ? btn.s.x : 0, 0, btn ? btn.s.z : 0); }   // the lion's grid takes a moment to build: at the start, not when somebody lands on the switch
   if (landed(simDt) && !ev.phase && !M.over && Date.now() >= M.def.t && B.every(b => b.rig)) trigger();
   agree(dt); const d = M.practice ? simDt : dt; if (!ev.phase || d <= 0) return; ev.t += d; bins();
   if (run) {
-    if (ev.phase === ON && ev.t > 0.16 && ev.t - d <= 0.16 && window.VB_CTF && G.world.map.flags) VB_CTF.dbg.field('beast', btn ? btn.s.x : 0, 0, btn ? btn.s.z : 0);   // the lion's grid takes a moment to build: now, while the light is out
     for (const b of B) if (!(ev.phase === END && ev.t >= HOME_T)) for (let left = d; left > 1e-4; left -= 0.034) decide(b, Math.min(left, 0.034)); apart(d);
     if (ev.phase === ON) {   // done? Everybody eaten, or only people left that nobody can get at
       const busy = B.some(b => b.st === WAKE || b.st === EAT || b.st === BITE || b.st === LEAP), left = G.ents.filter(wanted), after = B.some(b => b.tgt);
@@ -350,8 +354,8 @@ const cam = { on: false, b: null, at: 0, tilt: 0, pos: new V3(), to: new V3() };
 /* watching from the side how one is eaten; false = the usual view */
 function deathCam(c, dt, tilt) {
   const b = cam.b; if (!cam.on || !b || !live() || b.st === TOY) return false; mouthOf(b, _m); const big = b.id === 'rex', far = big ? 9.5 : 5;
-  if (!cam.at) {   // the side with the most room
-    let best = -1; for (const a of [0.9, -0.9, 1.4, -1.4, 0.45, -0.45, 2.1, -2.1]) { const x = b.pos[0] - Math.sin(b.yaw) * (big ? 3 : 0.8), z = b.pos[2] - Math.cos(b.yaw) * (big ? 3 : 0.8), y = b.pos[1] + (big ? 3.2 : 1.7), d = [-Math.sin(b.yaw + a), 0.06, -Math.cos(b.yaw + a)], L = Math.min(far, G.rayWorld([x, y, z], d, far + 0.5) - 0.5), s = L - Math.abs(a) * 0.4; if (s > best) { best = s; cam.pos.set(x + d[0] * L, y + d[1] * L, z + d[2] * L); } } cam.to.set(_m[0], _m[1], _m[2]);
+  if (!cam.at) {   // the side with the most room and nothing in front of its head
+    const f = big ? 3.8 : 1.4, H = _q.set(b.pos[0] - Math.sin(b.yaw) * f, b.pos[1] + (big ? 5.4 : 1.7), b.pos[2] - Math.cos(b.yaw) * f); let best = -99; for (const a of [0.9, -0.9, 1.4, -1.4, 0.45, -0.45, 2.1, -2.1]) { const x = b.pos[0] - Math.sin(b.yaw) * (big ? 3 : 0.8), z = b.pos[2] - Math.cos(b.yaw) * (big ? 3 : 0.8), y = b.pos[1] + (big ? 3.2 : 1.7), d = [-Math.sin(b.yaw + a), 0.06, -Math.cos(b.yaw + a)], L = Math.min(far, G.rayWorld([x, y, z], d, far + 0.5) - 0.5), s = L - Math.abs(a) * 0.4 - (sees(x + d[0] * L, y + d[1] * L, z + d[2] * L, H, 0.3) ? 0 : 5); if (s > best) { best = s; cam.pos.set(x + d[0] * L, y + d[1] * L, z + d[2] * L); } } cam.to.set(_m[0], _m[1], _m[2]);
   }
   cam.at += dt; cam.to.lerp(_p.set(_m[0], _m[1] * 0.75 + b.pos[1] * 0.25, _m[2]), ease(dt, 5)); c.position.copy(cam.pos); c.lookAt(cam.to); cam.tilt += (tilt - cam.tilt) * ease(dt, 6); c.rotateX(-cam.tilt); return true;
 }
@@ -365,7 +369,7 @@ function flee(b) {                                     // bots run from them: wh
 }
 
 /* ---------------- into the room ---------------- */
-W.hooks.end.push(m => { B.length = 0; btn = null; kit = null; lit = 1; ev.phase = 0; way.key = ''; way.g = {}; if (!G || !m.beasts) return; m.beasts.forEach((h, i) => { if (WHO[h.k]) { const b = animal(B.length, h); b.boxes = G.world.boxes.filter(r => r.beast === i + 1); B.push(b); } }); btn = switchBox(); });
+W.hooks.end.unshift(m => { B.length = 0; btn = null; kit = null; lit = 1; ev.phase = 0; way.key = ''; way.g = {}; if (!G || !m.beasts) return; m.beasts.forEach((h, i) => { if (WHO[h.k]) { const b = animal(B.length, h); b.boxes = G.world.boxes.filter(r => r.beast === i + 1); B.push(b); } }); btn = switchBox(); RIG.load(m.room, W.unpackRoom); });   // before the hook in room.js, which may call W.onRoom below at once
 const on0 = W.onRoom; W.onRoom = (m, g, plastic, K) => {
   if (on0) on0(m, g, plastic, K); if (!m.beasts || !K || !G) return; kit = K; lit = 1;
   if (btn) {   // the red rocker of the power strip
@@ -397,7 +401,7 @@ window.VB_BEASTS = {
   init(g) { G = g; }, step, frame, flee, deathCam, rattle,
   /* my soldier is being eaten: the panel to choose a class waits until that is over */
   get dinner() { const b = cam.b; return !!(cam.on && b && b.st === EAT && b.t < b.k.hide + 0.45 && live()); },
-  reset() { B.forEach(b => { if (b.st !== TOY || !b.solid) toToy(b); }); over(); ev.k = 0; ev.eaten.clear(); ev.by.clear(); claim.n = 0; claim.on = false; claim.lost = 0; press.air = 0; cam.on = false; cam.b = null; shake = 0; msgT = 0; const el = $('beastMsg'); if (el) el.className = ''; },
+  reset() { B.forEach(b => { if (b.st !== TOY || !b.solid) toToy(b); }); over(); ev.k = 0; ev.eaten.clear(); ev.by.clear(); claim.n = 0; claim.on = claim.alone = false; claim.lost = claim.at = 0; press.air = 0; cam.on = false; cam.b = null; shake = 0; msgT = 0; const el = $('beastMsg'); if (el) el.className = ''; },
   hud(dt) { if (msgT > 0 && (msgT -= dt) <= 0) { const el = $('beastMsg'); if (el) el.className = ''; } },
   /* for the kill list: which one had this soldier for lunch a moment ago */
   ate(e) { const q = ev.by.get(e.id); return q && G.now() - q.at < 3 ? q.b.k.name : null; },
@@ -405,13 +409,13 @@ window.VB_BEASTS = {
   ray(o, d, max) { let best = -1; if (ev.phase) for (const b of B) if (b.rig && !b.solid) { const t = b.rig.ray(o, d, best < 0 ? max : best); if (t >= 0) best = t; } return best; },
   /* online: what this phone sends, and what the others sent */
   presence() {
-    if (!live() || !claim.on || !claim.n || G.match.practice) return null;
-    return { bs: [claim.n, ev.k, ev.phase, r2(ev.t), ev.phase ? B.map(b => b.st === TOY ? [0] : [b.st, r2(b.t), r2(b.pos[0]), r2(b.pos[1]), r2(b.pos[2]), r2(b.yaw), r2(b.vel[0]), r2(b.vel[1]), r2(b.vel[2]), b.tgt || 0]) : 0] };
+    if (!live() || !claim.on || claim.alone || !claim.n || G.match.practice) return null;
+    return { bs: [claim.n, ev.k, ev.phase, r2(ev.t), ev.phase ? B.map(b => b.st === TOY ? [0] : [b.st, r2(b.t), r2(b.pos[0]), r2(b.pos[1]), r2(b.pos[2]), r2(b.yaw), r2(b.vel[0]), r2(b.vel[1]), r2(b.vel[2]), b.tgt || 0]) : 0, ev.phase ? [...ev.eaten].slice(-16) : 0] };
   },
   read(e, pr) {
-    const q = pr.bs; e.bs = null; if (!Array.isArray(q) || !Number.isFinite(q[0]) || !Number.isFinite(q[1]) || q[0] < 1 || q[0] > 1e6) return; const m = G.world.map.bounds || [-60, -60, 60, 60];
+    const q = pr.bs; e.bs = null; e.bsAt = G.now(); if (!Array.isArray(q) || !Number.isFinite(q[0]) || !Number.isFinite(q[1]) || q[0] < 1 || q[0] > 1e6) return; const m = G.world.map.bounds || [-60, -60, 60, 60];
     const L = Array.isArray(q[4]) ? q[4].slice(0, 8).map(a => { if (!Array.isArray(a) || !Number.isInteger(a[0]) || a[0] < TOY || a[0] > ROAR) return { st: TOY }; if (a[0] === TOY) return { st: TOY }; if (!a.slice(1, 9).every(Number.isFinite) || a.length < 9) return { st: TOY }; return { st: a[0], t: clamp(a[1], -9, 99), p: [clamp(a[2], m[0], m[2]), clamp(a[3], 0, 40), clamp(a[4], m[1], m[3])], yaw: a[5], v: [clamp(a[6], -25, 25), clamp(a[7], -40, 40), clamp(a[8], -25, 25)], tgt: typeof a[9] === 'string' ? a[9].slice(0, 64) : null, age: 0 }; }) : [];
-    e.bs = { n: Math.floor(q[0]), k: clamp(q[1] | 0, 0, 1e6), phase: q[2] === ON || q[2] === END ? q[2] : 0, t: clamp(+q[3] || 0, 0, 200), b: L };
+    e.bs = { n: Math.floor(q[0]), k: clamp(q[1] | 0, 0, 1e6), phase: q[2] === ON || q[2] === END ? q[2] : 0, t: clamp(+q[3] || 0, 0, 200), b: L, eaten: Array.isArray(q[5]) ? q[5].slice(0, 16).filter(x => typeof x === 'string').map(x => x.slice(0, 64)) : [] };
   },
   get on() { return ev.phase > 0; }, all: B,
   dbg: { ev, claim, trigger, way, flood: b => flood(b), choose, TOY, WAKE, HUNT, LEAP, BITE, EAT, ROAR, get button() { return btn; }, finish, cam, WHO },

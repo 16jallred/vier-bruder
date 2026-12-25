@@ -100,7 +100,7 @@ class Beast {
   toy(pos, yaw) {
     Object.assign(this, { ph: 0, w: 0, vf: 0, vs: 0, om: 0, go: 0, bobT: 0, hy: this.y0[this.ix.head], hp: this.p0[this.ix.head], hyV: 0, hpV: 0, gy: null, dip: 0, t: 0, airW: 0, reachP: 0, reachY: 0, shift: 0, lastYaw: null, jaw: 0, neckUp: 0, tilt: 0 });
     this.tw = this.tail.map(i => ({ y: this.y0[i], v: 0, p: 0, pv: 0 }));
-    for (const l of this.legs) { l.sw = false; l.w = 0; l.pos[0] = null; }
+    this.nextStep = 0; this.wasGo = false; for (const l of this.legs) { l.sw = l.inAir = false; l.w = l.hold = 0; l.pos[0] = l.g1 = null; }
     this.asleep = true; const b = this.sk.boneMatrices; for (let i = 0; i < this.n; i++) for (let c = 0; c < 16; c++) b[i * 16 + c] = c % 5 ? 0 : 1; this.sk.update();
     for (let i = 0; i < this.n; i++) { this.G[i].set([1, 0, 0, 0, 1, 0, 0, 0, 1]); this.P[i] = this.J[i].slice(); }
     if (pos) { this.root.position.set(pos[0], pos[1], pos[2]); this.root.rotation.y = yaw; this.root.updateMatrixWorld(true); }
@@ -132,7 +132,7 @@ class Beast {
     if (moving && !this.wasGo) { let far = 0, bi = 0; this.legs.forEach((l, i) => { const m = this.toModel(this.v, l.pos, c), d = ((m[2] - l.foot[1]) * this.vf - (m[0] - l.foot[0]) * this.vs) / (sp || 1) + 0.01 * i; if (d > far || !i) { far = d; bi = i; } }); this.ph = duty + off(0, bi); }
     this.wasGo = moving; if (moving) this.ph = frac(this.ph + f * dt);
     let up = 0; for (const l of this.legs) if (l.sw) up++;
-    const wx = c.vel[0], wz = c.vel[2], want = (l, tr) => {   // where this foot should come down, tr seconds from now
+    const wx = -this.vf * sy + this.vs * cy, wz = -this.vf * cy - this.vs * sy, want = (l, tr) => {   // where this foot should come down, tr seconds from now
       const a = c.yaw + this.om * tr, ca = Math.cos(a), sa = Math.sin(a), half = f ? Tst * 0.5 : 0, x = l.foot[0] * (1 - 0.35 * run * (k.two ? 1 : 0.2)), z = l.foot[1], rx = x * ca + z * sa, rz = -x * sa + z * ca;
       return [c.pos[0] + wx * (tr + half) + rx + this.om * rz * half, c.pos[2] + wz * (tr + half) + rz - this.om * rx * half, a + this.om * half];
     };
@@ -143,10 +143,10 @@ class Beast {
       if (!l.sw) {
         const ph = frac(this.ph - off(l, i) + 1); let start = moving && ph >= duty && ph < duty + (1 - duty) * 0.7 && !(l.hold > this.t);
         if (!moving && c.wake > 0.5 && up < (k.two ? 1 : 1)) { const q = want(l, 0), d = Math.hypot(q[0] - l.pos[0], q[1] - l.pos[2]), a = Math.abs(wrap(q[2] - l.yaw)); if ((d > 0.13 * h || a > 0.5) && this.t > (this.nextStep || 0)) { start = true; this.nextStep = this.t + Tsw * 0.9; } }
-        if (start) { l.sw = true; l.s = 0; l.from[0] = l.pos[0]; l.from[1] = l.pos[1]; l.from[2] = l.pos[2]; l.fromYaw = l.yaw; l.fromG = l.gy; l.ang1 = l.ang; up++; l.lift = (moving ? lerp(0.6, 1, run) : 0.45) * k.lift * h; }
+        if (start) { l.sw = true; l.s = 0; l.g1 = null; l.from[0] = l.pos[0]; l.from[1] = l.pos[1]; l.from[2] = l.pos[2]; l.fromYaw = l.yaw; l.fromG = l.gy; l.ang1 = l.ang; up++; l.lift = (moving ? lerp(0.6, 1, run) : 0.45) * k.lift * h; }
       }
       if (l.sw) {
-        l.s += dt / Tsw; const s = Math.min(1, l.s), q = want(l, (1 - s) * Tsw), g = this.gt = c.ground(q[0], q[1], c.pos[1] + 0.35 * h), u = s * s * (3 - 2 * s) * 0.65 + s * 0.35;
+        l.s += dt / Tsw; const s = Math.min(1, l.s), q = want(l, (1 - s) * Tsw), g1 = c.ground(q[0], q[1], c.pos[1] + 0.35 * h), g = this.gt = l.g1 = l.g1 == null ? g1 : l.g1 + (g1 - l.g1) * ease(dt, 22), u = s * s * (3 - 2 * s) * 0.65 + s * 0.35;
         l.gy = lerp(l.fromG, g, sm(0.15, 0.75, s)); l.pos[0] = lerp(l.from[0], q[0], u); l.pos[2] = lerp(l.from[2], q[1], u); l.pos[1] = l.gy + l.ballH + (l.from[1] - l.fromG - l.ballH) * (1 - s) + (l.lift + 0.5 * Math.max(0, g - l.fromG)) * Math.sin(Math.PI * Math.pow(s, 0.85));
         l.yaw = l.fromYaw + wrap(q[2] - l.fromYaw) * u; if (l.w < 1) l.w = Math.max(l.w, sm(0, 0.8, s));
         if (l.s >= 1) { l.sw = false; l.pos[1] = l.gy + l.ballH; l.w = 1; l.hold = this.t + 0.4 * Math.min(Tst, 0.5); if (c.step) c.step(l, l.pos[0], l.gy, l.pos[2], moving ? 0.55 + 0.45 * run : 0.35); }
