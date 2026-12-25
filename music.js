@@ -3,7 +3,7 @@
    Another track: replace music/menu.mp3 and set LOOP to where its loop starts and ends (seconds after its first sound). */
 (function () {
 'use strict';
-const SRC = 'music/menu.mp3', LOOP = [10.6669, 80.0003];   // the file repeats itself around both points, so the jump can't be heard
+const SRC = 'music/menu.mp3', LOOP = [6.3157, 88.4207];   // the file repeats itself around both points, so the jump can't be heard
 let AC = null, out = null, talk = null, file = null, net = null, buf = null, job = null, first = 0;
 let want = false, drop = false, src = null, vol = 0.7, at = 0, t0 = 0, busy = 1, tries = 0;
 const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
