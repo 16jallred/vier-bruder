@@ -97,15 +97,18 @@ function fill(r) {
 let active = null;
 
 /* ---------- shader pieces ---------- */
+const v4s = n => Array.from({ length: n }, () => new V4(0, -99, 0, 0));
 const U = {   // shared by everything on the map
   rLM: { value: null }, rPB: { value: null }, rHF: { value: null }, rDT: { value: null }, rFL: { value: null },
   rSun: { value: new V3(-0.5554, 0.5554, -0.6172).normalize() }, rSunC: { value: new V3(4.6, 3.35, 2.05) }, rExp: { value: 1 }, rEM: { value: 4 }, rHQ: { value: 1 }, rT: { value: 0 },
   rFeet: { value: Array.from({ length: NF }, () => new V4(0, -99, 0, 0)) }, rFN: { value: 0 }, rPl: { value: new T.Color(PLASTIC) }, rPlG: { value: new T.Color(PLASTIC) }, rPlT: { value: new T.Color(TAN) },
   rHe: { value: [new V4(0, -99, 0, 0), new V4(0, -99, 0, 0)] }, rHd: { value: [new V4(1, 0, 0, 0), new V4(1, 0, 0, 0)] },   // the helicopters: x y z and how solid (0 = none); heading, tan or not
+  // the toy animals (beasts.js): where, how dark the shadow; heading, half length, half width; their body as an egg: half sizes, height of its middle; its colour; their feet
+  rBe: { value: v4s(4) }, rBd: { value: v4s(4) }, rBm: { value: v4s(4) }, rBc: { value: Array.from({ length: 4 }, () => new V3()) }, rBf: { value: v4s(16) },
 };
 const COMMON = `
 uniform sampler2D rLM; uniform sampler2D rPB; uniform sampler2D rHF; uniform sampler2D rDT; uniform sampler2D rFL;
-uniform vec3 rSun; uniform vec3 rSunC; uniform float rExp; uniform float rEM; uniform float rHQ; uniform float rT; uniform vec4 rFeet[8]; uniform int rFN; uniform vec3 rPl; uniform vec3 rPlG; uniform vec3 rPlT; uniform vec4 rHe[2]; uniform vec4 rHd[2];
+uniform vec3 rSun; uniform vec3 rSunC; uniform float rExp; uniform float rEM; uniform float rHQ; uniform float rT; uniform vec4 rFeet[8]; uniform int rFN; uniform vec3 rPl; uniform vec3 rPlG; uniform vec3 rPlT; uniform vec4 rHe[2]; uniform vec4 rHd[2]; uniform vec4 rBe[4]; uniform vec4 rBd[4]; uniform vec4 rBm[4]; uniform vec3 rBc[4]; uniform vec4 rBf[16];
 varying vec3 vRW;
 vec3 rLin(vec3 c){ return c*(c*(c*0.305306011+0.682171111)+0.012522878); }
 float rWin(float t, float u, float y, float u0, float u1){
@@ -135,6 +138,11 @@ float rFeetDark(vec3 p){ float o=1.0;
   for(int i=0;i<8;i++){ if(i>=rFN) break; vec4 f=rFeet[i]; float h=f.y-p.y; vec2 d=p.xz-f.xz; o*=1.0-0.62*exp(-dot(d,d)/0.13)*smoothstep(0.7,0.0,h)*smoothstep(-1.4,-0.2,h); }
   for(int i=0;i<2;i++){ vec4 H=rHe[i]; if(H.w<=0.0) continue; vec4 D=rHd[i]; float h=H.y-p.y; vec2 d=p.xz-H.xz; float a=dot(d,D.xy), b=dot(d,vec2(-D.y,D.x)), w=1.0+max(h,0.0)*0.55; float bd=exp(-(b*b/(1.5*w)+pow(max(abs(a-0.4)-1.6,0.0),2.0)/(1.6*w))), bm=exp(-(b*b/(0.35*w)+pow(max(abs(a+4.6)-2.8,0.0),2.0)/(0.8*w)))*0.45; o*=1.0-(0.70*bd+0.70*bm*(1.0-bd))*H.w*step(-0.1,h)/(1.0+0.16*max(h,0.0)); }
   return o; }
+float rBeasts(vec3 p){ float o=1.0;   // the toy animals: a soft shadow under the body, a darker one round every foot
+  for(int i=0;i<4;i++){ vec4 B=rBe[i], D=rBd[i]; vec2 d=p.xz-B.xz; float h=p.y-B.y, r=D.z*1.7; if(B.w<=0.0||dot(d,d)>r*r||h<-1.5||h>3.0) continue;
+    float a=dot(d,D.xy)/D.z, b=dot(d,vec2(-D.y,D.x))/D.w; o*=1.0-B.w*exp(-(a*a*2.6+b*b*1.9))*smoothstep(2.6,0.4,h);
+    for(int j=0;j<4;j++){ vec4 F=rBf[i*4+j]; if(F.w<=0.0) continue; vec2 e=p.xz-F.xz; float q=F.y-p.y; o*=1.0-0.62*exp(-dot(e,e)/(F.w*F.w))*smoothstep(1.3,0.0,q)*smoothstep(-0.9,-0.1,q); } }
+  return o; }
 vec3 rTone(vec3 x){ x*=rExp; x=pow(clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0),vec3(1.0/2.2)); x=mix(vec3(dot(x,vec3(0.3,0.59,0.11))),x,1.05); return x*mix(vec3(1.02,0.99,0.95),vec3(1.0,0.985,0.94),x.g); }
 `;
 const OCT = 'vec3 rOct(vec2 e){ e=e*2.0-1.0; vec3 n=vec3(e.x,1.0-abs(e.x)-abs(e.y),e.y); if(n.y<0.0) n.xz=(1.0-abs(n.zx))*vec2(n.x>=0.0?1.0:-1.0,n.z>=0.0?1.0:-1.0); return normalize(n); }\n';
@@ -152,7 +160,7 @@ const LIGHT = `
 #endif
     rS=sh*rNL;
   }
-  float rFD=rFeetDark(vRW); rE*=rFD;
+  float rFD=rFeetDark(vRW)*RBEAST; rE*=rFD;
   vec3 rC=rD*(rE+rSunC*rS);
   if(rS>0.001){ vec3 h=normalize(rV+rSun); float nh=max(dot(rN,h),0.0),a=rR*rR,d=nh*nh*(a*a-1.0)+1.0,vh=max(dot(rV,h),0.0); float D=a*a/(3.14159*d*d), k=a*0.5, G=0.25/((rNV*(1.0-k)+k)*(rNL*(1.0-k)+k)); rC+=rSunC*rS*3.14159*min(D*G,12.0)*(rF0+(1.0-rF0)*pow(1.0-vh,5.0)); }
   vec3 rRf=reflect(-rV,rN); vec3 rL=vec3(0.0);
@@ -172,6 +180,7 @@ const FLOORREF = `
     vec2 rd=rRf.xz; float rl=max(dot(rd,rd),1e-4);
     for(int i=0;i<8;i++){ if(i>=rFN) break; vec4 f=rFeet[i]; vec2 d=f.xz-vRW.xz; float s=dot(d,rd)/rl; if(s<0.0) continue; float y=vRW.y+rRf.y*s-f.y, m=length(d-rd*s); float k=smoothstep(0.40,0.16,m)*step(-0.05,y)*smoothstep(1.86,1.6,y)*smoothstep(0.0,0.25,s); hc=mix(hc,rLin(f.w>1.5?rPlT:rPlG)*(rE*1.2+0.05),k); cov=mix(cov,1.0,k); }
     for(int i=0;i<2;i++){ vec4 H=rHe[i]; if(H.w<=0.0) continue; vec4 D=rHd[i]; vec3 rm=vec3(1.25,1.15,2.9), o3=vRW-vec3(H.x,H.y+1.75,H.z), q=vec3(dot(o3.xz,vec2(-D.y,D.x)),o3.y,dot(o3.xz,D.xy)-0.6)/rm, e=vec3(dot(rRf.xz,vec2(-D.y,D.x)),rRf.y,dot(rRf.xz,D.xy))/rm; float qe=dot(q,e), ee=dot(e,e), m2=dot(q,q)-qe*qe/ee; float k=smoothstep(1.05,0.75,m2)*step(qe,0.0)*H.w; hc=mix(hc,rLin(D.z>0.5?rPlT:rPlG)*(rE*1.1+0.05),k); cov=mix(cov,1.0,k); }
+    for(int i=0;i<4;i++){ vec4 H=rBe[i], D=rBd[i], M=rBm[i]; if(H.w<=0.0||rRf.y<0.02) continue; vec3 o3=vRW-vec3(H.x,M.w,H.z), q=vec3(dot(o3.xz,vec2(-D.y,D.x)),o3.y,dot(o3.xz,D.xy))/M.xyz, e=vec3(dot(rRf.xz,vec2(-D.y,D.x)),rRf.y,dot(rRf.xz,D.xy))/M.xyz; float qe=dot(q,e), ee=dot(e,e), m2=dot(q,q)-qe*qe/ee; float k=smoothstep(1.1,0.6,m2)*step(qe,0.0); hc=mix(hc,rBc[i]*(rE*1.2+0.05),k); cov=mix(cov,1.0,k); }
     rL=mix(rL*rO,hc/max(cov,0.001),cov); rO=1.0;
   }
 `;
@@ -220,11 +229,12 @@ function patch(m, k, o = {}) {
       b = `\n  vec4 rp=rProbe(vRW); vec3 rn0=inverseTransformDirection(normal,viewMatrix), wa=normalize(vec3(-22.0,44.0,-44.0)-vRW), wb=normalize(vec3(-50.0,44.0,0.0)-vRW);
   vec3 rE=rp.rgb*1.15*(0.60+0.62*max(0.0,dot(rn0,wa))+0.42*max(0.0,dot(rn0,wb))+0.18*rn0.y+0.05); float rSV=rp.a*rGate(vRW); float rGl=0.0;`;
       if (o.ao) b += '\n  rE*=diffuseColor.g; roughnessFactor=mix(0.62,0.30,diffuseColor.b); metalnessFactor=0.0; diffuseColor.rgb=vec3(1.0);';
+      else if (o.bump) b += `\n  { float h=dot(diffuseColor.rgb,vec3(0.33)); normal=rBump(-vViewPosition,normal,h,${o.bump.toFixed(3)}); }`;   // scales and fur a little raised
       else if (!o.keep) b += '\n  roughnessFactor=' + (o.rough || 0.34).toFixed(3) + '; metalnessFactor=0.0;';
     }
     f = COMMON + BUMP + (st && !fl ? OCT.replace('rOct(', 'rOct(') : '') + 'varying vec4 vRN; varying vec4 vRC; varying vec4 vRL;\n' + f;
     const i0 = f.indexOf('#include <lights_physical_fragment>'), i1 = f.indexOf('#include <tonemapping_fragment>');
-    f = f.slice(0, i0) + b.replace('abs(rOctN)', 'abs(rOct(vRN.xy))') + LIGHT.replace('RFLOOR', fl ? FLOORREF : '') + f.slice(i1);
+    f = f.slice(0, i0) + b.replace('abs(rOctN)', 'abs(rOct(vRN.xy))') + LIGHT.replace('RFLOOR', fl ? FLOORREF : '').replace('RBEAST', st ? 'rBeasts(vRW)' : '1.0') + f.slice(i1);
     f = f.replace('#include <map_fragment>', (st ? '' : '#include <map_fragment>')).replace('#include <color_fragment>', '#include <color_fragment>').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>')
       .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>' + a);
     sh.fragmentShader = f;
@@ -307,7 +317,7 @@ function build(r, m, g, anim) {
   });
   const fg = new T.PlaneGeometry(100, 88); fg.rotateX(-Math.PI / 2); const fl = new T.Mesh(fg, r.mats.floor); fl.receiveShadow = true; room.add(fl);
   if (!r.heli) r.heli = [['rPlG', '#8fb07a'], ['rPlT', '#c9b184']].map(([ao, color]) => ({ mat: patch(std({ envMap: env, vertexColors: true }), 'dyn', { ao }), glass: patch(std({ envMap: env, color, roughness: 0.06, transparent: true, opacity: 0.20, depthWrite: false, side: T.DoubleSide }), 'dyn', { keep: true }) }));   // green, tan
-  if (W.onRoom) W.onRoom(m, g, r.heli);
+  if (W.onRoom) W.onRoom(m, g, r.heli, { std, patch, env, U, light(v) { U.rExp.value = (m.exposure || 1) * v; } });
   outside(room, X); if (hq) { shafts(room, anim); dust(room, anim); }
   anim.push(t => { U.rT.value = t; });
 }
@@ -373,6 +383,6 @@ W.frame = (list, menu) => {
 // fetch the files quietly while people sit in the menu, so a friend who picks this map does not keep the others waiting
 addEventListener('load', () => setTimeout(async () => {
   const c = navigator.connection; if (c && (c.saveData || /2g/.test(c.effectiveType || ''))) return;
-  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.room && !rooms[m.room]) for (const f of ['room.json', 'floor.jpg', 'oak.jpg', 'pale.jpg', 'rug.jpg', 'plaid.jpg', 'art.jpg', 'scan.jpg', 'detail.jpg', 'env.jpg', ...(m.helis ? ['heli.json'] : [])]) { try { await (await fetch(m.room + f)).arrayBuffer(); } catch (e) { return; } }
+  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.room && !rooms[m.room]) for (const f of ['room.json', 'floor.jpg', 'oak.jpg', 'pale.jpg', 'rug.jpg', 'plaid.jpg', 'art.jpg', 'scan.jpg', 'detail.jpg', 'env.jpg', ...(m.helis ? ['heli.json'] : []), ...(m.beasts ? ['beasts.json', 'rex.jpg', 'zoo.jpg'] : [])]) { try { await (await fetch(m.room + f)).arrayBuffer(); } catch (e) { return; } }
 }, 9000));
 })();

@@ -44,9 +44,9 @@ function rectDist(b, x, z) {                           // from a point to a box 
 
 /* ---------------- pieces that fly off ---------------- */
 const bits = []; let bitGeo = null;
-function shard(p, mat, vel) {
+function shard(p, mat, vel, size = 1) {
   bitGeo = bitGeo || new T.BoxGeometry(1, 1, 1); const n = bitGeo.attributes.position.count; if (!bitGeo.attributes.color) { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = 0.5; a[i * 3 + 1] = a[i * 3 + 2] = 1; } bitGeo.setAttribute('color', new T.BufferAttribute(a, 3)); }
-  const m = new T.Mesh(bitGeo, mat), r = () => Math.random() * 2 - 1; m.scale.set(0.12 + Math.random() * 0.8, 0.05 + Math.random() * 0.12, 0.1 + Math.random() * 0.4); m.position.copy(p).add(new V3(r(), r() * 0.6, r() * 2)); m.castShadow = true; G.scene.add(m);
+  const m = new T.Mesh(bitGeo, mat), r = () => Math.random() * 2 - 1; m.scale.set(0.12 + Math.random() * 0.8, 0.05 + Math.random() * 0.12, 0.1 + Math.random() * 0.4).multiplyScalar(size); m.position.copy(p).add(new V3(r(), r() * 0.6, r() * 2)); m.castShadow = true; G.scene.add(m);
   bits.push({ m, v: new V3(r() * 7, 3 + Math.random() * 7, r() * 7).add(vel), w: new V3(r() * 9, r() * 9, r() * 9), t: 2.4 + Math.random() });
 }
 function stepBits(dt) {
@@ -397,6 +397,8 @@ window.VB_HELI = {
       e.hv[h[0]] = { n: h[1], p: [c(h[2], -60, 60), c(h[3], -1, 80), c(h[4], -60, 60)], v: [c(h[5], -30, 30), c(h[6], -30, 30), c(h[7], -30, 30)], r: [h[8], c(h[9], -1, 1), c(h[10], -1, 1)], spin: c(h[11], 0, 1), hp: c(h[12], 0, HP), w: c(h[13], 0, BACK_AFTER), land: !!h[14], by: typeof h[15] === 'string' ? h[15] : null, age: 0 };
     }
   },
+  /* a bit of plastic that flies off somebody (beasts.js); side 2 = tan */
+  shard(p, side, vel, size) { const h = H.find(h => h.model && (h.pad.side === 2) === (side === 2)); if (h && bits.length < 60) shard(p, h.model.mat, vel, size); },
   HP, all: H, get s() { return cur() && cur().s; }, get claim() { return cur() && cur().claim; }, get matrix() { return cur().M; }, get inverse() { return cur().MI; }, get on() { return !!cur() && !(cur().s.wreck > 0); }, get model() { return cur() && cur().model; },
   dbg: { CY, HULL, fly: dt => cur().fly(dt), toPad: () => cur().toPad(), act: o => cur().act(o), options: () => { choose(); return state.opt; }, get cols() { return cur().cols; } },
 };

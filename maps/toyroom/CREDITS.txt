@@ -7,7 +7,8 @@ and letters on them are original.
 3D-scanned toys and household items: "Google Scanned Objects" by Google Research, licensed under
 Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/),
 https://research.google/blog/scanned-objects-by-google-research-a-dataset-of-3d-scanned-common-household-items/
-Changed for this game: fewer triangles, smaller pictures, some recoloured. Items used:
+Changed for this game: fewer triangles, smaller pictures, some recoloured; the three dinosaurs and the lion got a skeleton,
+a mouth with teeth, a tongue and eyes so that they can move (beasts.json, rex.jpg, zoo.jpg). Items used:
   Dino_3, Dino_4, Dino_5, SCHOOL_BUS, ROAD_CONSTRUCTION_SET, FIRE_ENGINE, SORTING_TRAIN, STACKING_RING,
   Weisshai_Great_White_Shark, Schleich_African_Black_Rhino, Schleich_Lion_Action_Figure, HeavyDuty_Flashlight,
   Mens_Striper_Sneaker_in_White_rnp8HUli59Y, Jansport_School_Backpack_Blue_Streak, Racoon, Elephant,
