@@ -115,7 +115,7 @@ function buildHud() {
   const hud = $('hud'); if (!hud || sign.A) return;
   for (const t of TEAMS) {
     const d = document.createElement('div'); d.className = 'fsign hide'; d.innerHTML = `<div class="fi">${FLAG}</div><b></b><span></span>`;
-    hud.insertBefore(d, hud.firstChild); sign[t] = { el: d, b: d.children[1], s: d.children[2], key: '' };
+    $('feed').after(d); sign[t] = { el: d, b: d.children[1], s: d.children[2], key: '' };
   }
   const m = document.createElement('div'); m.id = 'flagMsg'; m.setAttribute('role', 'status'); hud.appendChild(m);
   bar = {}; for (const [k, near] of [['us', 'scoreL'], ['them', 'scoreR']]) { const i = document.createElement('i'); i.className = 'fbar hide'; i.innerHTML = FLAG; const s = $(near); if (k === 'us') s.before(i); else s.after(i); bar[k] = { el: i, key: '' }; }
@@ -125,12 +125,12 @@ const _p = new V3();
 function hud(dt) {
   const c = st(), me = G.me; if (!sign.A) buildHud();
   if (msgT > 0 && (msgT -= dt) <= 0) $('flagMsg').className = '';
-  if (!c || !me) { if (sign.on) { sign.on = false; TEAMS.forEach(t => sign[t].el.classList.add('hide')); bar.us.el.classList.add('hide'); bar.them.el.classList.add('hide'); $('flagMsg').className = ''; msgT = 0; } return; }
-  sign.on = true;
+  if (!c || !me) { if (sign.on) { sign.on = false; TEAMS.forEach(t => sign[t].el.classList.add('hide')); bar.us.el.classList.add('hide'); bar.them.el.classList.add('hide'); $('flagMsg').className = ''; msgT = 0; bar.us.key = bar.them.key = sign.A.key = sign.B.key = ''; } return; }
+  sign.on = true; first = null;
   const W = innerWidth, H = innerHeight, cam = G.camera, k = 1 / Math.tan(cam.fov * Math.PI / 360), mineT = flagOf(me);
   for (const t of TEAMS) {
     const f = c.flags[t], own = t === me.team, s = sign[t], by = f.st === CARRIED ? find(f.id) : null, I = by === me;
-    let label, cls = own ? 'us' : 'them', show = !G.match.over;
+    let label, cls = own ? 'us' : 'them', show = !G.match.over && Date.now() >= G.match.def.t;   // not over the countdown
     if (I) { const ok = c.flags[me.team].st === HOME; label = ok ? 'Bring it here' : 'Get your flag back first'; cls = ok ? 'gold' : 'gold wait'; const q = spot(me.team); _p.set(q.x, (q.y || 0) + 3.9, q.z); }
     else if (by) { label = own ? 'Stop ' + short(by) : 'Protect ' + short(by); cls = own ? 'them' : 'us'; const q = by.model.root.position; _p.set(q.x, by.pos.y + G.tallOf(by) + 1.15, q.z); }
     else if (f.st === CARRIED) show = false;   // its carrier is not known on this phone yet
@@ -143,17 +143,25 @@ function hud(dt) {
   }
 }
 const short = e => e.name.replace(/ \(bot\)$/, '').slice(0, 12);
+let first = null, ammo = null, ammoAt = -9;   // the sign already standing at an edge; where the ammunition panel is
 const touchOn = () => { const t = $('touch'); return !!t && t.classList.contains('on'); };
 function place(s, show, label, cls, color, W, H, k, cam, me, calm) {
   if (!show) { if (s.key !== '-') { s.key = '-'; s.el.className = 'fsign hide'; } return; }
   const far = Math.max(0, Math.round(Math.hypot(_p.x - me.pos.x, _p.z - me.pos.z)));
   _p.applyMatrix4(cam.matrixWorldInverse);
   const z = -_p.z, inFront = z > 0.2, touch = touchOn(), x0 = touch ? Math.max(64, W * 0.2) : 64, x1 = touch ? W * 0.77 : W - 64;   // on a phone the sides belong to the buttons
-  let x = inFront ? W / 2 + _p.x / z * k * H / 2 : _p.x >= 0 ? 1e6 : -1e6, y = inFront ? H / 2 - _p.y / z * k * H / 2 : 0;
-  const edge = x < x0 ? 'lt' : x > x1 ? 'rt' : ''; if (edge) y = touch ? 112 : clamp(inFront ? y : H * 0.42, H * 0.3, H * 0.5);
-  x = clamp(x, x0, x1); y = clamp(y, 112, H * 0.7);
-  const mid = Math.hypot(x - W / 2, y - H / 2) < 90, key = label + '|' + cls + '|' + color + '|' + edge + '|' + (mid ? 1 : 0) + (calm ? 1 : 0) + (me.dead ? 1 : 0) + '|' + far;
-  if (s.key !== key) { s.key = key; s.el.className = 'fsign ' + cls + (edge ? ' ' + edge : '') + (mid ? ' mid' : '') + (calm ? ' calm' : ''); s.el.firstChild.style.color = color; s.b.textContent = label; s.s.textContent = far + ' m'; }
+  let x = inFront ? W / 2 + _p.x / z * k * H / 2 : _p.x >= 0 ? 1e6 : -1e6, y = inFront ? H / 2 - _p.y / z * k * H / 2 : 0, low = false;
+  const edge = x < x0 ? 'lt' : x > x1 ? 'rt' : ''; x = clamp(x, x0, x1);
+  if (edge) {   // on a phone the right one stands between the score and the microphone, clear of the kill list
+    y = touch ? (edge === 'rt' ? 54 : 112) : clamp(inFront ? y : H * 0.42, H * 0.3, H * 0.5);
+    if (first && first.edge === edge && Math.abs(first.y - y) < 46) x += edge === 'lt' ? 40 : -40; else first = { edge, y };   // both flags on the same side: next to each other
+  } else {
+    y = clamp(y, 112, H * 0.7);
+    if (G.now() - ammoAt > 1) { ammoAt = G.now(); ammo = $('ammo').getBoundingClientRect(); }
+    if (ammo && ammo.width && x > ammo.left - 28 && x < ammo.right + 28 && y > ammo.top - 4 && y - 58 < ammo.bottom) { y = ammo.top - 4; low = true; }   // never behind the ammunition panel: above it, without its label
+  }
+  const mid = Math.hypot(x - W / 2, y - H / 2) < 90, key = label + '|' + cls + '|' + color + '|' + edge + '|' + (mid ? 1 : 0) + (calm ? 1 : 0) + (low ? 1 : 0) + '|' + far;
+  if (s.key !== key) { s.key = key; s.el.className = 'fsign ' + cls + (edge ? ' ' + edge : '') + (mid ? ' mid' : '') + (calm ? ' calm' : '') + (low ? ' low' : ''); s.el.firstChild.style.color = color; s.b.textContent = label; s.s.textContent = far + ' m'; }
   s.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
 }
 
@@ -191,7 +199,7 @@ let set = null;   // what stands in the scene for this match
 /* the Toy Room lights everything with its own baked light: borrow the shader of a see-through piece of the helicopter, which keeps a
    material's own colours. Without it (other maps, or the room still loading) they are ordinary materials */
 const W0 = window.VB_WORLD;
-if (W0) { const was = W0.onRoom; W0.onRoom = (m, g, k) => { if (was) was(m, g, k); shine = k && k.glass ? k.glass : null; if (set) set.mats.forEach(dress); }; }
+if (W0) { const was = W0.onRoom; W0.onRoom = (m, g, k) => { if (was) was(m, g, k); const h = Array.isArray(k) ? k[0] : k; shine = h && h.glass || null; if (set) set.mats.forEach(dress); }; }
 function dress(m) { if (!shine) return; m.onBeforeCompile = shine.onBeforeCompile; m.customProgramCacheKey = shine.customProgramCacheKey; m.envMap = shine.envMap; m.needsUpdate = true; }
 function build() {
   clear(); const P = parts(), group = new T.Group(), mats = [], out = { group, mats, A: null, B: null };
@@ -227,7 +235,7 @@ function celebrate(team) {   // paper scraps over the stand that scored
 function frame(t, dt) {   // after the soldiers have been placed
   const c = st(); for (const e of G.ents) e.noHeli = !!(c && flagOf(e));
   if (!c) { if (set) clear(); return; }
-  if (!set || set.map !== G.world.map) { build(); set.map = G.world.map; if (G.match.host) TEAMS.forEach(homeField); }   // the bots' map too, while everyone waits for the start
+  if (!set || set.map !== G.world.map) { build(); set.map = G.world.map; TEAMS.forEach(homeField); }   // the bots' map too, while everyone waits for the start: any phone may have to run them later
   const me = G.me, mineT = flagOf(me);
   for (const team of TEAMS) {
     const f = c.flags[team], q = set[team], by = f.st === CARRIED ? find(f.id) : null, own = team === me.team; let blow = 0.35 + 0.12 * Math.sin(t * 0.7 + (own ? 0 : 2)), k = 1 - Math.exp(-12 * dt);
@@ -238,7 +246,7 @@ function frame(t, dt) {   // after the soldiers have been placed
       q.sz = lerp(q.sz, 0.62, k); q.tilt = 0.2 + 1.05 * low; q.side = -0.12;
       q.yaw = q.st === CARRIED && q.yaw != null ? q.yaw + angDiff(q.yaw, yaw) * k : yaw; blow = clamp(0.35 + (by.spd || 0) * 0.11, 0.35, 1);
       q.flag.rotation.set(q.tilt, q.yaw, q.side); q.cloth.rotation.y = -Math.PI / 2;   // the cloth streams out behind
-      q.flag.visible = !(by === me && !G.outside());
+      q.flag.visible = !(by === me && (!G.outside() || !me.dead && (me.ads || G.camera.position.distanceTo(_p.set(r.position.x, r.position.y + h - 0.2, r.position.z)) < 2.2)));   // my own never blocks my view: not while aiming, nor with my back to a wall
     } else {
       if (q.st !== f.st || q.st === HOME && q.flag.position.distanceTo(f.p) > 0.5) { q.vy = 0; if (q.st !== CARRIED || f.st !== DOWN) q.flag.position.copy(f.p); }
       if (q.flag.position.y > f.p.y + 0.01) { q.vy = (q.vy || 0) - 14 * dt; q.flag.position.y = Math.max(f.p.y, q.flag.position.y + q.vy * dt); } else q.flag.position.y = f.p.y;
@@ -258,13 +266,14 @@ function frame(t, dt) {   // after the soldiers have been placed
 
 /* ---------------- bots ----------------
    They find their way with a grid of half-metre squares laid over the map: every square someone can walk to from a flag, with the
-   height they would stand at. field() then says how far each square is from a goal, and a bot walks downhill. */
-const CS = 0.5, STEP = 0.5, WIDE = 0.46, TALL = 1.85, FAR = 1e9;
+   height they would stand at. A square can be there on two levels (LV), such as a gate and the wall walk above it: the second one
+   is the same square plus M. field() then says how far each square is from a goal, and a bot walks downhill. */
+const CS = 0.5, STEP = 0.5, WIDE = 0.46, TALL = 1.85, FAR = 1e9, LV = 2;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 let nav = null;
 function grid() {
   const w = G.world; if (nav && nav.map === w.map && nav.boxes === w.boxes) return nav;
-  const m = w.map, B = m.bounds || [-m.size, -m.size, m.size, m.size], x0 = B[0], z0 = B[1], nx = Math.ceil((B[2] - x0) / CS), nz = Math.ceil((B[3] - z0) / CS), N = nx * nz;
+  const m = w.map, B = m.bounds || [-m.size, -m.size, m.size, m.size], x0 = B[0], z0 = B[1], nx = Math.ceil((B[2] - x0) / CS), nz = Math.ceil((B[3] - z0) / CS), M = nx * nz, N = M * LV;
   const bs = 2, bx = Math.ceil((B[2] - x0) / bs) + 1, bins = Array.from({ length: bx * (Math.ceil((B[3] - z0) / bs) + 1) }, () => []), bz = bins.length / bx;
   for (const b of w.boxes) {
     if (b.heli) continue;   // it won't stay there
@@ -275,38 +284,49 @@ function grid() {
   // the height someone coming from height y would stand at, or NaN when they don't fit there
   const stand = (x, z, y) => {
     const L = at(x, z); let h = G.groundY(x, z); if (h < -50) return NaN; if (h > y + STEP) return NaN;
-    for (const b of L) if (b.mx[1] > h && b.mx[1] <= y + STEP + 0.001 && G.inFoot(x, z, b, 0.1)) h = b.mx[1];
+    const on = r => { for (const b of L) if (b.mx[1] > h && b.mx[1] <= y + STEP + 0.001 && G.inFoot(x, z, b, r)) h = b.mx[1]; };
+    on(0.1); if (h < y - STEP) on(0.36);   // a gap: one foot still finds hold on the edge, as it does for the players
     if (Math.abs(h - y) > STEP + 0.01) return NaN;
     for (const b of L) if (b.mx[1] > h + STEP && b.mn[1] < h + TALL && G.inFoot(x, z, b, WIDE)) return NaN;
     return h;
   };
-  nav = { map: m, boxes: w.boxes, x0, z0, nx, nz, N, H, cost: new Uint8Array(N), F: {}, buf: {} };
-  // spread out from the flags and the start points, first along the floor, then up whatever leads higher
-  const open = [], later = [];
-  const put = (i, h) => { H[i] = h; (h <= 0.9 ? open : later).push(i); };
-  for (const p of [[m.flags.A.x, m.flags.A.z, m.flags.A.y || 0], [m.flags.B.x, m.flags.B.z, m.flags.B.y || 0], ...m.teamSpawns.A, ...m.teamSpawns.B]) { const i = cell(p[0], p[1]); if (i >= 0 && H[i] !== H[i]) { const h = stand(x0 + (i % nx + 0.5) * CS, z0 + ((i / nx | 0) + 0.5) * CS, p[2] || 0); if (h === h) put(i, h); } }
-  const spread = i => { const a = i % nx, b = i / nx | 0; for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = a + u, q = b + v; if (p < 0 || q < 0 || p >= nx || q >= nz) continue; const j = q * nx + p; if (H[j] === H[j]) continue; const h = stand(x0 + (p + 0.5) * CS, z0 + (q + 0.5) * CS, H[i]); if (h === h) put(j, h); } };
-  for (let k = 0, q = 0; ;) if (k < open.length) spread(open[k++]); else if (q < later.length) spread(later[q++]); else break;
+  nav = { map: m, boxes: w.boxes, x0, z0, nx, nz, M, N, H, cost: new Uint8Array(N), F: {}, buf: {} };
+  // spread out from the flags and the start points over everything one can walk to
+  const open = [], known = (c, h) => { for (let l = c; l < N; l += M) { if (H[l] !== H[l]) { H[l] = h; open.push(l); return; } if (Math.abs(H[l] - h) < 1.5) return; } };   // a body fits under it or it is the same level
+  for (const p of [[m.flags.A.x, m.flags.A.z, m.flags.A.y || 0], [m.flags.B.x, m.flags.B.z, m.flags.B.y || 0], ...m.teamSpawns.A, ...m.teamSpawns.B]) { const c = cell(p[0], p[1]); if (c < 0) continue; const h = stand(...midOf(c), p[2] || 0); if (h === h) known(c, h); }
+  for (let k = 0; k < open.length; k++) {
+    const i = open[k], c = i % M, a = c % nx, b = c / nx | 0;
+    for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = a + u, q = b + v; if (p < 0 || q < 0 || p >= nx || q >= nz) continue; const h = stand(x0 + (p + 0.5) * CS, z0 + (q + 0.5) * CS, H[i]); if (h === h) known(q * nx + p, h); }
+  }
   // who is next to whom (nb: eight places per square, -1 = no way), and what a square costs: keep off walls where there is room
-  const nb = nav.nb = new Int32Array(N * 8).fill(-1), link = (i, a, b) => a >= 0 && b >= 0 && a < nx && b < nz && Math.abs(H[b * nx + a] - H[i]) <= STEP + 0.01;   // false for NaN too
+  const nb = nav.nb = new Int32Array(N * 8).fill(-1);
   for (let i = 0; i < N; i++) {
-    if (H[i] !== H[i]) continue; const a = i % nx, b = i / nx | 0; let shut = 0;
-    DIRS.forEach(([u, v], k) => { if (!link(i, a + u, b + v)) shut++; else if (!(u && v) || link(i, a + u, b) && link(i, a, b + v)) nb[i * 8 + k] = (b + v) * nx + a + u; });
+    if (H[i] !== H[i]) continue; const c = i % M, a = c % nx, b = c / nx | 0; let shut = 0;
+    const link = (p, q) => p < 0 || q < 0 || p >= nx || q >= nz ? -1 : levelAt(q * nx + p, H[i]);
+    DIRS.forEach(([u, v], k) => { const j = link(a + u, b + v); if (j < 0) shut++; else if (!(u && v) || link(a + u, b) >= 0 && link(a, b + v) >= 0) nb[i * 8 + k] = j; });
     nav.cost[i] = shut * 5;
   }
   return nav;
 }
 const cell = (x, z) => { const i = Math.floor((x - nav.x0) / CS), j = Math.floor((z - nav.z0) / CS); return i < 0 || j < 0 || i >= nav.nx || j >= nav.nz ? -1 : j * nav.nx + i; };
-const midOf = i => [nav.x0 + (i % nav.nx + 0.5) * CS, nav.z0 + ((i / nav.nx | 0) + 0.5) * CS];
+const midOf = i => [nav.x0 + (i % nav.M % nav.nx + 0.5) * CS, nav.z0 + ((i % nav.M / nav.nx | 0) + 0.5) * CS];
+const levelAt = (c, h) => { for (let l = c; l < nav.N; l += nav.M) if (Math.abs(nav.H[l] - h) <= STEP + 0.01) return l; return -1; };   // square c, on the level one can step to from height h
 // the nearest square that can be walked on, at about the right height
 function nearest(x, y, z, r = 3) {
   const c = cell(x, z); if (c < 0) return -1; const a = c % nav.nx, b = c / nav.nx | 0; let best = -1, bd = 1e9;
-  for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) { const p = a + u, q = b + v; if (p < 0 || q < 0 || p >= nav.nx || q >= nav.nz) continue; const i = q * nav.nx + p, h = nav.H[i]; if (!(Math.abs(h - y) < 1.3)) continue; const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z); if (d < bd) { bd = d; best = i; } }
+  for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) {
+    const p = a + u, q = b + v; if (p < 0 || q < 0 || p >= nav.nx || q >= nav.nz) continue;
+    for (let i = q * nav.nx + p; i < nav.N; i += nav.M) { const h = Math.abs(nav.H[i] - y); if (!(h < 1.3)) continue; const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + h * 0.4; if (d < bd) { bd = d; best = i; } }
+  }
   return best;
+}
+// for a place they can't walk to (on top of something one has to jump on): the closest square on any level, so they gather around it
+function below(x, y, z) {
+  let best = -1, bd = 1e9; for (let i = 0; i < nav.N; i++) if (nav.H[i] === nav.H[i]) { const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + Math.abs(nav.H[i] - y) * 0.3; if (d < bd) { bd = d; best = i; } } return best;
 }
 // distance from every square to the one at x, y, z (tenths of a square; walking along walls costs more). Buckets instead of sorting: a few milliseconds
 function field(key, x, y, z) {
-  const n = grid(), was = n.F[key], goal = nearest(x, y, z); if (was && was.goal === goal) return was; if (goal < 0) return null;
+  const n = grid(), was = n.F[key]; let goal = nearest(x, y, z); if (goal < 0) goal = below(x, y, z); if (was && was.goal === goal) return was; if (goal < 0) return null;
   const D = was ? was.D : new Int32Array(n.N); D.fill(FAR); const Q = Array.from({ length: 64 }, () => []); let left = 1; D[goal] = 0; Q[0].push(goal);
   for (let d = 0; left > 0; d++) {
     const q = Q[d & 63];
@@ -321,8 +341,8 @@ function field(key, x, y, z) {
 // can one walk straight from x, z (standing on square i) to square j?
 function straight(x, z, i, j) {
   const [tx, tz] = midOf(j), L = Math.hypot(tx - x, tz - z), k = Math.ceil(L / 0.22); let h = nav.H[i];
-  for (let s = 1; s <= k; s++) { const c = cell(x + (tx - x) * s / k, z + (tz - z) * s / k), q = c < 0 ? NaN : nav.H[c]; if (!(Math.abs(q - h) <= STEP + 0.01)) return false; h = q; }
-  return true;
+  for (let s = 1; s <= k; s++) { const c = cell(x + (tx - x) * s / k, z + (tz - z) * s / k), l = c < 0 ? -1 : levelAt(c, h); if (l < 0) return false; h = nav.H[l]; }
+  return Math.abs(h - nav.H[j]) < 0.02;   // arrived on the right level
 }
 // where to walk next on the way to the goal of field F: as far along the path as one can go in a straight line
 function ahead(b, F) {

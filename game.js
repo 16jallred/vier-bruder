@@ -1615,7 +1615,8 @@ function balanceBots() {
     if (have.length === n) return;
     const want = botSlots(match.def, team, n, people).map(i => botId(team, i));
     if (have.length > n) {
-      const out = have.sort((a, b) => want.includes(a.id) - want.includes(b.id) || b.dead - a.dead).slice(0, have.length - n);
+      const flag = e => match.ctf && CTF.flagOf(e) ? 1 : 0;   // whoever carries a flag goes last
+      const out = have.sort((a, b) => flag(a) - flag(b) || want.includes(a.id) - want.includes(b.id) || b.dead - a.dead).slice(0, have.length - n);
       out.forEach(e => {   // whoever eliminated that bot keeps the points
         match.gone[foeOf(team)] += deathsOf(e); for (const k in e.dby) if (k !== '_') match.gone.by[k] = (match.gone.by[k] || 0) + e.dby[k];
         e.remove();
@@ -1705,7 +1706,7 @@ function claimOf(id, o) {
 function syncBots() {
   if (match.def.mode !== 'team') return;
   const id = match.def.id, t = now(), here = otherPeers().filter(p => p.presence.mi === id), seen = match.lastPr;
-  if (t - (match.syncAt || t) > 1) match.botAt = match.heardAt = match.aloneAt = t;   // this phone itself was asleep: listen first, before calling the others quiet
+  if (t - (match.syncAt || t) > 1) match.botAt = match.heardAt = match.aloneAt = match.wokeAt = t;   // this phone itself was asleep: listen first, before calling the others quiet
   match.syncAt = t;
   let c = null, top = match.term;   // the claim to run the bots that counts, among phones heard in the last second
   for (const p of here) {
@@ -1735,7 +1736,12 @@ function drawBots(o, fresh) {
     for (const id in old) if (now() - (old[id][2] || 0) < 3) ids[id] = old[id];   // left a moment ago, and the other phone may not know yet
     if (o.g[2] && typeof o.g[2] === 'object') for (const id in o.g[2]) { const v = o.g[2][id]; if (Array.isArray(v)) ids[id] = [v[0] === 'B' ? 'B' : 'A', clamp(num(v[1]) | 0, 0, 999)]; }
   }
-  if (match.ctf) { const n = CTF.points(CTF.out()); CTF.read(o.f, fresh); if (match.over && CTF.points(CTF.out()) !== n) showResult(); }   // a capture in the very last moment
+  if (match.ctf) {
+    const c = match.ctf.caps, A = c.A, B = c.B, f = Array.isArray(o.f) ? o.f : [];
+    // once it's over only a capture from the very last moment still counts, not the older score of a phone that was asleep
+    if (!match.over || Math.max(A, B) < match.def.ctf && num(f[2]) >= A && num(f[3]) >= B) CTF.read(o.f, fresh || now() - (match.wokeAt || -99) < 1);
+    if (match.over && (c.A !== A || c.B !== B)) showResult();
+  }
   for (const q of o.b.slice(0, 8)) {
     if (!Array.isArray(q) || !(q[0] >= 0 && q[0] < 8)) continue;
     const team = q[0] > 3 ? 'B' : 'A', id = botId(team, q[0] & 3), out = !!(q[7] & 1), dby = {};
@@ -1970,7 +1976,7 @@ function updateHud(dt) {
   if (t < def.t / 1000 - (Date.now() / 1000 - t)) {} // (kept simple; countdown below)
   const pre = (def.t - Date.now()) / 1000;
   updateDeath(t);
-  if (pre > 0) { if (def.ctf) showCenter(teamName(me.team), 'Bring their flag home · starts in ' + Math.ceil(pre)); else if (def.mode === 'team') showCenter(teamName(me.team), 'First to ' + def.lim + ' · starts in ' + Math.ceil(pre)); else showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre)); }
+  if (pre > 0) { if (def.ctf) showCenter(teamName(me.team), 'Bring their flag home\nstarts in ' + Math.ceil(pre)); else if (def.mode === 'team') showCenter(teamName(me.team), 'First to ' + def.lim + ' · starts in ' + Math.ceil(pre)); else showCenter(CHAR[S.ch].name + ' ready', 'Match starts in ' + Math.ceil(pre)); }
   else if ($('center').innerHTML) hideCenter();
   if (pre <= 0 && pre > -1.2 && !match.goShown) { match.goShown = true; toast('Fight!'); SFX.play('go', { v: 0.6, own: true, jit: 0 }); }
 }
