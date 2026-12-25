@@ -6,50 +6,11 @@ menu.mp3
   Muldjord's own text and the full licence: LICENSE-Muldjord.txt
   copy used: the Ubuntu package fretsonfire-songs-muldjord (song and guitar track, mixed together)
 
-Changes made for this game: shortened and cut so that it loops without a gap, the vocals taken out, a choir and a few
-drum and cymbal hits added, loudness evened out.
+Changes made for this game: shortened and cut so that it loops without a gap, the vocals taken out, one spoken line and a
+few drum and cymbal hits added at the end, loudness evened out.
 This changed version is under the same licence, CC BY-SA 3.0. That covers the music file only, not the rest of the game.
 
-The choir ("Vier Brüder, die in den Krieg ziehen") is computer-made: nobody sang it. Its melody and parts were written for
-this game. The voices were built with these free sources; none of their makers has anything to do with this game or endorses it:
-  - Thorsten-Voice emotional German voice by Thorsten Müller, public domain (CC0), https://www.thorsten-voice.de
-  - css10 German voice by NeonGecko and Coqui TTS (BSD 3-Clause), trained on public domain LibriVox recordings
-  - German voices from the M-AILABS speech dataset, as trained for Piper and Mimic 3 (licence text below)
-  - SIWIS French voice, as trained for Mimic 3 (Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/),
-    changed: made to sing German
-  - recorded choir "ahh" from the Fluid R3 sound set by Frank Wen (MIT licence, text below), changed: shaped to the words
+The line at the end ("Vier Brüder, die in den Krieg ziehen") is computer-made: nobody recorded it, and no real singer or
+rapper was copied. It was built with these free sources; none of their makers has anything to do with this game or endorses it:
+  - Thorsten-Voice, the German voices "high" and "emotional" by Thorsten Müller, public domain (CC0), https://www.thorsten-voice.de
   - bass drum, cymbals and gong from Versilian Studios' VCSL and VSCO 2 CE libraries, public domain (CC0)
-
-M-AILABS licence:
-
-  Copyright (c) 2017-2019 by the original creators @ M-AILABS with the following license:
-
-  Redistribution and use in any form, including any commercial use, with or without modification are permitted provided that the following conditions are met:
-
-  Redistributions of source data must retain the above copyright notice, this list of conditions and the following disclaimer.
-  Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this downloaded data, source-code or binary-code without specific prior written permission.
-
-  THIS DATA IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE and/or DATA, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-Fluid R3 licence: Copyright (c) 2000-2002, 2008 Frank Wen, 2008 Toby Smithe
-
-  Permission is hereby granted, free of charge, to any person
-  obtaining a copy of this software and associated documentation
-  files (the "Software"), to deal in the Software without
-  restriction, including without limitation the rights to use,
-  copy, modify, merge, publish, distribute, sublicense, and/or sell
-  copies of the Software, and to permit persons to whom the
-  Software is furnished to do so, subject to the following
-  conditions:
-
-  The above copyright notice and this permission notice shall be
-  included in all copies or substantial portions of the Software.
-
-  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-  EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
-  OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
-  HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-  WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-  OTHER DEALINGS IN THE SOFTWARE.
