@@ -418,7 +418,7 @@ function tick(e, dt, hold, onThrow) {
 function aim(e) {
   const o = new V3(e.pos.x, e.pos.y + G.eyeOf(e), e.pos.z), pitch = e.pitch + 0.17 * Math.cos(e.pitch), d = G.dirFrom(e.yaw, clamp(pitch, -1.5, 1.5));
   const v = d.multiplyScalar(CFG.speed * ((e.stance || 0) > 1 ? 0.78 : 1)); v.x += e.vel.x * 0.5; v.z += e.vel.z * 0.5;
-  if (e.seat && window.VB_HELI) v.add(VB_HELI.s.vel);   // from the back of the helicopter it keeps the helicopter's speed
+  const heli = window.VB_HELI && VB_HELI.of(e); if (heli) v.add(heli.s.vel);   // from the back of the helicopter it keeps the helicopter's speed
   return { p: hand(e, o), v };
 }
 // the open hand beside the head, never on the far side of a wall
