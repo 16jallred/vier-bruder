@@ -8,17 +8,17 @@ permissions: { contents: read }
 concurrency: { group: 'iphone-${{ github.sha }}' }
 jobs:
   iphone:
-    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'], mac: [macos-26, macos-15] } }
+    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'], mac: [xcode-27, macos-26, macos-15, macos-26-intel, macos-15-intel] } }
     runs-on: ${{ matrix.mac }}
-    env: { WANT: '${{ matrix.phone }}', PLAY: frost.mjs }
-    timeout-minutes: 45
+    env: { WANT: '${{ matrix.phone }}', PLAY: frost.mjs taps.mjs play.mjs }
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with: { ref: main, path: old }
       - name: What this machine has
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ "${{ matrix.mac }}" = macos-15 ] && [ -n "$X" ] && sudo xcode-select -s "$X"
+          case "${{ matrix.mac }}" in xcode-27) X=/Applications/Xcode_27.2.app;; macos-15*) X=/Applications/Xcode_26.3.app;; *) X=;; esac; if [ -n "$X" ] && [ -d "$X" ]; then sudo xcode-select -s "$X"; fi
           sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu
           xcodebuild -version
           xcrun simctl list runtimes
