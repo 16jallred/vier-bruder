@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<script>/* iPhones with a notch: the picture fills the whole width in Safari, the buttons keep clear of the notch. Not in the Home Screen app, where iOS 26 and 27 can leave a strip empty then, and not on Android, which would draw under the camera */ if (/iPhone/.test(navigator.userAgent) && !navigator.standalone) document.querySelector("meta[name=viewport]").content += ",viewport-fit=cover";</script>
 <title>VIER BRÜDER</title>
 <meta name="claude:search" content="A private four-player military shooter for phones and computers, played in first or third person. Players pick one of four bearded soldiers, then fight free-for-all, in Team Deathmatch or in Capture The Flag, up to four against four with bots, on maps such as a hidden submarine base, a desert depot and a snowy mountain station. Works with touch controls, keyboard and mouse, or a Bluetooth game controller, with a practice mode against bots.">
 <meta name="theme-color" content="#120d0b">
@@ -25,7 +24,9 @@
 :root{color-scheme:dark;--fire:#ff7a1a;--fire2:#ffb347;--ink:#f1ece4;--dim:#b9b0a4;--panel:rgba(18,14,12,.78);--line:rgba(255,190,130,.22);--red:#ff4a3d;--blue:#4aa8ff}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#120d0b;color:var(--ink);font:600 17px/1.35 "Barlow Condensed",system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-canvas#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+/* the picture and the crosshair hang in two boxes of exactly the same kind (#hud below): whatever Safari does with its bars, a turn or the notch, the middle of one is the middle of the other */
+#screen{position:fixed;inset:0}
+canvas#game{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 button{font:inherit;color:inherit;cursor:pointer}
 .hide{display:none!important}
 h1,h2,.stencil{font-family:"Black Ops One",Impact,sans-serif;font-weight:400;letter-spacing:.02em}
@@ -343,7 +344,7 @@ tr.me td{color:var(--fire2)}
 </head>
 <body>
 <div id="boot" role="button" aria-label="VIER BRÜDER. Press anywhere to start"><img id="bootArt" src="poster.jpg" alt="The four brothers of VIER BRÜDER"><div class="bootBar"><div id="bootProg"><i id="bootFill"></i></div><p id="bootMsg">Loading the 3D engine…</p><p id="bootGo" class="hide">Press anywhere to start</p></div></div>
-<canvas id="game"></canvas>
+<div id="screen"><canvas id="game"></canvas></div>
 
 <div id="menu">
   <button id="micTop" class="hide" data-s="off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.8" y="2.6" width="6.4" height="11.4" rx="3.2" fill="currentColor" stroke="none"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8"/><path class="slash" d="M4 3.6 20 20.4"/></svg><span id="micTopT">Mic off</span></button>

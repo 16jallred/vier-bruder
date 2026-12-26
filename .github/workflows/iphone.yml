@@ -8,9 +8,9 @@ permissions: { contents: read }
 concurrency: { group: iphone, cancel-in-progress: true }
 jobs:
   iphone:
-    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'] } }
+    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17', 'iPhone SE (3rd generation)'] } }
     runs-on: macos-26
-    env: { WANT: '${{ matrix.phone }}', OLD_DIR: '../../old' }
+    env: { WANT: '${{ matrix.phone }}' }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

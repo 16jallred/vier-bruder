@@ -1,4 +1,4 @@
-import { remote } from 'webdriverio'; import fs from 'fs'; import path from 'path'; import { serve } from './srv.mjs';
+import { remote } from 'webdriverio'; import fs from 'fs'; import path from 'path'; import { execFile } from 'child_process'; import { serve } from './srv.mjs';
 const DIR = path.resolve('../..'), sleep = ms => new Promise(r => setTimeout(r, ms));
 const OLD = process.env.OLD_DIR; await serve(DIR, 8123); if (OLD) await serve(path.resolve(OLD), 8124);
 const say = (k, v) => console.log('RESULT', k, typeof v === 'string' ? v : JSON.stringify(v));
@@ -56,7 +56,14 @@ try {
   say('touch start', await st());
   // left thumb walks while the right thumb holds fire and drags to aim
   await doTouch([finger('f1', [mv(S[0], S[1]), dn, mv(S[0], S[1] - 45, 200), ps(1500), upp]), finger('f2', [mv(F[0], F[1]), ps(300), dn, mv(F[0] - 80, F[1] - 10, 900), ps(300), upp])]); await sleep(500); say('walk + fire + look', await st());
-  await doTouch([finger('f1', [mv(C[0], C[1]), dn, ps(40), upp, ps(120), dn, ps(40), upp])]); await sleep(900); say('crouch twice', await st());
+  const N = await at('#bNade'); N[0] += ox; N[1] += oy; const nades = () => ev(() => document.getElementById('nadeN').textContent);
+  const n0 = await nades(); await doTouch([finger('f1', [mv(N[0], N[1]), dn, ps(300), upp])]); await sleep(1500); say('grenade', [n0, await nades()]);
+  await doTouch([finger('f1', [mv(F[0], F[1]), dn, ps(50), upp, ps(110), dn, ps(1300), upp])]); await sleep(300); say('tap, then hold fire', await st());
+  // a picture while the finger is still down: is Safari's magnifying glass there?
+  { const k = `out/${String(++n).padStart(2, '0')}-hold-fire.png`; setTimeout(() => execFile('xcrun', ['simctl', 'io', process.env.UDID, 'screenshot', k], () => {}), 2600); await doTouch([finger('f1', [mv(F[0], F[1]), dn, ps(50), upp, ps(110), dn, ps(5000), upp])]); await sleep(1500); }
+  await ev(() => { window.__tl = []; for (const k of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel']) addEventListener(k, e => __tl.push(k.replace('pointer', 'P-').replace('touch', 'T-') + '@' + Math.round(performance.now() % 100000)), true); });
+  await NATIVE(() => d.execute('mobile: doubleTap', { x: C[0], y: C[1] })); await sleep(900); say('crouch by a native double tap', [await st(), await ev(() => __tl.splice(0).join(' '))]); await ev(() => { VB_DEBUG.inp.jump = true; }); await sleep(700); await ev(() => { VB_DEBUG.inp.jump = true; }); await sleep(1200); say('stood up', await st());
+  await doTouch([finger('f1', [mv(C[0], C[1]), dn, ps(40), upp, ps(120), dn, ps(40), upp])]); await sleep(900); say('crouch twice', [await st(), await ev(() => __tl.splice(0).join(' '))]);
   await doTouch([finger('f1', [mv(win.width * 0.62, win.height * 0.3), dn, ps(40), upp, ps(90), dn, ps(40), upp])]); await sleep(900); say('double tap on the picture', await st());
   await doTouch([finger('f1', [mv(win.width * 0.45, win.height * 0.5), dn, mv(win.width * 0.3, win.height * 0.4, 500), upp]), finger('f2', [mv(win.width * 0.55, win.height * 0.5), dn, mv(win.width * 0.7, win.height * 0.6, 500), upp])]); await sleep(900); say('pinch', await st()); await shot('after-touches');
   await doTouch([finger('f1', [mv(win.width * 0.6, win.height * 0.45), dn, ps(1400), upp])]); await sleep(500); say('long press', await st()); await shot('long-press');
@@ -69,12 +76,13 @@ try {   // another app and back
   await NATIVE(async () => { await d.execute('mobile: pressButton', { name: 'home' }); await sleep(4000); await d.execute('mobile: activateApp', { bundleId: 'com.apple.mobilesafari' }); await sleep(3000); });
   say('AFTER other app', { ...(await size()), lost: await ev(() => VB_DEBUG.renderer.getContext().isContextLost()), paused: await ev(() => !document.getElementById('pause').classList.contains('hide')) }); await shot('after-other-app');
 } catch (e) { say('app switch FAILED', String(e).slice(0, 400)); }
-try {   // the whole width of the phone, notch side included: what would change?
-  await ev(() => { const m = document.querySelector('meta[name=viewport]'); m.content = m.content.replace(',viewport-fit=cover', '') + ',viewport-fit=cover'; }); await sleep(2500); say('COVER match', await size()); await ev(() => { document.getElementById('resumeBtn').click(); }); await sleep(1500); await shot('cover'); await ev(() => document.getElementById('pauseBtn').click()); await sleep(800); await shot('cover-pause');
-} catch (e) { say('cover FAILED', String(e).slice(0, 400)); }
+try {   // every map once in the lobby, then Willow Run again
+  await ev(() => { document.getElementById('leaveBtn').click(); }); await sleep(2500);
+  for (const m of ['neumuenster', 'blacktide', 'toyroom', 'frost', 'dust', 'willow']) { await ev(m => document.querySelector(`[data-map="${m}"]`).click(), m); await sleep(11000); say('MAP ' + m, await ev(() => ({ map: VB_DEBUG.world.map.id, tex: VB_DEBUG.renderer.info.memory.textures, geo: VB_DEBUG.renderer.info.memory.geometries, calls: VB_DEBUG.renderer.info.render.calls, lost: VB_DEBUG.renderer.getContext().isContextLost() }))); await shot('map-' + m); }
+} catch (e) { say('maps FAILED', String(e).slice(0, 400)); }
 say('AFTER errors', await ev(() => [...new Set(window.__errs)].slice(0, 20)));
 try {   // as a Home Screen app: Share, Add to Home Screen, start it from its icon. The page reports by itself
-  await d.setOrientation('PORTRAIT'); await sleep(1500); await d.url('http://localhost:8123/index.html'); await sleep(3000); await d.switchContext('NATIVE_APP');
+  await d.setOrientation('LANDSCAPE'); await sleep(1500); await d.url('http://localhost:8123/index.html'); await sleep(3000); await d.switchContext('NATIVE_APP');
   const names = async () => { const s = await d.getPageSource(); return [...new Set([...s.matchAll(/type="XCUIElementType(Button|Cell|StaticText|Icon)"[^>]*?name="([^"]+)"/g)].map(m => m[1] + ':' + m[2]))].slice(0, 90).join(' | '); };
   const tap = async (sel, ms = 12000) => { const e = await d.$(sel); await e.waitForExist({ timeout: ms }); await e.click(); await sleep(1800); };
   const P = s => '-ios predicate string:' + s;
@@ -87,6 +95,6 @@ try {   // as a Home Screen app: Share, Add to Home Screen, start it from its ic
   await d.updateSettings({ defaultActiveApplication: 'com.apple.springboard' }); await shot('home-4');
   await tap(P("type == 'XCUIElementTypeIcon' AND name BEGINSWITH 'VIER'")); await d.updateSettings({ defaultActiveApplication: 'auto' }); await sleep(6000); await shot('home-5-upright'); await d.setOrientation('LANDSCAPE').catch(e => say('turn', String(e).slice(0, 200)));
   await sleep(26000); await shot('home-6'); await sleep(22000); await shot('home-7'); await sleep(14000); await shot('home-8');
-} catch (e) { say('home FAILED', String(e).slice(0, 500)); try { await shot('home-failed'); say('home names', (await d.getPageSource()).replace(/\s+/g, ' ').slice(0, 6000)); } catch (_) {} }
+} catch (e) { say('home FAILED', String(e).slice(0, 500)); try { await shot('home-failed'); say('home names', [...(await d.getPageSource()).matchAll(/<XCUIElementType(Button|Cell|StaticText|Icon|TextField|Switch)[^>]*>/g)].map(m => m[1] + ' ' + ['name', 'label', 'x', 'y'].map(k => (m[0].match(new RegExp(' ' + k + '="([^"]*)"')) || [])[1]).join('|')).join(' ; ').slice(0, 6000)); } catch (_) {} }
 fs.writeFileSync('out/done', '1');
 await d.deleteSession(); process.exit(0);
