@@ -356,7 +356,7 @@ W.hooks.end.push((m, g) => {
   while (bases.length) { const b = bases.pop(); if (b.parent) b.parent.remove(b); }
   vmGun = null; if (!m.room) { active = null; bar(null); setPlastic(false); return; }
   const r = active = load(m.room), anim = VB_DEBUG.world.anim; bar(r);
-  const go = () => { if (active !== r || VB_DEBUG.world.group !== g) return; build(r, m, g, anim); setPlastic(true, r.envTex); };
+  const go = () => { if (active !== r || VB_DEBUG.world.group !== g) return; if (VB_DEBUG.renderer.getContext().isContextLost()) { setTimeout(go, 300); return; } build(r, m, g, anim); setPlastic(true, r.envTex); };
   if (r.ready) go(); else r.wait.push(go);
 });
 /* called every frame by the game: where the soldiers stand (soft shadow and mirror image on the floor) */

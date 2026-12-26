@@ -295,12 +295,14 @@ canvas.addEventListener('webglcontextlost', () => {   // it comes back within a 
   }, 1000);
 });
 canvas.addEventListener('webglcontextrestored', () => {
-  const pic = world.skyDome && world.skyDome.material.map; if (!world.envRT || !window.VB_WORLD) return;
-  VB_WORLD.again(world.envRT, () => {
+  const pic = world.skyDome && world.skyDome.material.map; if (!world.map || !window.VB_WORLD) return;
+  const make = () => {
     if (!pic || !pic.image) return makeEnv(world.map);
     const t = new THREE.Texture(pic.image); t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
     const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose(); t.dispose(); return rt;
-  });
+  };
+  if (world.envRT) { VB_WORLD.again(world.envRT, make); return; }
+  try { world.envRT = make(); if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(world.envRT.texture); VB_WORLD.setEnv(world.envRT.texture); } catch (e) { console.warn('env again', e); }   // this map was built while the graphics were away
 });
 function buildMap(id) {
   if (world.group) {   // free the old map's shapes and pictures (those still needed go up again by themselves), or an evening of maps fills the phone's memory
@@ -486,8 +488,7 @@ function physics(e, wx, wz, speed, jump, dt) {
   const nst = Math.min(4, Math.ceil(Math.hypot(e.vel.x, e.vel.z) * dt / 0.22) || 1);
   for (let k = 0; k < nst; k++) { moveAxis(e, 'x', e.vel.x * dt / nst); moveAxis(e, 'z', e.vel.z * dt / nst); }
   if ((!world.terr || world.terr.flat) && world.map) { const m = world.map, B = m.bounds || [-m.size, -m.size, m.size, m.size]; e.pos.x = clamp(e.pos.x, B[0] + RAD, B[2] - RAD); e.pos.z = clamp(e.pos.z, B[1] + RAD, B[3] - RAD); }   // whatever happens, nobody leaves the map
-  const py = e.pos.y, was = e.onGround; e.onGround = false;
-  e.pos.y += e.vel.y * dt + (e.inWater ? 5.5 : 11) * dt * (dt - 1 / 60);   // every phone jumps as high as one with 60 pictures a second does
+  const py = e.pos.y, was = e.onGround; e.pos.y += e.vel.y * dt; e.onGround = false;
   const wf = waterAt(e.pos.x, e.pos.z), gy = wf && !world.map.banks ? waterBase(wf, e) : groundY(e.pos.x, e.pos.z);
   if (e.pos.y <= gy || (world.terr && was && e.vel.y <= 0 && e.onTerr && py - gy < 0.4)) {   // feet stay on the snow going downhill
     e.pos.y = gy; e.vel.y = 0; e.onGround = e.onTerr = true;
@@ -740,7 +741,7 @@ const MUSIC = window.VB_MUSIC || { ready: Promise.resolve(), attach() {}, play()
    another app with the sound engine "running" but standing still, which only an off and on again cures. Other browsers have no audioSession. */
 const iSound = navigator.audioSession || null;
 if (iSound) {
-  document.addEventListener('visibilitychange', () => { if (AC && AC.state !== 'closed') (document.hidden ? AC.suspend() : AC.resume()).catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!AC || AC.state === 'closed') return; if (!document.hidden) AC.resume().catch(() => {}); else if (IPHONE) AC.suspend().catch(() => {}); });   // on a computer the squad can still be heard behind another tab
   // a timer or an alarm cuts the sound without hiding the page
   let cut = false; if (iSound.addEventListener) iSound.addEventListener('statechange', () => { if (iSound.state === 'interrupted') cut = true; else if (cut && iSound.state === 'active') { cut = false; if (AC && AC.state === 'running') { const a = AC; a.suspend().then(() => a.resume()).catch(() => {}); } } });
   let clock = -1, seen = 0;
@@ -1559,7 +1560,7 @@ function mqttRoom() {
     const base = 'vierbruder/' + (window.VB_SQUAD || 'open') + '/';
     const urls = window.VB_BROKERS || ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
     let i = 0, tries = 0, miss = 0, timer = 0, drop = null, client = null, mine = Object.freeze({}), connected = false, settled = false;
-    let asked = 0, tick = Date.now(), alone = 0, wait = 20000;
+    let asked = 0, tick = Date.now(), alone = 0, wait = 20000, up = 0, back = 0;
     const peers = new Map(), cbs = [], ccbs = [];
     const snap = () => [{ peer: me, sameTab: true, isMe: true, kind: 'viewer', guest: false, by: null, presence: mine },
       ...[...peers].map(([k, v]) => ({ peer: k, sameTab: false, isMe: false, kind: 'viewer', guest: false, by: null, presence: v.p }))];
@@ -1588,14 +1589,14 @@ function mqttRoom() {
       const c = client;
       function fail(e, home) {
         if (dead) return; dead = true; drop = null; setConn(false); try { c && c.end(true); } catch (e) {}
-        tries++;
-        if (home) { i = 0; miss = 3; }   // one try there, else back to the next one
-        else if (navigator.onLine !== false && ++miss > (settled ? 3 : 1)) { i++; miss = 0; }
+        tries++; if (up && Date.now() - up > 10000) miss = 0; up = 0;   // only a line that held counts: a sick relay lets everybody in and drops them again
+        if (home) { back = i; i = 0; miss = 3; }   // one try there, else back to where it was
+        else if (navigator.onLine !== false && ++miss > (settled ? 3 : 1)) { i = back || i + 1; back = miss = 0; }
         if (!settled && tries >= urls.length * 2) { settled = true; res(null); return; }
         timer = setTimeout(connect, settled && !home ? 2500 : 300);
       }
       drop = fail; if (!c) return fail();
-      c.on('connect', () => { miss = 0; alone = Date.now(); c.subscribe([base + 'p/+', base + 's/' + me].concat(voiceRelay ? [base + 'a/+'] : [])); setConn(true); if (!settled) { settled = true; res(api); } pub(); });
+      c.on('connect', () => { up = alone = Date.now(); c.subscribe([base + 'p/+', base + 's/' + me].concat(voiceRelay ? [base + 'a/+'] : [])); setConn(true); if (!settled) { settled = true; res(api); } pub(); });
       c.on('message', (t, m) => {
         asked = 0;
         const id = t.slice(t.lastIndexOf('/') + 1), kind = t.slice(base.length, base.length + 1);
@@ -1613,6 +1614,7 @@ function mqttRoom() {
       // the relay sends my own messages back too: if they stop coming, the line is dead even if the phone hasn't noticed
       if (t - tick > 4000) asked = 0; tick = t;   // the phone itself was asleep or busy
       if (connected && drop && asked && t - asked > 5000) drop();
+      if (peers.size) { wait = 20000; back = 0; }
       if (peers.size || !connected) alone = t;
       else if (drop && i % urls.length && t - alone > wait) { wait = Math.min(wait * 2, 160000); drop(null, true); }   // nobody here: are they on the first relay?
       for (const [k, v] of peers) if (t - v.t > 6000) { peers.delete(k); ch = true; } if (ch) fire(); }, 2000);
@@ -2027,7 +2029,7 @@ function toMenu() {
   $('hud').classList.add('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide'); $('rotate').classList.add('hide');
   $('menu').classList.remove('hide');
   if (document.pointerLockElement) document.exitPointerLock();
-  buildMenuScene();
+  buildMenuScene(IPHONE);   // an iPhone keeps only one big map: the squad's next round is mostly on the same one
   sendPresence(true); renderLobby();
 }
 function togglePause() {
@@ -2307,8 +2309,8 @@ const freeBones = root => root.traverse(o => { if (o.skeleton) o.skeleton.dispos
 function clearMenuScene() { menuModels.forEach(m => { scene.remove(m.root); freeBones(m.root); }); menuModels = []; }
 // the four stand side by side along x, or across the way they look (showcase.turn)
 const menuLine = sc => sc.turn ? [Math.cos(sc.yaw), -Math.sin(sc.yaw)] : [1, 0];
-function buildMenuScene() {
-  clearMenuScene(); buildMap(S.map);
+function buildMenuScene(stay) {
+  clearMenuScene(); buildMap(stay && world.map ? world.map.id : S.map);
   const sc = world.map.showcase, [lx, lz] = menuLine(sc);
   C.characters.forEach((c, i) => {
     const m = makeSoldier(c.id); setModelGun(m, (clsOf(c.id) || c).primary);
