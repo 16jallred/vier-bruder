@@ -265,25 +265,35 @@ function makeEnv(m) {
   const rt = pm.fromScene(es, 0.03); pm.dispose(); sg.dispose();
   return rt;
 }
+/* does a photo that went to the graphics chip hold a picture? Draws it tiny and looks (an iPhone now and then gets a black one, without any error) */
+function hasPicture(t) {
+  const rt = new THREE.WebGLRenderTarget(4, 2), px = new Uint8Array(32), s = new THREE.Scene(), was = renderer.getRenderTarget();
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: t, fog: false, depthTest: false })); q.frustumCulled = false; s.add(q);
+  renderer.setRenderTarget(rt); renderer.render(s, new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1)); renderer.readRenderTargetPixels(rt, 0, 0, 4, 2, px); renderer.setRenderTarget(was);
+  q.geometry.dispose(); q.material.dispose(); rt.dispose();
+  return px.some((v, i) => i % 4 < 3 && v > 6);
+}
 /* photo sky: shows the gradient until the image arrives, then uses it as background and for reflections */
 function loadPhotoSky(m, sk) {
-  new THREE.TextureLoader().load(sk.src, t => {
-    if (world.map !== m) { t.dispose(); return; }
+  const g = world.group, show = (t, n) => {
+    if (world.map !== m || world.group !== g) { t.dispose(); return; }
+    if (n < 8 && !hasPicture(t)) { t.needsUpdate = true; setTimeout(show, 250, t, n + 1); return; }   // black: send it again
+    world.skyTries = n;
     // the sky is a big inside-out sphere that follows the camera (drawn first, no depth): plain UV lookup, so there are
     // no cube-face seams (three's equirect background showed wedge-shaped seams at the cube corners on some GPUs)
-    const dt = t.clone(); dt.needsUpdate = true;
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(450, 64, 32), new THREE.MeshBasicMaterial({ map: dt, side: THREE.BackSide, fog: false, depthWrite: false }));
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(450, 64, 32), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
     dome.scale.z = -1; dome.renderOrder = -10; dome.frustumCulled = false; dome.userData.fly = true;
     world.group.add(dome); world.skyDome = dome; scene.background = null;
     t.mapping = THREE.EquirectangularReflectionMapping;
     try {
-      const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose(); t.dispose();
+      const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose();
       if (world.envRT) world.envRT.dispose();
       world.envRT = rt;
       if (window.VB_CHARS && VB_CHARS.setEnv) VB_CHARS.setEnv(rt.texture);
       if (window.VB_WORLD) VB_WORLD.setEnv(rt.texture);
     } catch (e) { console.warn('sky env', e); }
-  }, undefined, () => console.warn('sky image missing', sk.src));
+  };
+  new THREE.TextureLoader().load(sk.src, t => show(t, 0), undefined, () => console.warn('sky image missing', sk.src));
 }
 canvas.addEventListener('webglcontextlost', () => {   // it comes back within a second or two; if it does not, only a fresh start helps
   let n = 0; const iv = setInterval(() => {
