@@ -120,7 +120,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 /* ---------- per-map state ---------- */
 let ctx = null;
-W.hooks = { begin: [], end: [] };   // other files (town.js) add map pieces through these
+W.hooks = { begin: [], end: [] };   // other files add map pieces through these
 W.begin = (m, g) => { ctx = { m, g, bags: [], chunks: [], hq: true }; W.hooks.begin.forEach(f => f(m, g)); };
 function flushTrees(g) {
   const t = ctx.trees; if (!t) return;
@@ -657,7 +657,7 @@ W.ground = m => {
   const ns = gr.ns || (m.id === 'frost' ? 1.8 : 1.3); gm.normalScale.set(ns, ns);
   return gm;
 };
-// shared with town.js
+// shared with the other map files
 W.kinds = {}; W.propKinds = {}; W.backdrops = {};
 Object.assign(W, { tex, plain, boxM, merge, mesh, M4, ring, KINDS, rand });
 W.ctx = () => ctx;
