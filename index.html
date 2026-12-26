@@ -314,9 +314,15 @@ svg .slash{display:none}
 #flagMsg{position:absolute;left:50%;top:max(17%,62px);transform:translateX(-50%);padding:5px 16px;border-radius:9px;background:rgba(9,8,7,.68);border-bottom:2px solid currentColor;font-family:"Black Ops One";font-size:clamp(16px,2.5vw,21px);letter-spacing:.02em;white-space:nowrap;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .35s;color:#fff}
 #flagMsg.on{opacity:1;transition:none}#flagMsg.good{color:#8fc9ff}#flagMsg.bad{color:#ff9a8c}#flagMsg.gold{color:#ffcf6e}
 #beastMsg{position:absolute;left:50%;top:max(26%,104px);transform:translateX(-50%);padding:6px 18px;border-radius:9px;background:rgba(9,8,7,.72);border-bottom:2px solid currentColor;font-family:"Black Ops One";font-size:clamp(18px,3vw,26px);letter-spacing:.02em;white-space:nowrap;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .4s;color:#fff}
-#beastMsg.on{opacity:1;transition:none}#beastMsg.bad{color:#ff9a8c}#hud.dead #beastMsg{display:none}
+#beastMsg.on{opacity:1;transition:none}#beastMsg.bad{color:#ff9a8c}#beastMsg.good{color:#a9d873}#hud.dead #beastMsg{display:none}
+/* a toy that came alive and was hit: its name and what health it has left, over its head */
+.bhp{position:absolute;left:0;top:0;width:112px;display:grid;gap:3px;justify-items:center;text-align:center;white-space:nowrap;will-change:transform;opacity:0;visibility:hidden}
+.bhp.on{opacity:1;visibility:visible;transition:opacity .15s}#hud.dead .bhp{visibility:hidden}
+.bhp b{font-weight:700;font-size:12px;line-height:1;letter-spacing:.07em;text-transform:uppercase;color:#fff;text-shadow:0 1px 2px #000,0 0 5px rgba(0,0,0,.85)}
+.bhp div{width:100%;height:7px;padding:1px;box-sizing:border-box;border-radius:2px;background:rgba(9,8,7,.78);box-shadow:0 0 0 1px rgba(255,255,255,.28),0 1px 5px rgba(0,0,0,.5)}
+.bhp i{display:block;height:100%;width:100%;border-radius:1px;background:linear-gradient(90deg,#e0641f,#ffb347);transition:width .15s}.bhp.low i{background:linear-gradient(90deg,#c8261c,#ff6a4a)}
 #hud.eaten #touch,#hud.eaten #ammo,#hud.eaten #xh{visibility:hidden}
-@media (max-width:740px){#flagMsg{left:43%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}   /* a short phone: beside the kill list, not over it */
+@media (max-width:740px){#beastMsg{left:42%;font-size:15px;padding:5px 11px}#flagMsg{left:43%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}   /* a short phone: beside the kill list, not over it */
 #feed .fl{display:inline-flex;align-items:center;gap:4px;color:#ffe2ae}#feed .fl svg{width:14px;height:14px;color:#ffc24a}
 .pill small{font-size:.76em;font-weight:500;color:var(--dim);margin-left:4px}.pill small:empty{display:none}
 

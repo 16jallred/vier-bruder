@@ -293,7 +293,7 @@ function grid() {
     for (const b of L) if (b.mx[1] > h + STEP && b.mn[1] < h + TALL && G.inFoot(x, z, b, WIDE)) return NaN;
     return h;
   };
-  nav = { map: m, boxes: w.boxes, x0, z0, nx, nz, M, N, H, cost: new Uint8Array(N), F: {}, buf: {} };
+  nav = { map: m, boxes: w.boxes, x0, z0, nx, nz, M, N, H, shut: new Uint8Array(N), cost: new Uint8Array(N), F: {}, buf: {} };
   // spread out from the flags and the start points over everything one can walk to
   const open = [], known = (c, h) => { for (let l = c; l < N; l += M) { if (H[l] !== H[l]) { H[l] = h; open.push(l); return; } if (Math.abs(H[l] - h) < 1.5) return; } };   // a body fits under it or it is the same level
   for (const p of [[m.flags.A.x, m.flags.A.z, m.flags.A.y || 0], [m.flags.B.x, m.flags.B.z, m.flags.B.y || 0], ...m.teamSpawns.A, ...m.teamSpawns.B]) { const c = cell(p[0], p[1]); if (c < 0) continue; const h = stand(...midOf(c), p[2] || 0); if (h === h) known(c, h); }
@@ -319,13 +319,13 @@ function nearest(x, y, z, r = 3) {
   const c = cell(x, z); if (c < 0) return -1; const a = c % nav.nx, b = c / nav.nx | 0; let best = -1, bd = 1e9;
   for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) {
     const p = a + u, q = b + v; if (p < 0 || q < 0 || p >= nav.nx || q >= nav.nz) continue;
-    for (let i = q * nav.nx + p; i < nav.N; i += nav.M) { const h = Math.abs(nav.H[i] - y); if (!(h < 1.3)) continue; const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + h * 0.4; if (d < bd) { bd = d; best = i; } }
+    for (let i = q * nav.nx + p; i < nav.N; i += nav.M) { const h = Math.abs(nav.H[i] - y); if (!(h < 1.3) || nav.shut[i]) continue; const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + h * 0.4; if (d < bd) { bd = d; best = i; } }
   }
   return best;
 }
 // for a place they can't walk to (on top of something one has to jump on): the closest square, best at the same height, from where they can see it
 function below(x, y, z) {
-  let best = -1, bd = 1e9; for (let i = 0; i < nav.N; i++) if (nav.H[i] === nav.H[i]) { const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + Math.abs(nav.H[i] - y) * 2; if (d < bd) { bd = d; best = i; } } return best;
+  let best = -1, bd = 1e9; for (let i = 0; i < nav.N; i++) if (nav.H[i] === nav.H[i] && !nav.shut[i]) { const [mx, mz] = midOf(i), d = Math.hypot(mx - x, mz - z) + Math.abs(nav.H[i] - y) * 2; if (d < bd) { bd = d; best = i; } } return best;
 }
 // distance from every square to the one at x, y, z (tenths of a square; walking along walls costs more). Buckets instead of sorting: a few milliseconds
 function field(key, x, y, z) {
@@ -335,16 +335,24 @@ function field(key, x, y, z) {
     const q = Q[d & 63];
     for (let k = 0; k < q.length; k++) {
       const i = q[k]; left--; if (D[i] !== d) continue;
-      for (let w = 0; w < 8; w++) { const j = n.nb[i * 8 + w]; if (j < 0) continue; const e = d + (w < 4 ? 10 : 14) + n.cost[j]; if (e < D[j]) { D[j] = e; Q[e & 63].push(j); left++; } }
+      for (let w = 0; w < 8; w++) { const j = n.nb[i * 8 + w]; if (j < 0 || n.shut[j]) continue; const e = d + (w < 4 ? 10 : 14) + n.cost[j]; if (e < D[j]) { D[j] = e; Q[e & 63].push(j); left++; } }
     }
     q.length = 0;
   }
   return (n.F[key] = { goal, D });
 }
+// something large came to lie in the way for a while (a toy animal that was beaten, beasts.js): L = all of its boxes, [] = free again
+function shut(L) {
+  const n = nav; if (!n || n.boxes !== G.world.boxes) return; n.shut.fill(0); n.F = {};
+  for (const b of L) {
+    const i0 = Math.max(0, Math.floor((b.mn[0] - WIDE - n.x0) / CS)), i1 = Math.min(n.nx - 1, Math.floor((b.mx[0] + WIDE - n.x0) / CS)), j0 = Math.max(0, Math.floor((b.mn[2] - WIDE - n.z0) / CS)), j1 = Math.min(n.nz - 1, Math.floor((b.mx[2] + WIDE - n.z0) / CS));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (G.inFoot(n.x0 + (i + 0.5) * CS, n.z0 + (j + 0.5) * CS, b, WIDE)) for (let c = j * n.nx + i; c < n.N; c += n.M) if (b.mx[1] > n.H[c] + STEP && b.mn[1] < n.H[c] + TALL) n.shut[c] = 1;
+  }
+}
 // can one walk straight from x, z (standing on square i) to square j?
 function straight(x, z, i, j) {
   const [tx, tz] = midOf(j), L = Math.hypot(tx - x, tz - z), k = Math.ceil(L / 0.22); let h = nav.H[i];
-  for (let s = 1; s <= k; s++) { const c = cell(x + (tx - x) * s / k, z + (tz - z) * s / k), l = c < 0 ? -1 : levelAt(c, h); if (l < 0) return false; h = nav.H[l]; }
+  for (let s = 1; s <= k; s++) { const c = cell(x + (tx - x) * s / k, z + (tz - z) * s / k), l = c < 0 ? -1 : levelAt(c, h); if (l < 0 || nav.shut[l]) return false; h = nav.H[l]; }
   return Math.abs(h - nav.H[j]) < 0.02;   // arrived on the right level
 }
 // where to walk next on the way to the goal of field F: as far along the path as one can go in a straight line
@@ -417,7 +425,7 @@ function go(b, tg) {
 
 window.VB_CTF = {
   init(g) { G = g; }, on: m => !!(m && m.flags && m.flags.A && m.flags.B),
-  fresh, step, out, read, points, rename, flagOf, hud, frame, plan, go,
+  fresh, step, out, read, points, rename, flagOf, hud, frame, plan, go, shut,
   start() { msgT = 0; if ($('flagMsg')) $('flagMsg').className = ''; if (set) clear(); },
   dbg: { grid, field, ahead, nearest, midOf, homeField, flagField, get set() { return set; }, get nav() { return nav; }, HOME, CARRIED, DOWN },
 };
