@@ -345,10 +345,10 @@ function build(r, m, g, anim) {
   const s = D().world.sun; if (s) s.castShadow = false;                                        // all shadows on this map are ready-made or soft ones from rBody
   anim.push(t => { U.rT.value = t % 3600; });
 }
-const ground0 = W.ground; W.ground = m => (m.base ? new T.MeshBasicMaterial({ visible: false }) : ground0(m));
+const ground0 = W.ground; W.ground = m => (m.base && !m.day && !m.town ? new T.MeshBasicMaterial({ visible: false }) : ground0(m));
 W.hooks.begin.push(() => { unlit(); cur = null; active = null; });
 W.hooks.end.push((m, g) => {
-  if (!m.base) { bar(null); letGo(); return; }
+  if (!m.base || m.day || m.town) { bar(null); letGo(); return; }   // maps in daylight have their own drawing files
   const r = active = load(m.base), anim = D().world.anim; bar(r);
   const go = () => { if (active !== r || D().world.group !== g) return; build(r, m, g, anim); };
   if (r.ready) go(); else r.wait.push(go);
@@ -386,7 +386,7 @@ W.frame = (list, menu, dt) => {
 // fetch the files quietly while people sit in the menu, so a friend who picks this map does not keep the others waiting
 addEventListener('load', () => setTimeout(async () => {
   const c = navigator.connection; if (c && (c.saveData || /2g/.test(c.effectiveType || ''))) return;
-  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.base && !bases[m.base]) for (const f of ['base.json', ...FILES]) { try { await (await fetch(m.base + f)).arrayBuffer(); } catch (e) { return; } }
+  for (const m of window.VB_CONTENT ? VB_CONTENT.maps : []) if (m.base && !m.day && !m.town && !bases[m.base]) for (const f of ['base.json', ...FILES]) { try { await (await fetch(m.base + f)).arrayBuffer(); } catch (e) { return; } }
 }, 14000));
 W.base = { U, get cur() { return cur; }, get active() { return active; } };
 })();

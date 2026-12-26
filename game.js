@@ -301,11 +301,11 @@ function buildMap(id) {
   // sun glow and clouds (not affected by fog)
   const glowC = document.createElement('canvas'); glowC.width = glowC.height = 128; const gg = glowC.getContext('2d'); const rg = gg.createRadialGradient(64, 64, 2, 64, 64, 64); rg.addColorStop(0, 'rgba(255,250,235,1)'); rg.addColorStop(0.15, 'rgba(255,230,180,.9)'); rg.addColorStop(1, 'rgba(255,200,140,0)'); gg.fillStyle = rg; gg.fillRect(0, 0, 128, 128);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(glowC), fog: false, depthWrite: false, blending: THREE.AdditiveBlending, color: m.sun[0] }));
-  glow.position.copy(world.sunDir).multiplyScalar(380); glow.scale.set(120, 120, 1); if (!photoSky) g.add(glow);
+  glow.position.copy(world.sunDir).multiplyScalar(380); glow.scale.set(120, 120, 1); if (!photoSky && !m.day && !m.town) g.add(glow);
   const cloudC = document.createElement('canvas'); cloudC.width = 256; cloudC.height = 128; const cg = cloudC.getContext('2d');
   for (let i = 0; i < 22; i++) { const x = 40 + Math.random() * 176, y = 50 + Math.random() * 40, r = 18 + Math.random() * 30; const gr = cg.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cg.fillStyle = gr; cg.fillRect(0, 0, 256, 128); }
   const cloudT = new THREE.CanvasTexture(cloudC);
-  for (let i = 0; i < (photoSky ? 0 : 10); i++) { const a = Math.random() * Math.PI * 2, r = 220 + Math.random() * 120; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudT, fog: false, depthWrite: false, transparent: true, opacity: 0.55, color: m.cloud || m.sky[1] })); sp.position.set(Math.cos(a) * r, 60 + Math.random() * 60, Math.sin(a) * r); sp.scale.set(180, 90, 1); g.add(sp); }
+  for (let i = 0; i < (photoSky || m.day || m.town ? 0 : 10); i++) { const a = Math.random() * Math.PI * 2, r = 220 + Math.random() * 120; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudT, fog: false, depthWrite: false, transparent: true, opacity: 0.55, color: m.cloud || m.sky[1] })); sp.position.set(Math.cos(a) * r, 60 + Math.random() * 60, Math.sin(a) * r); sp.scale.set(180, 90, 1); g.add(sp); }
   const gt = noiseCanvas(128, '#ededed', 3000, 170, 255); gt.repeat.set(120, 120);
   const ground = new THREE.Mesh(groundGeo(m.holes), window.VB_WORLD ? VB_WORLD.ground(m) : new THREE.MeshLambertMaterial({ color: m.ground, map: gt }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; if (!world.terr) g.add(ground);   // maps with terrain draw their own
@@ -403,13 +403,16 @@ function waterAt(x, z) {
 }
 // how low someone stands in a pool: on its floor, or treading water with the head out where it is deep
 const waterBase = (w, e) => Math.max(w.floor, w.surf - ((e.h || 1.82) - 0.42));
+// out of the water over a low quay: only where a wall one can climb stands in the way
+function stepOut(e) { for (const b of boxesAt(e.pos.x, e.pos.z)) if (overlap(e, b) && b.mx[1] - e.pos.y <= 1.8 && !blockedAt(e, b.mx[1])) return true; return false; }
 function moveAxis(e, ax, d) {
   if (!d) return;
   const i = ax === 'x' ? 0 : 2, x0 = e.pos.x, z0 = e.pos.z;
   e.pos[ax] += d;
-  if (world.terr) {   // slopes up to about 60 degrees can be walked, steeper ground is a wall
+  const banks = world.map && world.map.banks;   // natural water: one walks on its bottom and up its banks
+  if (world.terr && (!e.inWater || banks)) {   // slopes up to about 60 degrees can be walked, steeper ground is a wall
     const s = Math.sign(d) * RAD, up = groundY(e.pos.x, e.pos.z) - e.pos.y, ahead = groundY(e.pos.x + (i ? 0 : s), e.pos.z + (i ? s : 0)) - e.pos.y;
-    if (up > STEP || ahead > 0.68) { e.pos.x = x0; e.pos.z = z0; return; }
+    if (up > STEP || ahead > (e.inWater ? 0.95 : 0.68)) { if (!e.inWater || up > STEP || !stepOut(e)) { e.pos.x = x0; e.pos.z = z0; return; } }
     if (up > 0) e.pos.y += up;
   }
   for (const b of boxesAt(e.pos.x, e.pos.z)) {
@@ -453,9 +456,9 @@ function physics(e, wx, wz, speed, jump, dt) {
   // small steps so a slow frame can't carry anyone through a thin fence
   const nst = Math.min(4, Math.ceil(Math.hypot(e.vel.x, e.vel.z) * dt / 0.22) || 1);
   for (let k = 0; k < nst; k++) { moveAxis(e, 'x', e.vel.x * dt / nst); moveAxis(e, 'z', e.vel.z * dt / nst); }
-  if (!world.terr && world.map) { const m = world.map, B = m.bounds || [-m.size, -m.size, m.size, m.size]; e.pos.x = clamp(e.pos.x, B[0] + RAD, B[2] - RAD); e.pos.z = clamp(e.pos.z, B[1] + RAD, B[3] - RAD); }   // whatever happens, nobody leaves the map
+  if ((!world.terr || world.terr.flat) && world.map) { const m = world.map, B = m.bounds || [-m.size, -m.size, m.size, m.size]; e.pos.x = clamp(e.pos.x, B[0] + RAD, B[2] - RAD); e.pos.z = clamp(e.pos.z, B[1] + RAD, B[3] - RAD); }   // whatever happens, nobody leaves the map
   const py = e.pos.y, was = e.onGround; e.pos.y += e.vel.y * dt; e.onGround = false;
-  const wf = waterAt(e.pos.x, e.pos.z), gy = wf ? waterBase(wf, e) : groundY(e.pos.x, e.pos.z);
+  const wf = waterAt(e.pos.x, e.pos.z), gy = wf && !world.map.banks ? waterBase(wf, e) : groundY(e.pos.x, e.pos.z);
   if (e.pos.y <= gy || (world.terr && was && e.vel.y <= 0 && e.onTerr && py - gy < 0.4)) {   // feet stay on the snow going downhill
     e.pos.y = gy; e.vel.y = 0; e.onGround = e.onTerr = true;
     if (world.terr) {   // too steep to stand on: slide down
@@ -466,7 +469,7 @@ function physics(e, wx, wz, speed, jump, dt) {
   for (const b of boxesAt(e.pos.x, e.pos.z)) {
     if (!inFoot(e.pos.x, e.pos.z, b, RAD)) continue;
     if (e.vel.y <= 0 && py >= b.mx[1] - 0.06 && e.pos.y < b.mx[1]) { e.pos.y = b.mx[1]; e.vel.y = 0; e.onGround = true; e.onTerr = false; }
-    else if (e.vel.y > 0 && py + colH(e) <= b.mn[1] + 0.06 && e.pos.y + colH(e) > b.mn[1]) { e.pos.y = b.mn[1] - colH(e); e.vel.y = 0; }
+    else if (e.vel.y > 0 && py + colH(e) <= b.mn[1] + 0.06 && e.pos.y + colH(e) > b.mn[1]) { e.pos.y = b.mn[1] - colH(e) - 0.002; e.vel.y = 0; }
   }
 }
 function rayBox(o, d, mn, mx, maxT) {
@@ -723,7 +726,7 @@ const onPath = (x, z) => (world.map.decor || []).some(d => {
   }
   return false;
 });
-function groundAt(x, y, z) { const m = world.map, g = m.step || (m.groundTex && m.groundTex.name === 'grass' ? 'grass' : 'hard'); return g !== 'hard' && (y > groundY(x, z) + 0.12 || (g === 'grass' && onPath(x, z))) ? 'hard' : g; }
+function groundAt(x, y, z) { const m = world.map; if (m.stepAt) return y > groundY(x, z) + 0.12 ? 'hard' : m.stepAt(x, z); const g = m.step || (m.groundTex && m.groundTex.name === 'grass' ? 'grass' : 'hard'); return g !== 'hard' && (y > groundY(x, z) + 0.12 || (g === 'grass' && onPath(x, z))) ? 'hard' : g; }
 const softGround = (x, y, z) => groundAt(x, y, z) !== 'hard';
 function groundOf(e, dt) {
   e.gndT = (e.gndT || 0) - dt;
@@ -2090,7 +2093,7 @@ function renderMenu() {
   $('classes').innerHTML = classCards(cur);
   $('clsBlurb').textContent = cur ? cur.blurb + (cur.id === CHAR[S.ch].cls ? ' (' + CHAR[S.ch].name + "'s own)" : '') : '';
   // map cards: a picture of the map (maps/thumb_<id>.jpg) over its sky colours, darkened at the bottom for the text
-  $('maps').innerHTML = C.maps.map(m => `<button class="mapc" data-map="${m.id}" aria-pressed="${m.id === S.map}" style="background-image:linear-gradient(180deg,rgba(0,0,0,0) 28%,rgba(0,0,0,.82)),url(${m.thumb || 'maps/thumb_' + m.id + '.jpg'}),linear-gradient(180deg,${m.sky[1]},${m.sky[2]} 55%,${m.ground})"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
+  $('maps').innerHTML = C.maps.map(m => `<button class="mapc" data-map="${m.id}" aria-pressed="${m.id === S.map}" style="background-image:linear-gradient(180deg,rgba(0,0,0,0) 28%,rgba(0,0,0,.82)),url(${m.thumb || 'maps/thumb_' + m.id + '.jpg'}),linear-gradient(180deg,${m.sky[1]},${m.sky[2]} 55%,${m.ground})"><b${m.nameSize ? ` style="font-size:${m.nameSize}em"` : ''}>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
   ['mFfa', 'mTeam', 'mCtf'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.mode === S.mode));
   $('mCtf').classList.toggle('hide', !flagMaps.length); $('mCtfMap').textContent = flagMaps.map(m => m.name).join(', ') + ' only';
   renderTeams();

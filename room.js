@@ -38,7 +38,7 @@ function inflate(src, size) {
   return out;
 }
 async function unpack(j) {
-  const s = atob(j.data), src = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) src[i] = s.charCodeAt(i);
+  let src = j.bin; if (!src) { const s = atob(j.data); src = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) src[i] = s.charCodeAt(i); }
   if (window.DecompressionStream) try { const r = new Response(new Blob([src]).stream().pipeThrough(new DecompressionStream('deflate-raw'))); const b = new Uint8Array(await r.arrayBuffer()); if (b.length === j.raw) return b; } catch (e) {}
   return inflate(src, j.raw);
 }
