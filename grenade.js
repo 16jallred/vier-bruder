@@ -268,6 +268,7 @@ function damageAt(e, p) {
 }
 function hurt(b, p) {
   if (window.VB_HELI && VB_HELI.blast) VB_HELI.blast(p, CFG.splash, CFG.dmg, b.owner);
+  if (window.VB_BEASTS) VB_BEASTS.blast(p, CFG.splash, CFG.dmg, b.owner);
   for (const e of G.ents.slice()) { if (e.dead) continue; const d = damageAt(e, p); if (d >= 1) G.damageEnt(e, d, b.owner, false, p, 'nade'); }
 }
 
