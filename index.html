@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<script>/* iPhones with a notch: the picture fills the whole width in Safari, the buttons keep clear of the notch. Not in the Home Screen app, where iOS 26 and 27 can leave a strip empty then, and not on Android, which would draw under the camera */ if (/iPhone/.test(navigator.userAgent) && !navigator.standalone) document.querySelector("meta[name=viewport]").content += ",viewport-fit=cover";</script>
 <title>VIER BRÜDER</title>
 <meta name="claude:search" content="A private four-player military shooter for phones and computers, played in first or third person. Players pick one of four bearded soldiers, then fight free-for-all, in Team Deathmatch or in Capture The Flag, up to four against four with bots, on maps such as a hidden submarine base, a desert depot and a snowy mountain station. Works with touch controls, keyboard and mouse, or a Bluetooth game controller, with a practice mode against bots.">
 <meta name="theme-color" content="#120d0b">
@@ -319,7 +320,7 @@ svg .slash{display:none}
 .pill small{font-size:.76em;font-weight:500;color:var(--dim);margin-left:4px}.pill small:empty{display:none}
 
 /* ---------- overlays ---------- */
-.ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(8,5,4,.72);padding:16px;overflow:auto;touch-action:pan-y}
+.ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(8,5,4,.72);padding:16px max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left));overflow:auto;touch-action:pan-y}
 .box{background:linear-gradient(180deg,#221a16,#15100d);border:1px solid var(--line);border-top:3px solid var(--fire);border-radius:14px;padding:16px 20px 18px;width:min(560px,100%);box-shadow:0 20px 60px rgba(0,0,0,.55)}
 .box h2{margin:0 0 10px;font-size:32px}
 table{width:100%;border-collapse:collapse;font-size:18px}
@@ -333,7 +334,7 @@ tr.me td{color:var(--fire2)}
 .tmScores th b{font-size:20px}.tmScores th i{font-style:normal;font-family:"Black Ops One";font-weight:400;font-size:24px;margin-left:8px;color:#fff}
 @media (max-height:500px){.ov.team table{font-size:16px}.ov.team td,.ov.team th{padding:3px 6px}.ov.team .box{padding:10px 18px 12px}.ov.team .box h2{margin-bottom:4px;font-size:27px}.ov.team .go{margin-top:10px}}
 /* a phone held sideways with the browser's bar on top: scores and buttons fit without scrolling */
-@media (max-height:356px){.ov{padding:8px 16px}.box{padding:10px 18px 12px}.box h2{font-size:25px;margin-bottom:2px}.ov table{font-size:16px}.ov td,.ov th{padding:3px 8px}.ov .go{margin-top:8px}.ov .go .btn{min-height:44px;padding-top:6px;padding-bottom:6px}.ov .row{margin-top:6px}}
+@media (max-height:356px){.ov{padding-top:8px;padding-bottom:8px}.box{padding:10px 18px 12px}.box h2{font-size:25px;margin-bottom:2px}.ov table{font-size:16px}.ov td,.ov th{padding:3px 8px}.ov .go{margin-top:8px}.ov .go .btn{min-height:44px;padding-top:6px;padding-bottom:6px}.ov .row{margin-top:6px}}
 #rotate{z-index:40;text-align:center}
 #rotate h2{font-size:30px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -500,7 +501,7 @@ tr.me td{color:var(--fire2)}
   <div class="go"><button class="btn main" id="backBtn">Back to lobby</button></div>
 </div></div>
 
-<div id="rotate" class="ov hide"><div><h2 class="stencil">Turn your phone sideways</h2><p>VIER BRÜDER plays in landscape.</p><p id="rotLock" class="hide">Picture doesn't turn? Swipe down from the top right corner and switch off the rotation lock (the padlock with an arrow around it).</p></div></div>
+<div id="rotate" class="ov hide"><div><h2 class="stencil">Turn your phone sideways</h2><p>VIER BRÜDER plays in landscape.</p><p id="rotLock" class="hide">Picture doesn't turn? Open Control Center and switch off the rotation lock (the padlock with an arrow around it).</p></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>

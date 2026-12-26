@@ -1972,6 +1972,7 @@ function stayAwake() {
   navigator.wakeLock.request('screen').then(l => { if (wake && !wake.released) l.release().catch(() => {}); else wake = l; }).catch(() => {});
 }
 document.addEventListener('visibilitychange', () => { if (AC) stayAwake(); });   // the phone takes it back whenever the game is left
+for (const k of ['touchend', 'click']) addEventListener(k, () => { if (AC) stayAwake(); }, true);   // Safari only gives it after a finger came up
 function newMatchDef(practice) {
   // more soldiers make more kills: teamKills is for 2 against 2 and grows with the match, in steps of 5 (4 against 4 = twice as many)
   const base = { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode === 'ffa' ? 'ffa' : 'team', t: Date.now() + 4000, dur: R.minutes * 60, vr: S.vr,
