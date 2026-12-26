@@ -10,7 +10,7 @@ jobs:
   iphone:
     strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'], mac: [macos-26, macos-15] } }
     runs-on: ${{ matrix.mac }}
-    env: { WANT: '${{ matrix.phone }}' }
+    env: { WANT: '${{ matrix.phone }}', PLAY: taps.mjs }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

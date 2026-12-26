@@ -21,7 +21,7 @@ sleep 20
 npx appium --log-level error --relaxed-security > appium.log 2>&1 &
 for i in $(seq 1 90); do curl -sf http://127.0.0.1:4723/status >/dev/null && break; sleep 1; done; echo "driver up after $i s"
 for n in 1 2; do
-  node play.mjs && exit 0
+  node ${PLAY:-play.mjs} && exit 0
   echo "RESULT play failed, try $n"; tail -40 appium.log
 done
 exit 1

@@ -10,10 +10,22 @@ if(navigator.standalone){const say=(k,v)=>fetch('/__say?k='+encodeURIComponent(k
  const D=VB_DEBUG,m=D.me;D.ents.forEach(e=>{if(e!==m){e.dead=true;e.respawnAt=1e12;e.pos.set(999,0,999);}});m.pitch=-.05;await zz(600);const sq=D.net.shotSeq,R=Math.random;Math.random=()=>0;D.fire(true);for(let i=0;i<60&&D.net.shotSeq===sq;i++)await zz(20);D.fire(false);Math.random=R;await zz(1200);
  const sh=D.net.sh,v=new THREE.Vector3(sh[5],sh[6],sh[7]),c=D.camera;c.updateMatrixWorld();const q=v.project(c),r=document.getElementById('game').getBoundingClientRect(),x=document.getElementById('xh').getBoundingClientRect();await say('HOME aim',{low:+(r.top+(1-q.y)/2*r.height-x.top).toFixed(1)});await say('HOME errors',__errs.slice(0,10));await zz(15000);await say('HOME end',size());}catch(e){say('HOME FAILED',String(e))}});}
 })();</script>`;
+const CURE = {
+  nopd: `<script>(()=>{const o=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(k,f,p){if(k==='touchstart'&&p&&p.passive===false)return;return o.call(this,k,f,p)}})()</script>`,
+  tend: `<script>addEventListener('touchend',e=>{if(e.cancelable&&e.target.closest&&e.target.closest('#touch,#heliBar'))e.preventDefault()},{passive:false,capture:true})</script>`,
+  manip: `<style>html,body,#touch,#touch *,#stickZone,#lookZone,.tb{touch-action:manipulation!important}</style>`,
+  auto: `<style>html,body,#touch,#touch *,#stickZone,#lookZone,.tb{touch-action:auto!important}</style>`,
+  noscale: `<script>addEventListener('DOMContentLoaded',()=>{document.querySelector('meta[name=viewport]').content='width=device-width, initial-scale=1'})</script>` };
 export const serve = (dir, port) => new Promise(ok => { const s = http.createServer((q, r) => {
   if (q.url.startsWith('/__say')) { const u = new URL(q.url, 'http://x').searchParams; console.log('RESULT', u.get('k'), u.get('v')); r.writeHead(204); return r.end(); }
+  if (q.url.startsWith('/__tap')) { const o = new URL(q.url, 'http://x').searchParams, g = k => o.get(k);
+    const h = `<!doctype html><html><head>${g('vp') === 'none' ? '' : `<meta name="viewport" content="${g('vp') || 'width=device-width,initial-scale=1'}">`}<style>html,body{margin:0;height:100%;overflow:hidden;background:#234;color:#fff;font:20px sans-serif;${g('us') ? 'user-select:none;-webkit-user-select:none;' : ''}${g('tc') ? '-webkit-touch-callout:none;' : ''}${g('ta') ? 'touch-action:' + g('ta') + ';' : ''}}#b{position:fixed;inset:0;${g('ta') ? 'touch-action:' + g('ta') + ';' : ''}}</style></head><body><div id="b">${g('n')}</div><script>
+      window.__tl=[];for(const k of ['pointerdown','pointerup','pointercancel','touchstart','touchend','touchcancel','click','dblclick'])addEventListener(k,e=>__tl.push(k.replace('pointer','P-').replace('touch','T-')+'@'+Math.round(performance.now()%100000)),true);window.__pd=[];addEventListener('pointerdown',e=>__pd.push([e.clientX,e.clientY]),true);
+      const pd='${g('pd') || ''}';if(pd.includes('s'))b.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});if(pd.includes('e'))b.addEventListener('touchend',e=>e.preventDefault(),{passive:false});if(pd.includes('p'))b.addEventListener('pointerdown',e=>e.preventDefault());
+      if(${+g('busy') || 0})(function f(){const t=performance.now();while(performance.now()-t<${+g('busy') || 0});requestAnimationFrame(f)})();</script></body></html>`;
+    r.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }); return r.end(h); }
   const rel = decodeURIComponent(q.url.split('?')[0]).slice(1) || 'index.html', f = globalThis.LIBS && rel.startsWith('__lib/') ? globalThis.LIBS[rel.slice(6)] || '' : path.join(dir, rel);
   if (!(rel.startsWith('__lib/') || f.startsWith(dir)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); }
-  let b = fs.readFileSync(f); if (rel === 'index.html') b = Buffer.from(String(b).replace('<head>', '<head>' + HEAD).replace(/VB_SQUAD = "[^"]*"/, 'VB_SQUAD = "simtest"'));
+  let b = fs.readFileSync(f); if (rel === 'index.html') b = Buffer.from(String(b).replace('<head>', '<head>' + HEAD + (CURE[new URL(q.url, 'http://x').searchParams.get('cure')] || '')).replace(/VB_SQUAD = "[^"]*"/, 'VB_SQUAD = "simtest"'));
   r.writeHead(200, { 'content-type': CT[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': b.length }); r.end(b);
 }).listen(port, () => ok(s)); });
