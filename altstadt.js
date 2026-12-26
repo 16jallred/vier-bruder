@@ -244,7 +244,7 @@ function letGo() {
   const R = D() && D().renderer; if (!R) return; const gl = R.getContext();
   for (const k of ['rTA', 'rTB', 'rTX', 'rSN']) { const t = U[k].value; if (t) { gl.deleteTexture(R.properties.get(t).__webglTexture); R.properties.remove(t); U[k].value = null; } }
   U.rDS.value = null; U.rDO.value = 0; if (mir.rt) { mir.rt.dispose(); mir.rt = null; } U.rMi.value = null; U.rMo.value = 0;
-  for (const d in bases) if (bases[d].ready) { Object.values(bases[d].tex).forEach(t => t.dispose()); const q = bases[d].data; [q.air, q.aird, q.shade, q.lawn].forEach(t => t && t.dispose()); q.chunks.forEach(c => c.g.dispose()); }
+  for (const d in bases) if (bases[d].ready) { Object.values(bases[d].tex).forEach(t => t.dispose()); const q = bases[d].data; [q.air, q.aird, q.shade, q.lawn].forEach(t => t && t.dispose()); q.chunks.forEach(c => c.g.dispose()); if (/iPhone|iPod/.test(navigator.userAgent)) { delete bases[d]; for (const k in mats) delete mats[k]; } }   // Safari ends a page that keeps too much: an iPhone reads the files again next time
 }
 // the phone took the graphics memory away (a call, another app): the sheets made by hand are made again
 addEventListener('load', () => { const R = D() && D().renderer; if (R) R.domElement.addEventListener('webglcontextrestored', () => { for (const k of ['rTA', 'rTB', 'rTX', 'rSN']) U[k].value = null; if (cur && active && active.ready) sheets(active); }); });

@@ -285,6 +285,13 @@ function loadPhotoSky(m, sk) {
     } catch (e) { console.warn('sky env', e); }
   }, undefined, () => console.warn('sky image missing', sk.src));
 }
+canvas.addEventListener('webglcontextlost', () => {   // it comes back within a second or two; if it does not, only a fresh start helps
+  let n = 0; const iv = setInterval(() => {
+    if (!renderer.getContext().isContextLost()) { clearInterval(iv); return; }
+    if (document.visibilityState !== 'visible') { n = 0; return; }
+    if (++n === 3) { toast('The graphics are coming back…'); toastT = 9; } if (n > 10) location.reload();
+  }, 1000);
+});
 canvas.addEventListener('webglcontextrestored', () => {
   const pic = world.skyDome && world.skyDome.material.map; if (!world.envRT || !window.VB_WORLD) return;
   VB_WORLD.again(world.envRT, () => {
@@ -294,7 +301,10 @@ canvas.addEventListener('webglcontextrestored', () => {
   });
 });
 function buildMap(id) {
-  if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  if (world.group) {   // free the old map's shapes and pictures (those still needed go up again by themselves), or an evening of maps fills the phone's memory
+    scene.remove(world.group);
+    world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(mm => { for (const k in mm) if (k !== 'envMap' && mm[k] && mm[k].isTexture) mm[k].dispose(); }); });
+  }
   if (world.sun && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }   // free the old map's big pictures, or phones run out of memory
   if (world.skyDome && world.skyDome.material.map) world.skyDome.material.map.dispose();
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
@@ -1038,7 +1048,7 @@ class Ent {
   get wep() { return WEAP[this.weps[this.w]]; }
   get side() { return match && match.def.mode === 'team' ? (this.team === 'B' ? 2 : 1) : 0; }   // 1 or 2 in Team Deathmatch, 0 without teams
   setTag(color) { if (this.tag) { this.model.root.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); } this.tag = nameTag(this.name, color); this.tag.position.y = this.h + 0.38; this.model.root.add(this.tag); }
-  remove() { scene.remove(this.model.root); const i = ents.indexOf(this); if (i >= 0) ents.splice(i, 1); }
+  remove() { scene.remove(this.model.root); freeBones(this.model.root); const i = ents.indexOf(this); if (i >= 0) ents.splice(i, 1); }
 }
 function muzzleWorld(e) {
   if (e === me && !tpView() && vm.inner) { const p = vm.muzzles[vm.mi = (vm.mi + 1) % vm.muzzles.length].clone(); return vm.inner.localToWorld(p); }
@@ -2287,7 +2297,8 @@ function setupMenu() {
   $('leaveBtn').addEventListener('click', toMenu);
   $('backBtn').addEventListener('click', toMenu);
 }
-function clearMenuScene() { menuModels.forEach(m => scene.remove(m.root)); menuModels = []; }
+const freeBones = root => root.traverse(o => { if (o.skeleton) o.skeleton.dispose(); });
+function clearMenuScene() { menuModels.forEach(m => { scene.remove(m.root); freeBones(m.root); }); menuModels = []; }
 // the four stand side by side along x, or across the way they look (showcase.turn)
 const menuLine = sc => sc.turn ? [Math.cos(sc.yaw), -Math.sin(sc.yaw)] : [1, 0];
 function buildMenuScene() {
