@@ -209,7 +209,7 @@ function groundY(x, z) {
 }
 // what holds someone up at x, z when their feet are at y: the ground or the top of the highest box under them
 // maps with very many pieces (m.base): a grid of 3 m squares, each with the pieces up to 1.2 m around it, so nobody checks them all
-const SQ = 3, SQN = 40;
+const SQ = 3; let SQN = 40;   // wide maps bring their own number of squares (m.squares)
 function gridOf(w) {
   if (w.grid && w.grid.of === w.boxes && w.grid.n === w.boxes.length) return w.grid;
   const g = { of: w.boxes, n: w.boxes.length, c: Array.from({ length: SQN * SQN }, () => []) }, at = v => clamp(Math.floor(v / SQ) + SQN / 2, 0, SQN - 1);
@@ -282,7 +282,7 @@ function buildMap(id) {
   if (world.skyDome && world.skyDome.material.map) world.skyDome.material.map.dispose();
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
   const m = MAPS[id] || C.maps[0];
-  world.map = m; world.boxes = []; world.anim = []; world.skyDome = null; world.terr = m.terrain ? m.terrain() : null;
+  world.map = m; SQN = m.squares || 40; world.boxes = []; world.anim = []; world.skyDome = null; world.terr = m.terrain ? m.terrain() : null;
   // pools: oriented rectangles with a floor and a water surface (players can wade and swim in them)
   world.water = (m.water || []).map(w => { const a = (w.a || 0) * Math.PI / 180; return { x: w.x, z: w.z, c: Math.cos(a), s: Math.sin(a), hx: w.w / 2, hz: w.d / 2, floor: w.floor, surf: w.surf }; });
   const g = new THREE.Group(); world.group = g;
@@ -410,7 +410,7 @@ function moveAxis(e, ax, d) {
   const i = ax === 'x' ? 0 : 2, x0 = e.pos.x, z0 = e.pos.z;
   e.pos[ax] += d;
   const banks = world.map && world.map.banks;   // natural water: one walks on its bottom and up its banks
-  if (world.terr && (!e.inWater || banks)) {   // slopes up to about 60 degrees can be walked, steeper ground is a wall
+  if (world.terr && (banks || !waterAt(e.pos.x, e.pos.z))) {   // slopes up to about 60 degrees can be walked, steeper ground is a wall
     const s = Math.sign(d) * RAD, up = groundY(e.pos.x, e.pos.z) - e.pos.y, ahead = groundY(e.pos.x + (i ? 0 : s), e.pos.z + (i ? s : 0)) - e.pos.y;
     if (up > STEP || ahead > (e.inWater ? 0.95 : 0.68)) { if (!e.inWater || up > STEP || !stepOut(e)) { e.pos.x = x0; e.pos.z = z0; return; } }
     if (up > 0) e.pos.y += up;
@@ -505,7 +505,10 @@ function rayTerr(o, d, maxT) {
 }
 function rayWorld(o, d, maxT, all) {
   let t = maxT;
-  if (world.terr) t = rayTerr(o, d, maxT);
+  if (world.terr) {
+    t = rayTerr(o, d, maxT);
+    if (t < maxT && world.water.length && !world.map.banks) { const w = waterAt(o[0] + d[0] * t, o[2] + d[2] * t); if (w) t = d[1] < 0 ? Math.min(maxT, (w.floor - o[1]) / d[1]) : maxT; }   // into the pool, down to its floor
+  }
   else if (d[1] < 0) {
     let tg = -o[1] / d[1];
     const w = tg < t && world.water.length ? waterAt(o[0] + d[0] * tg, o[2] + d[2] * tg) : null;
@@ -521,7 +524,7 @@ function rayGrid(o, d, t, all) {
   const g = gridOf(world), x0 = o[0] / SQ + SQN / 2, z0 = o[2] / SQ + SQN / 2, dx = d[0] / SQ, dz = d[2] / SQ;
   let i = Math.floor(x0), j = Math.floor(z0); const si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1;
   let ti = dx ? ((dx > 0 ? i + 1 : i) - x0) / dx : 1e9, tj = dz ? ((dz > 0 ? j + 1 : j) - z0) / dz : 1e9; const di = dx ? Math.abs(1 / dx) : 1e9, dj = dz ? Math.abs(1 / dz) : 1e9;
-  for (let k = 0; k < 90; k++) {
+  for (let k = 0; k < 2 * SQN + 10; k++) {
     if (i >= 0 && i < SQN && j >= 0 && j < SQN) for (const b of g.c[j * SQN + i]) { if (b.see && !all) continue; const h = rayCol(o, d, b, t); if (h >= 0 && h < t) t = h; }
     const out = Math.min(ti, tj); if (t <= out) break;
     if (ti < tj) { i += si; ti += di; } else { j += sj; tj += dj; }
@@ -900,8 +903,9 @@ const drops = [];
 function nearBoxes(p, r) { return world.boxes.filter(b => p.x > b.mn[0] - r && p.x < b.mx[0] + r && p.z > b.mn[2] - r && p.z < b.mx[2] + r); }
 // keep a falling point out of the ground and the map's boxes; Verlet: o = last position (sets the bounce and friction)
 function ragCollide(p, o, r, boxes) {
-  const fl = (world.terr ? groundY(p.x, p.z) : 0) + r;
-  if (p.y < fl) { const vy = p.y - o.y; p.y = fl; o.y = fl + vy * 0.15; o.x = p.x - (p.x - o.x) * 0.6; o.z = p.z - (p.z - o.z) * 0.6; }
+  const w = world.water.length && !world.map.banks ? waterAt(p.x, p.z) : null, fl = (w ? w.surf - 0.22 : world.terr ? groundY(p.x, p.z) : 0) + r;
+  if (w && p.y < fl) { p.y += Math.min(fl - p.y, 0.03); o.y = p.y; o.x = p.x - (p.x - o.x) * 0.9; o.z = p.z - (p.z - o.z) * 0.9; }   // in a pool: slowly up to the surface, floating
+  else if (p.y < fl) { const vy = p.y - o.y; p.y = fl; o.y = fl + vy * 0.15; o.x = p.x - (p.x - o.x) * 0.6; o.z = p.z - (p.z - o.z) * 0.6; }
   if (!boxes) return;
   for (const b of boxes) {
     if (b.o) {   // turned box: work in its own frame
