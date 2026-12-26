@@ -8,8 +8,8 @@ permissions: { contents: read }
 concurrency: { group: iphone, cancel-in-progress: true }
 jobs:
   iphone:
-    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'] } }
-    runs-on: macos-26
+    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'], mac: [macos-26, macos-15] } }
+    runs-on: ${{ matrix.mac }}
     env: { WANT: '${{ matrix.phone }}' }
     timeout-minutes: 45
     steps:
@@ -18,6 +18,7 @@ jobs:
         with: { ref: main, path: old }
       - name: What this machine has
         run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ "${{ matrix.mac }}" = macos-15 ] && [ -n "$X" ] && sudo xcode-select -s "$X"
           sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu
           xcodebuild -version
           xcrun simctl list runtimes
