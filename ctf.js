@@ -127,7 +127,7 @@ function hud(dt) {
   if (msgT > 0 && (msgT -= dt) <= 0) $('flagMsg').className = '';
   if (!c || !me) { if (sign.on) { sign.on = false; TEAMS.forEach(t => sign[t].el.classList.add('hide')); bar.us.el.classList.add('hide'); bar.them.el.classList.add('hide'); $('flagMsg').className = ''; msgT = 0; bar.us.key = bar.them.key = sign.A.key = sign.B.key = ''; } return; }
   sign.on = true; first = null;
-  const W = innerWidth, H = innerHeight, cam = G.camera, k = 1 / Math.tan(cam.fov * Math.PI / 360), mineT = flagOf(me);
+  const W = G.view.w, H = G.view.h, cam = G.camera, k = 1 / Math.tan(cam.fov * Math.PI / 360), mineT = flagOf(me);
   for (const t of TEAMS) {
     const f = c.flags[t], own = t === me.team, s = sign[t], by = f.st === CARRIED ? find(f.id) : null, I = by === me;
     let label, cls = own ? 'us' : 'them', show = !G.match.over && Date.now() >= G.match.def.t;   // not over the countdown

@@ -87,8 +87,12 @@ const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 500);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 let menuOffset = false;
+/* The size of the picture is the size of its box on the page, and that box is pinned to the visible part of the window like the crosshair.
+   Safari on an iPhone keeps its address bar during play: the picture used to be as tall as the screen without that bar, so its middle,
+   where the bullets go, lay below the crosshair. */
+const view = { w: window.innerWidth, h: window.innerHeight, stale: false };
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = view.w = canvas.clientWidth || window.innerWidth, h = view.h = canvas.clientHeight || window.innerHeight; view.stale = false;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   if (menuOffset && w > 700) camera.setViewOffset(w, h, -w * 0.2, 0, w, h); else camera.clearViewOffset();
@@ -96,6 +100,7 @@ function resize() {
   checkRotate();
 }
 window.addEventListener('resize', resize);
+if (window.ResizeObserver) new ResizeObserver(() => { if (canvas.clientWidth !== view.w || canvas.clientHeight !== view.h) view.stale = true; }).observe(canvas);   // bars that come and go, a late turn of the phone: the next picture fits again
 
 /* ---------------- textures & materials ---------------- */
 function noiseCanvas(size, base, n, lo, hi) {
@@ -1996,13 +2001,13 @@ function updateHud(dt) {
   const sc = scores(), def = match.def;
   const left = Math.max(0, def.t + def.dur * 1000 - Date.now()) / 1000;
   setText('timer', `${(left / 60) | 0}:${String((left % 60) | 0).padStart(2, '0')}`);
-  if (def.mode === 'team') { const foe = foeOf(me.team), nm = t => innerWidth < 800 ? teamName(t).replace('eam ', '') : teamName(t); setText('scoreL', nm(me.team) + ' · ' + sc.team[me.team]); setText('scoreR', sc.team[foe] + ' · ' + nm(foe)); }   // yours is always on the left
+  if (def.mode === 'team') { const foe = foeOf(me.team), nm = t => view.w < 800 ? teamName(t).replace('eam ', '') : teamName(t); setText('scoreL', nm(me.team) + ' · ' + sc.team[me.team]); setText('scoreR', sc.team[foe] + ' · ' + nm(foe)); }   // yours is always on the left
   else { const mine = sc.rows.find(r => r.e === me), top = sc.rows.find(r => r.e !== me); setText('scoreL', 'You ' + (mine ? mine.k : 0)); setText('scoreR', top ? top.k + ' ' + top.e.name.replace(/ \(bot\)$/, '').slice(0, 12) : ''); }
   const scoped = me.ads && w.scope && !tpView() && !me.dead;
   $('scope').style.display = scoped ? 'block' : 'none';
   vm.group.visible = !tpView() && !scoped && !me.dead && !me.lip && me.seat !== 1 && !window.VB_PCAM;
   // the crosshair opens to the real cone the next shot can land in
-  const gap = 3 + Math.tan(spreadOf(me)) / Math.tan(camera.fov * Math.PI / 360) * (innerHeight / 2);
+  const gap = 3 + Math.tan(spreadOf(me)) / Math.tan(camera.fov * Math.PI / 360) * (view.h / 2);
   const xh = $('xh').children; xh[0].style.top = (-gap - 8) + 'px'; xh[1].style.top = gap + 'px'; xh[2].style.left = (-gap - 8) + 'px'; xh[3].style.left = gap + 'px';
   $('xh').style.display = scoped || me.dead || me.seat === 1 ? 'none' : '';
   if (HELI) HELI.hud();
@@ -2030,7 +2035,7 @@ function openDeath() {
   $('deadCls').innerHTML = classCards(clsOf(S.ch)); markDeathClass();
   $('dead').classList.remove('hide'); $('hud').classList.add('dead');
   // tip the camera down so your fallen soldier shows between the score bar and the panel, not behind it
-  const h = innerHeight, y = (56 + $('dead').offsetTop) / 2;
+  const h = view.h, y = (56 + $('dead').offsetTop) / 2;
   dk.tilt = Math.atan(clamp(1 - 2 * y / h, 0, 0.8) * Math.tan(75 * Math.PI / 360));
 }
 function closeDeath() {
@@ -2450,7 +2455,7 @@ function gameFrame(t, dt) {
   sendPresence(false);
 }
 function checkRotate() {
-  const show = state === 'play' && isTouch && window.innerHeight > window.innerWidth * 1.05;
+  const show = state === 'play' && isTouch && view.h > view.w * 1.05;
   $('rotate').classList.toggle('hide', !show);
 }
 
@@ -2490,6 +2495,7 @@ let lastT = now();
 function loop() {
   requestAnimationFrame(loop);
   const t = now(), dt = Math.min(0.05, t - lastT); lastT = t;
+  if (view.stale) resize();
   for (const a of world.anim) a(t, dt);
   if (state === 'menu') { menuFrame(t, dt); const p = pollPad(dt); if (p && p.mic) toggleMic(); if (p && p.start && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click(); sendPresence(false); }
   else gameFrame(t, dt);
@@ -2516,7 +2522,7 @@ if (HELI) HELI.init({
 });
 if (CTF) CTF.init({
   R, scene, world, camera, ents, SFX, now, supportY, groundY, inFoot, tallOf, puff, feedLine, esc, whoIs, counts: sanitizeDby, get me() { return me; }, get match() { return match; },
-  outside: () => tpView() || !!(me && me.dead),   // the camera sees my own soldier
+  view, outside: () => tpView() || !!(me && me.dead),   // the camera sees my own soldier
 });
 if (BEASTS) BEASTS.init({
   R, world, camera, ents, SFX, now, supportY, inFoot, tallOf, puff, rayWorld, addCol, applyDamage, hitColor, get me() { return me; }, get match() { return match; }, freeAt: e => !blockedAt(e, e.pos.y), send: () => sendPresence(true),
