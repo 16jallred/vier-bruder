@@ -620,6 +620,7 @@ function ring(R0, R1, seg, rings, heightFn, colorFn) {
 }
 function backdrop(m, g) {
   const id = m.id, S2 = m.size;
+  if (m.day || m.town) return;   // the picture of the sky holds everything beyond the edge
   if (W.backdrops[id]) { W.backdrops[id](m, g); return; }
   const ns = (a, k, ph) => Math.sin(a * k + ph) * 0.5 + 0.5;
   const ph = [rand(0, 6), rand(0, 6), rand(0, 6), rand(0, 6)];
