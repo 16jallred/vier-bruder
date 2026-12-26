@@ -246,6 +246,8 @@ function letGo() {
   U.rDS.value = null; U.rDO.value = 0; if (mir.rt) { mir.rt.dispose(); mir.rt = null; } U.rMi.value = null; U.rMo.value = 0;
   for (const d in bases) if (bases[d].ready) { Object.values(bases[d].tex).forEach(t => t.dispose()); const q = bases[d].data; [q.air, q.aird, q.shade, q.lawn].forEach(t => t && t.dispose()); q.chunks.forEach(c => c.g.dispose()); }
 }
+// the phone took the graphics memory away (a call, another app): the sheets made by hand are made again
+addEventListener('load', () => { const R = D() && D().renderer; if (R) R.domElement.addEventListener('webglcontextrestored', () => { for (const k of ['rTA', 'rTB', 'rTX', 'rSN']) U[k].value = null; if (cur && active && active.ready) sheets(active); }); });
 let glassMat = null;
 const glass = () => glassMat || (glassMat = new T.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendEquation: T.AddEquation, vertexShader: VERT(), fragmentShader: `
 ${VARY}

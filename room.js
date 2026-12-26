@@ -297,6 +297,7 @@ function makeEnv(r) {      // panorama (square-root coded, 0..16) to a filtered 
   const t = new T.DataTexture(d, w, h, T.RGBAFormat, T.FloatType); t.mapping = T.EquirectangularReflectionMapping; t.encoding = T.LinearEncoding; t.minFilter = t.magFilter = T.NearestFilter; t.needsUpdate = true;
   const pm = new T.PMREMGenerator(VB_DEBUG.renderer), rt = pm.fromEquirectangular(t); t.dispose(); pm.dispose(); return rt;
 }
+addEventListener('load', () => { const R = VB_DEBUG && VB_DEBUG.renderer; if (R) R.domElement.addEventListener('webglcontextrestored', () => { const r = Object.values(rooms).find(r => r.env); if (envRT && r) W.again(envRT, () => makeEnv(r)); }); });
 const std = o => new T.MeshStandardMaterial(Object.assign({ color: '#ffffff', roughness: 0.5, metalness: 0 }, o));
 function build(r, m, g, anim) {
   const X = r.tex, D = r.data, hq = VB_DEBUG.renderer.shadowMap.enabled;

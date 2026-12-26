@@ -69,6 +69,24 @@ try {   // another app and back
   await NATIVE(async () => { await d.execute('mobile: pressButton', { name: 'home' }); await sleep(4000); await d.execute('mobile: activateApp', { bundleId: 'com.apple.mobilesafari' }); await sleep(3000); });
   say('AFTER other app', { ...(await size()), lost: await ev(() => VB_DEBUG.renderer.getContext().isContextLost()), paused: await ev(() => !document.getElementById('pause').classList.contains('hide')) }); await shot('after-other-app');
 } catch (e) { say('app switch FAILED', String(e).slice(0, 400)); }
+try {   // the whole width of the phone, notch side included: what would change?
+  await ev(() => { const m = document.querySelector('meta[name=viewport]'); m.content = m.content.replace(',viewport-fit=cover', '') + ',viewport-fit=cover'; }); await sleep(2500); say('COVER match', await size()); await ev(() => { document.getElementById('resumeBtn').click(); }); await sleep(1500); await shot('cover'); await ev(() => document.getElementById('pauseBtn').click()); await sleep(800); await shot('cover-pause');
+} catch (e) { say('cover FAILED', String(e).slice(0, 400)); }
 say('AFTER errors', await ev(() => [...new Set(window.__errs)].slice(0, 20)));
+try {   // as a Home Screen app: Share, Add to Home Screen, start it from its icon. The page reports by itself
+  await d.setOrientation('PORTRAIT'); await sleep(1500); await d.url('http://localhost:8123/index.html'); await sleep(3000); await d.switchContext('NATIVE_APP');
+  const names = async () => { const s = await d.getPageSource(); return [...new Set([...s.matchAll(/type="XCUIElementType(Button|Cell|StaticText|Icon)"[^>]*?name="([^"]+)"/g)].map(m => m[1] + ':' + m[2]))].slice(0, 90).join(' | '); };
+  const tap = async (sel, ms = 12000) => { const e = await d.$(sel); await e.waitForExist({ timeout: ms }); await e.click(); await sleep(1800); };
+  const P = s => '-ios predicate string:' + s;
+  const has = async s => (await d.$(P(s))).isExisting();
+  if (!await has("name == 'ShareButton'")) { for (const s of ["name == 'MoreMenuButton'", "label == 'More'", "name == 'PageMenuButton'"]) if (await has(s)) { await tap(P(s)); break; } }
+  await shot('home-1'); await tap(P("(name == 'ShareButton' OR label == 'Share') AND type != 'XCUIElementTypeOther'")); await shot('home-2');
+  for (let i = 0; i < 6 && !await has("label == 'Add to Home Screen' AND visible == 1"); i++) { if (await has("label == 'View More' OR label == 'More' AND type == 'XCUIElementTypeButton'") && i === 1) await tap(P("label == 'View More' OR label == 'More'")).catch(() => {}); else await d.execute('mobile: swipe', { direction: 'up' }); await sleep(900); }
+  if (!await has("label == 'Add to Home Screen'")) say('home sheet', await names());
+  await tap(P("label == 'Add to Home Screen'")); await shot('home-3'); await tap(P("label == 'Add' AND type == 'XCUIElementTypeButton'")); await sleep(2500);
+  await d.updateSettings({ defaultActiveApplication: 'com.apple.springboard' }); await shot('home-4');
+  await tap(P("type == 'XCUIElementTypeIcon' AND name BEGINSWITH 'VIER'")); await d.updateSettings({ defaultActiveApplication: 'auto' }); await sleep(6000); await shot('home-5-upright'); await d.setOrientation('LANDSCAPE').catch(e => say('turn', String(e).slice(0, 200)));
+  await sleep(26000); await shot('home-6'); await sleep(22000); await shot('home-7'); await sleep(14000); await shot('home-8');
+} catch (e) { say('home FAILED', String(e).slice(0, 500)); try { await shot('home-failed'); say('home names', (await d.getPageSource()).replace(/\s+/g, ' ').slice(0, 6000)); } catch (_) {} }
 fs.writeFileSync('out/done', '1');
 await d.deleteSession(); process.exit(0);

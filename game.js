@@ -16,6 +16,7 @@ const CHAR = Object.fromEntries(C.characters.map(c => [c.id, c]));
 const MAPS = Object.fromEntries(C.maps.map(m => [m.id, m]));
 const CLASS = Object.fromEntries((C.classes || []).map(c => [c.id, c]));
 const now = () => performance.now() / 1000;
+const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 
 /* ---------------- settings ---------------- */
 const store = {
@@ -72,12 +73,15 @@ const Sharp = {
     if (this.was) {   // the first look after a step
       const w = this.was; this.was = 0;
       if (w > 0 && m > 19.5) { this.max = this.r - 0.25; this.set(this.max); return; }              // sharper was too slow
-      if (w < 0 && m > -w * 0.93) { this.min = this.r + 0.25; this.set(this.min); return; }         // less sharp did not make it faster: something else holds it
+      if (w < 0 && m > -w * 0.93) { this.min = this.r + 0.25; this.set(this.min); this.half(m); return; }         // less sharp did not make it faster: something else holds it
     }
     this.good = m < 17.6 ? this.good + 1 : 0; this.slow = m > 23 ? this.slow + 1 : 0;
     if (this.good >= 3 && this.r + 0.25 <= this.max) { this.good = 0; this.was = 1; this.set(this.r + 0.25); }
     else if (this.slow >= 2 && this.r - 0.25 >= this.min) { this.slow = 0; this.was = -m; this.set(this.r - 0.25); }
+    else if (this.slow === 2) this.half(m);
   },
+  // an iPhone in Low Power Mode draws exactly every second picture, whatever the game does
+  half(m) { if (IPHONE && !this.told && m > 32 && m < 35) { this.told = true; toast('Low Power Mode on? Game runs at half speed'); toastT = 4.5; } },
 };
 window.VB_RATIO = () => Sharp.r;
 Sharp.start(store.get('hq', true) !== false);
@@ -281,6 +285,14 @@ function loadPhotoSky(m, sk) {
     } catch (e) { console.warn('sky env', e); }
   }, undefined, () => console.warn('sky image missing', sk.src));
 }
+canvas.addEventListener('webglcontextrestored', () => {
+  const pic = world.skyDome && world.skyDome.material.map; if (!world.envRT || !window.VB_WORLD) return;
+  VB_WORLD.again(world.envRT, () => {
+    if (!pic || !pic.image) return makeEnv(world.map);
+    const t = new THREE.Texture(pic.image); t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
+    const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t); pm.dispose(); t.dispose(); return rt;
+  });
+});
 function buildMap(id) {
   if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   if (world.sun && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }   // free the old map's big pictures, or phones run out of memory
@@ -462,7 +474,8 @@ function physics(e, wx, wz, speed, jump, dt) {
   const nst = Math.min(4, Math.ceil(Math.hypot(e.vel.x, e.vel.z) * dt / 0.22) || 1);
   for (let k = 0; k < nst; k++) { moveAxis(e, 'x', e.vel.x * dt / nst); moveAxis(e, 'z', e.vel.z * dt / nst); }
   if ((!world.terr || world.terr.flat) && world.map) { const m = world.map, B = m.bounds || [-m.size, -m.size, m.size, m.size]; e.pos.x = clamp(e.pos.x, B[0] + RAD, B[2] - RAD); e.pos.z = clamp(e.pos.z, B[1] + RAD, B[3] - RAD); }   // whatever happens, nobody leaves the map
-  const py = e.pos.y, was = e.onGround; e.pos.y += e.vel.y * dt; e.onGround = false;
+  const py = e.pos.y, was = e.onGround; e.onGround = false;
+  e.pos.y += e.vel.y * dt + (e.inWater ? 5.5 : 11) * dt * (dt - 1 / 60);   // every phone jumps as high as one with 60 pictures a second does
   const wf = waterAt(e.pos.x, e.pos.z), gy = wf && !world.map.banks ? waterBase(wf, e) : groundY(e.pos.x, e.pos.z);
   if (e.pos.y <= gy || (world.terr && was && e.vel.y <= 0 && e.onTerr && py - gy < 0.4)) {   // feet stay on the snow going downhill
     e.pos.y = gy; e.vel.y = 0; e.onGround = e.onTerr = true;
@@ -711,8 +724,22 @@ let AC = null;
 const SFX = window.VB_SFX;
 // music.js plays the lobby music; the game starts without it too (a file lost on a bad connection)
 const MUSIC = window.VB_MUSIC || { ready: Promise.resolve(), attach() {}, play() {}, stop() {}, setVolume() {} };
+/* iPhone: Safari mutes a game's sound along with the ringer unless the page says that it plays media, and it sometimes comes back from
+   another app with the sound engine "running" but standing still, which only an off and on again cures. Other browsers have no audioSession. */
+const iSound = navigator.audioSession || null;
+if (iSound) {
+  document.addEventListener('visibilitychange', () => { if (AC && AC.state !== 'closed') (document.hidden ? AC.suspend() : AC.resume()).catch(() => {}); });
+  let clock = -1, seen = 0;
+  addEventListener('pointerup', () => {
+    if (!AC || AC.state !== 'running') { clock = -1; return; }
+    const t = performance.now(); if (t - seen < 500) return;
+    if (AC.currentTime === clock) { const a = AC; a.suspend().then(() => a.resume()).catch(() => {}); }
+    clock = AC.currentTime; seen = t;
+  }, true);
+}
 function audioInit() {
   try {
+    if (!AC && iSound && iSound.type === 'auto') iSound.type = 'playback';
     if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); SFX.setVolume(S.vol); SFX.use(camera); SFX.attach(AC); MUSIC.setVolume(S.mus); MUSIC.attach(AC); }
     if (AC.state !== 'running') { const p = AC.resume(); if (p && p.catch) p.catch(() => {}); }
   } catch (e) { AC = null; }
@@ -1064,7 +1091,8 @@ function fireWeapon(e, origin, dir, tMin = 0) {
   const w = e.wep, t = now();
   if (t < e.nextFire || t < e.reloadUntil) return false;
   if (e.ammo[e.w] <= 0) { startReload(e); return false; }
-  e.nextFire = t + w.rate; e.ammo[e.w]--;
+  // a shot waits for the next picture; my own guns make up for that wait, so they fire equally fast at 30, 60 and 120 pictures a second
+  e.nextFire = (e === me && t - e.nextFire < 0.05 ? e.nextFire : t) + w.rate; e.ammo[e.w]--;
   const spread = spreadOf(e);
   e.bloom = Math.min((e.bloom || 0) + (w.bloom != null ? w.bloom : w.spread * 0.2) * (e.ads ? 0.45 : 1), w.spread * 0.8);
   const mz = muzzleWorld(e), o = [origin.x, origin.y, origin.z], pellets = w.pellets || 1, dmgTo = new Map();
@@ -1343,7 +1371,7 @@ function setupTouch() {
   touchState.reset = () => {
     putBack();
     releaseStick(); touchState.look.clear();
-    touchState.btn.forEach(b => b.el.classList.remove('down')); touchState.btn.clear(); touchState.fireHeld = 0; touchState.nadeHeld = false;
+    touchState.btn.forEach(b => b.el.classList.remove('down')); touchState.btn.clear(); touchState.fireHeld = 0; touchState.nadeHeld = inp.tfire = false;
   };
   touchState.rest = () => { if (!touchState.stick) rest(); };
   rest();
@@ -1358,7 +1386,7 @@ function setupTouch() {
     if (el) {
       const b = el.dataset.b; touchState.btn.set(ev.pointerId, { b, el }); el.classList.add('down');
       if ((b === 'jump' || b === 'crouch') && me && me.seat === 1) touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });   // the pilot's up and down buttons also steer
-      if (b === 'fire') { touchState.fireHeld++; touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }
+      if (b === 'fire') { touchState.fireHeld++; inp.tfire = true; touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }
       else if (b === 'aim') touchState.aimToggle = !touchState.aimToggle;
       else inp[b] = true;
       if (b === 'nade') { touchState.nadeHeld = true; touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }   // hold and drag to aim the throw
@@ -1378,7 +1406,25 @@ function setupTouch() {
     touchState.look.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });   // right side: swipe to look
     if (ev.target === lookZone) ev.preventDefault();
   });
-  window.addEventListener('pointerdown', ev => { if (ev.pointerType !== 'mouse') touchState.lastT = performance.now(); }, true);
+  // an iPhone puts its magnifying glass over the game when a tap is followed by a held finger (that is how people fire); only this stops it
+  for (const el of [layer, $('heliBar')]) el.addEventListener('touchstart', ev => { if (ev.cancelable) ev.preventDefault(); }, { passive: false });
+  const down = new Set(), beside = new Set();   // fingers on the glass, and those that were not alone on it
+  let tapped = null, tappedT = -1e9;
+  window.addEventListener('pointerdown', ev => {
+    if (ev.pointerType === 'mouse') return;
+    touchState.lastT = performance.now(); down.add(ev.pointerId); if (down.size > 1) down.forEach(id => beside.add(id));
+    if (padActive && state === 'play') { padActive = false; isTouch = true; showTouch(); }   // the controller is put away
+  }, true);
+  // browsers only make a click from a lone finger: with a thumb on the stick, pause, microphone, classes and Deploy did not react
+  const TAPS = '#pauseBtn,#micBtn,#deploy,#deadCls [data-cls],#pause button,#results button';
+  window.addEventListener('pointerup', ev => {
+    if (ev.pointerType === 'mouse') return;
+    down.delete(ev.pointerId); if (!beside.delete(ev.pointerId) || state !== 'play') return;
+    const b = ev.target.closest && ev.target.closest(TAPS), on = b && document.elementFromPoint(ev.clientX, ev.clientY);
+    if (on && b.contains(on)) { tapped = b; tappedT = performance.now(); b.click(); }
+  }, true);
+  window.addEventListener('pointercancel', ev => { down.delete(ev.pointerId); beside.delete(ev.pointerId); }, true);
+  window.addEventListener('click', ev => { if (ev.isTrusted && tapped && tapped.contains(ev.target) && performance.now() - tappedT < 500) { tapped = null; ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);   // never twice
   window.addEventListener('pointermove', ev => {
     if (ev.pointerType === 'mouse') return;
     const s = touchState.stick;
@@ -1393,6 +1439,14 @@ function setupTouch() {
     if (b) { b.el.classList.remove('down'); if (b.b === 'fire') touchState.fireHeld = Math.max(0, touchState.fireHeld - 1); if (b.b === 'nade') { touchState.nadeHeld = false; if (ev.type === 'pointercancel') putBack(); } touchState.btn.delete(ev.pointerId); }
   };
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  // when the phone takes a finger for itself it may never say that it came up, and the gun fired on. Touch events list every finger that is really there
+  const recount = ev => {
+    const held = new Set([...touchState.btn.keys(), ...touchState.look.keys()]); if (touchState.stick) held.add(touchState.stick.id);
+    if (held.size <= ev.touches.length) return;
+    const real = new Set([...ev.touches].map(t => t.identifier));
+    if ([...real].every(id => held.has(id))) for (const id of held) if (!real.has(id)) { down.delete(id); beside.delete(id); up({ pointerId: id, type: 'pointercancel' }); }   // Safari numbers both alike; elsewhere this only acts once no finger is left
+  };
+  for (const k of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(k, recount, { capture: true, passive: true });
   zone.addEventListener('lostpointercapture', ev => { if (touchState.stick && touchState.stick.id === ev.pointerId) releaseStick(); });
 }
 function setupKeyboard() {
@@ -1436,7 +1490,7 @@ const dz = (v, d = 0.15) => Math.abs(v) < d ? 0 : Math.sign(v) * (Math.abs(v) - 
 function pollPad(dt) {
   const p = readPad();
   const st = $('padStatus');
-  if (!p) { if (padPrev[5]) putBack(); padPrev = []; if (st && st.dataset.on) { st.textContent = 'No controller found. Pair an Xbox controller over Bluetooth, then press any button on it.'; delete st.dataset.on; } return null; }
+  if (!p) { if (padActive) { padActive = false; showTouch(); } if (padPrev[5]) putBack(); padPrev = []; if (st && st.dataset.on) { st.textContent = 'No controller found. Pair an Xbox controller over Bluetooth, then press any button on it.'; delete st.dataset.on; } return null; }
   if (st && !st.dataset.on) { st.textContent = 'Controller connected: ' + p.id.slice(0, 40); st.dataset.on = 1; }
   const btn = i => p.buttons[i] ? (p.buttons[i].value > 0.3 || p.buttons[i].pressed) : false;
   const edge = i => btn(i) && !padPrev[i];
@@ -1453,6 +1507,7 @@ function showTouch() {
   const on = isTouch && !padActive && state === 'play';
   $('touch').classList.toggle('on', on);
   $('touch').style.display = on ? '' : 'none';
+  if (on && touchState.rest) touchState.rest();   // the stick can't find its place while it is hidden
 }
 
 /* ---------------- networking (Claude artifact room) ---------------- */
@@ -1488,13 +1543,14 @@ function mqttRoom() {
     const me = 'p' + Math.random().toString(36).slice(2, 10);
     const base = 'vierbruder/' + (window.VB_SQUAD || 'open') + '/';
     const urls = window.VB_BROKERS || ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
-    let i = 0, client = null, mine = Object.freeze({}), connected = false, settled = false;
+    let i = 0, tries = 0, miss = 0, timer = 0, drop = null, client = null, mine = Object.freeze({}), connected = false, settled = false;
+    let asked = 0, tick = Date.now(), alone = 0, wait = 20000;
     const peers = new Map(), cbs = [], ccbs = [];
     const snap = () => [{ peer: me, sameTab: true, isMe: true, kind: 'viewer', guest: false, by: null, presence: mine },
       ...[...peers].map(([k, v]) => ({ peer: k, sameTab: false, isMe: false, kind: 'viewer', guest: false, by: null, presence: v.p }))];
     let fq = false; const fire = () => { if (fq) return; fq = true; requestAnimationFrame(() => { fq = false; const s = snap(); cbs.forEach(f => f({ peers: s, joined: [], left: [], updated: [] })); }); };
     const setConn = c => { if (c !== connected) { connected = c; ccbs.forEach(f => f(c)); } };
-    const pub = () => { if (client && connected) client.publish(base + 'p/' + me, JSON.stringify(mine), { qos: 0 }); };
+    const pub = () => { if (client && connected) { client.publish(base + 'p/' + me, JSON.stringify(mine), { qos: 0 }); asked = asked || Date.now(); } };
     const api = {
       presence(patch) { const n = { ...mine }; for (const k in patch) { if (patch[k] === null) delete n[k]; else n[k] = patch[k]; } mine = Object.freeze(n); pub(); return Promise.resolve(); },
       onPeers(f) { cbs.push(f); fire(); return () => {}; },
@@ -1507,23 +1563,44 @@ function mqttRoom() {
       },
     };
     let voiceRelay = false;
+    /* The relays don't know each other, so the whole squad has to be on the same one, normally the first. Phones cut the line when the screen locks
+       or another app is opened (an iPhone always does): then this one goes back to the same relay and only tries the next after several misses. */
     function connect() {
+      clearTimeout(timer); timer = 0; asked = 0;
       const url = urls[i % urls.length]; let dead = false;
       try { client = window.mqtt.connect(url, { clientId: me + '_' + i, keepalive: 20, reconnectPeriod: 0, connectTimeout: 6000, clean: true, will: { topic: base + 'p/' + me, payload: '', qos: 0, retain: false } }); }
-      catch (e) { client = null; return fail(); }
+      catch (e) { client = null; }
       const c = client;
-      function fail() { if (dead) return; dead = true; setConn(false); try { c && c.end(true); } catch (e) {} i++; if (!settled && i >= urls.length * 2) { settled = true; res(null); return; } setTimeout(connect, settled ? 2500 : 300); }
-      c.on('connect', () => { c.subscribe([base + 'p/+', base + 's/' + me].concat(voiceRelay ? [base + 'a/+'] : [])); setConn(true); if (!settled) { settled = true; res(api); } pub(); });
+      function fail(e, home) {
+        if (dead) return; dead = true; drop = null; setConn(false); try { c && c.end(true); } catch (e) {}
+        tries++;
+        if (home) { i = 0; miss = 3; }   // one try there, else back to the next one
+        else if (navigator.onLine !== false && ++miss > (settled ? 3 : 1)) { i++; miss = 0; }
+        if (!settled && tries >= urls.length * 2) { settled = true; res(null); return; }
+        timer = setTimeout(connect, settled && !home ? 2500 : 300);
+      }
+      drop = fail; if (!c) return fail();
+      c.on('connect', () => { miss = 0; alone = Date.now(); c.subscribe([base + 'p/+', base + 's/' + me].concat(voiceRelay ? [base + 'a/+'] : [])); setConn(true); if (!settled) { settled = true; res(api); } pub(); });
       c.on('message', (t, m) => {
+        asked = 0;
         const id = t.slice(t.lastIndexOf('/') + 1), kind = t.slice(base.length, base.length + 1);
         if (kind !== 'p') { if (api.voice.onMessage && m && (kind === 's') === (id === me)) api.voice.onMessage(kind, id, new Uint8Array(m)); return; }
         if (id === me) return;
         if (!m || !m.length) { peers.delete(id); fire(); return; }
         try { const p = JSON.parse(m.toString()); if (p && typeof p === 'object') { peers.set(id, { p: Object.freeze(p), t: Date.now() }); fire(); } } catch (e) {}
       });
-      c.on('error', fail); c.on('close', fail);
+      c.on('error', () => fail()); c.on('close', () => fail());
     }
-    setInterval(() => { const t = Date.now(); let ch = false; for (const [k, v] of peers) if (t - v.t > 6000) { peers.delete(k); ch = true; } if (ch) fire(); }, 2000);
+    // back from another app or a dead spot: no need to wait for the timer
+    const now2 = () => { if (timer && !document.hidden) connect(); };
+    document.addEventListener('visibilitychange', now2); addEventListener('online', now2);
+    setInterval(() => { const t = Date.now(); let ch = false;
+      // the relay sends my own messages back too: if they stop coming, the line is dead even if the phone hasn't noticed
+      if (t - tick > 4000) asked = 0; tick = t;   // the phone itself was asleep or busy
+      if (connected && drop && asked && t - asked > 5000) drop();
+      if (peers.size || !connected) alone = t;
+      else if (drop && i % urls.length && t - alone > wait) { wait = Math.min(wait * 2, 160000); drop(null, true); }   // nobody here: are they on the first relay?
+      for (const [k, v] of peers) if (t - v.t > 6000) { peers.delete(k); ch = true; } if (ch) fire(); }, 2000);
     connect();
   });
 }
@@ -1867,7 +1944,9 @@ function startMatch(def, practice, first) {   // first: this phone started the m
   Net.hits = []; Net.sh = null; Net.gr = []; NADES.warm();
   if (window.VB_INTRO) VB_INTRO();   // never leave the title screen over a match
   MUSIC.stop();
-  state = 'play'; paused = false; menuOffset = false; resize();
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();   // the keyboard goes, and Safari puts the page back in place
+  window.scrollTo(0, 0);
+  state = 'play'; paused = false; menuOffset = false; resize(); stayAwake();
   $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('results').classList.add('hide'); $('pause').classList.add('hide');
   $('hpWho').textContent = (S.name || 'You') + ' · ' + CHAR[S.ch].name + (team ? ' · ' + teamName(S.tm) : '');
   $('feed').innerHTML = '';
@@ -1876,6 +1955,13 @@ function startMatch(def, practice, first) {   // first: this phone started the m
   try { if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {}); } catch (e) {}
   sendPresence(true);
 }
+// phones count only touches as use: with a controller, or waiting in the lobby, the screen went dark and the player dropped out
+let wake = null;
+function stayAwake() {
+  if (!navigator.wakeLock || document.hidden || (wake && !wake.released)) return;
+  navigator.wakeLock.request('screen').then(l => { if (wake && !wake.released) l.release().catch(() => {}); else wake = l; }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (AC) stayAwake(); });   // the phone takes it back whenever the game is left
 function newMatchDef(practice) {
   // more soldiers make more kills: teamKills is for 2 against 2 and grows with the match, in steps of 5 (4 against 4 = twice as many)
   const base = { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode === 'ffa' ? 'ffa' : 'team', t: Date.now() + 4000, dur: R.minutes * 60, vr: S.vr,
@@ -2243,7 +2329,7 @@ function gather(dt) {
   const kx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), kz = (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0);
   const o = {
     mx: (inp.tmx || 0) + kx + (pad ? pad.mx : 0), mz: (inp.tmz || 0) + kz + (pad ? pad.mz : 0),
-    fire: touchState.fireHeld > 0 || !!inp.mfire || (pad && pad.fire),
+    fire: touchState.fireHeld > 0 || !!inp.tfire || !!inp.mfire || (pad && pad.fire),
     aim: touchState.aimToggle || !!inp.maim || (pad && pad.aim),
     jump: inp.jump || (pad && pad.jump), reload: inp.reload || (pad && pad.reload), swap: inp.swap || (pad && pad.swap), cam: inp.cam || (pad && pad.cam), crouch: inp.crouch || (pad && pad.crouch),
     nade: inp.nade || (pad && pad.nade), nadeHold: touchState.nadeHeld || keys.has('KeyG') || (pad && pad.nadeHold),
@@ -2253,7 +2339,7 @@ function gather(dt) {
   };
   // X on a controller climbs into the helicopter when you stand next to it, and out again
   if (pad && pad.reload && HELI && !dk.on && ((me.seat || 0) === 1 || (!me.seat && HELI.prompt()))) { o.use = true; o.reload = false; }
-  inp.jump = inp.reload = inp.swap = inp.cam = inp.crouch = inp.use = inp.use2 = inp.nade = false; inp.lx = inp.ly = 0;
+  inp.tfire = inp.jump = inp.reload = inp.swap = inp.cam = inp.crouch = inp.use = inp.use2 = inp.nade = false; inp.lx = inp.ly = 0;
   const L = Math.hypot(o.mx, o.mz); if (L > 1) { o.mx /= L; o.mz /= L; }
   return o;
 }
@@ -2495,7 +2581,7 @@ let lastT = now();
 function loop() {
   requestAnimationFrame(loop);
   const t = now(), dt = Math.min(0.05, t - lastT); lastT = t;
-  if (view.stale) resize();
+  if (view.stale) { resize(); if (touchState.rest) touchState.rest(); }
   for (const a of world.anim) a(t, dt);
   if (state === 'menu') { menuFrame(t, dt); const p = pollPad(dt); if (p && p.mic) toggleMic(); if (p && p.start && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click(); sendPresence(false); }
   else gameFrame(t, dt);
@@ -2507,8 +2593,8 @@ function loop() {
   if (world.sun) placeSun();
   if (state === 'play') hideUnseen();
   if (world.skyDome) world.skyDome.position.copy(camera.position);
+  if (state !== 'menu') Sharp.frame(performance.now());   // before drawing: a new size empties the picture
   renderer.render(scene, camera);
-  if (state !== 'menu') Sharp.frame(performance.now());
 }
 
 /* ---------------- boot ---------------- */
@@ -2546,7 +2632,7 @@ Promise.resolve(window.VB_CHARS ? window.VB_CHARS.ready : false).then(musicIn).t
   $('bootFill').style.width = '100%'; $('bootProg').classList.add('hide'); $('bootMsg').classList.add('hide'); $('bootGo').classList.remove('hide');
   let gone = false;
   const go = () => {
-    if (gone) return; gone = true; audioInit(); SFX.play('ui_go', { v: 0.45, wait: true, own: true, jit: 0 }); if (state === 'menu') MUSIC.play();
+    if (gone) return; gone = true; audioInit(); stayAwake(); SFX.play('ui_go', { v: 0.45, wait: true, own: true, jit: 0 }); if (state === 'menu') MUSIC.play();
     removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true);
     const b = $('boot'); b.classList.add('out'); setTimeout(() => b.remove(), 480);
   };
@@ -2562,7 +2648,10 @@ if (!/claude\.(ai|site)|claudeusercontent/.test(location.hostname) && location.p
   const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   let deferred = null;
-  if (!standalone && ios) { $('installBar').classList.remove('hide'); $('installBtn').classList.add('hide'); $('installTip').textContent = 'To get the app icon: tap the Share button, then Add to Home Screen.'; }
+  if (!standalone && ios) { $('installBar').classList.remove('hide'); $('installBtn').classList.add('hide'); $('installTip').textContent = /Safari\//.test(navigator.userAgent)   // the browser inside a chat app doesn't say so
+    ? 'To play without Safari\u2019s bars: tap Share (it may be behind the \u2022\u2022\u2022 button), then Add to Home Screen. Start the game from that icon and type your name and voice code there once more.'
+    : 'You opened the game inside another app. Open this page in Safari to play sideways and with voice.'; }
+  if (ios) $('rotLock').classList.remove('hide');
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('installBar').classList.remove('hide'); });
   $('installBtn').addEventListener('click', () => { if (deferred) { deferred.prompt(); deferred = null; $('installBar').classList.add('hide'); } });
 }
