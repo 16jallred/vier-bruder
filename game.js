@@ -875,6 +875,7 @@ function updateRockets(dt) {
 }
 function explode(owner, w, p, direct) {
   if (HELI) HELI.blast(p, w.splash, w.dmg, owner);
+  if (BEASTS) BEASTS.blast(p, w.splash, w.dmg, owner);
   for (const e of ents) {
     if (e.dead) continue;
     const c = new V3(e.pos.x, e.pos.y + 0.9, e.pos.z), d = c.distanceTo(p);
@@ -1063,12 +1064,12 @@ function fireWeapon(e, origin, dir, tMin = 0) {
   const spread = spreadOf(e);
   e.bloom = Math.min((e.bloom || 0) + (w.bloom != null ? w.bloom : w.spread * 0.2) * (e.ads ? 0.45 : 1), w.spread * 0.8);
   const mz = muzzleWorld(e), o = [origin.x, origin.y, origin.z], pellets = w.pellets || 1, dmgTo = new Map();
-  let end = null; const heliDmg = [];
+  let end = null; const heliDmg = [], toyDmg = [];
   for (let k = 0; k < pellets; k++) {
     const d = jitter(dir, spread), da = [d.x, d.y, d.z];
     let tw = rayWorld(o, da, w.range);
     let th = HELI ? HELI.ray(o, da, tw, e) : -1; if (th > tMin) tw = th;
-    const tb = BEASTS ? BEASTS.ray(o, da, tw) : -1; if (tb > tMin) { tw = tb; th = -1; }
+    const tb = BEASTS ? BEASTS.ray(o, da, tw) : -1; if (tb >= tMin) { tw = tb; th = -1; }
     const he = rayEnts(o, da, tw, e, tMin);
     const pe = origin.clone().addScaledVector(d, he ? he.t : tw);
     if (!end) end = pe;
@@ -1079,7 +1080,10 @@ function fireWeapon(e, origin, dir, tMin = 0) {
       puff(pe, hitColor(he.ent), 0.16, 0.3, 0.85);
     } else if (th > tMin) {
       heliDmg[HELI.last] = (heliDmg[HELI.last] || 0) + w.dmg * 0.6; puff(pe, hitColor({ side: HELI.side(HELI.last) }), 0.16, 0.3, 0.85); if (k < 2) SFX.chip(pe);
-    } else if (tb > tMin) { puff(pe, '#b7a98c', 0.18, 0.35, 0.8); if (k < 2) SFX.chip(pe); }
+    } else if (tb >= tMin) {
+      const far = clamp((tb - w.range * 0.5) / (w.range * 0.5), 0, 1), q = toyDmg[BEASTS.last] = toyDmg[BEASTS.last] || { d: 0, head: false };
+      q.d += w.dmg * (BEASTS.head ? BEASTS.HEAD : 1) * (1 - 0.4 * far); q.head = q.head || BEASTS.head; puff(pe, '#b7a98c', 0.18, 0.35, 0.8); if (k < 2) SFX.chip(pe);
+    }
     else if (tw < w.range && (k < 3 || Math.random() < 0.4)) {
       puff(pe, '#c8c0b0', pellets > 1 ? 0.12 : 0.2, 0.45, 0.75);
       if (k < 2 && !underWater(pe)) SFX.chip(pe);
@@ -1091,6 +1095,7 @@ function fireWeapon(e, origin, dir, tMin = 0) {
   }
   dmgTo.forEach((q, ent) => damageEnt(ent, q.d, e, q.head));
   heliDmg.forEach((d, i) => HELI.hit(d, e, i));
+  toyDmg.forEach((q, i) => BEASTS.hit(q.d, e, i, q.head));
   if (e === me) {
     Net.shotSeq++; Net.sh = [Net.shotSeq, w.id, r2(mz.x), r2(mz.y), r2(mz.z), r2(end.x), r2(end.y), r2(end.z)];
     const kick = w.recoil * (me.ads ? 0.65 : 1) * STANCE_KICK[me.stance || 0];
@@ -1287,6 +1292,11 @@ function botThink(b, dt) {
       else fireWeapon(b, o, d);
     }
   } else if (ai.wp) { const dx = ai.wp[0] - b.pos.x, dz = ai.wp[1] - b.pos.z; dyaw = Math.atan2(-dx, -dz); fwd = 1; side = ai.stuck > 0.6 ? ai.strafe : 0; b.ads = false; }
+  const toy = BEASTS && !(run && !run.look) ? BEASTS.foe(b) : null;   // one of the toy animals close by comes first: shoot at it, on the run
+  if (toy) {
+    const dx = toy.x - b.pos.x, dy = toy.y - b.pos.y - eyeOf(b), dz = toy.z - b.pos.z, L = Math.hypot(dx, dz); dyaw = Math.atan2(-dx, -dz); dp = Math.atan2(dy, L); fwd = 0; side = ai.strafe * 0.8; b.ads = false;
+    if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && toy.ready && !b.nd) { const o = new V3(b.pos.x, b.pos.y + eyeOf(b), b.pos.z), q = 0.7 * L / 25, d = new V3(dx + rnd(-q, q), dy + rnd(-q, q), dz + rnd(-q, q)).normalize(), h = match.def.mode === 'team' && rayEnts([o.x, o.y, o.z], [d.x, d.y, d.z], L, b); if (!(h && h.ent.team === b.team)) fireWeapon(b, o, d); }
+  }
   if (b.nd && b.nd.p < 1 + NADES.LET) { dyaw = b.nd.yaw; dp = 0.15; }   // turned toward the throw
   b.yaw += clamp(angDiff(b.yaw, dyaw), -5 * dt, 5 * dt); b.pitch = lerp(b.pitch, dp, 0.2);
   const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw);
@@ -1610,7 +1620,7 @@ function syncRemotes() {
         if (!Array.isArray(h)) continue;
         const seq = +h[0] || 0; if (seq <= e.lastHit) continue;
         e.lastHit = Math.max(e.lastHit, seq);
-        if (HELI && HELI.gotHit(h[1], e, +h[2] || 0)) continue;
+        if (HELI && HELI.gotHit(h[1], e, +h[2] || 0) || BEASTS && BEASTS.gotHit(h[1], e, +h[2] || 0)) continue;
         const to = h[1] === Net.me ? me : match.host ? ents.find(x => x.kind === 'bot' && x.id === h[1]) : null;   // me, or a bot this phone runs
         if (to && !to.dead) { const at = h.length >= 7 && h.slice(4, 7).every(Number.isFinite) ? new V3(h[4], h[5], h[6]) : null; applyDamage(to, clamp(+h[2] || 0, 0, 300), e.id, at || e.pos, !!h[3], at ? 'nade' : false); }
       }
@@ -1808,7 +1818,7 @@ function drawBots(o, fresh) {
   else for (const h of hits) {
     if (num(h[0]) <= match.botHitN) continue;
     match.botHitN = num(h[0]); const by = ents.find(e => e.bot && e.id === h[4]);
-    if (HELI && HELI.gotHit(h[1], by, num(h[2]))) continue;
+    if (HELI && HELI.gotHit(h[1], by, num(h[2])) || BEASTS && BEASTS.gotHit(h[1], by, num(h[2]))) continue;
     if (h[1] !== Net.me || me.dead) continue;
     applyDamage(me, clamp(num(h[2]), 0, 300), String(h[4]).slice(0, 4), by ? by.pos : null, !!(h[3] & 1), h[3] & 4 ? 'nade' : !!(h[3] & 2));
   }
@@ -1947,7 +1957,7 @@ function feedLine(html, mine) {
 }
 function feed(killer, victim) {
   const c = e => match.def.mode === 'team' ? ' ' + sideCls(e.team) : '', nm = e => esc(e.name.replace(/ \(bot\)$/, ''));
-  feedLine(killer ? `<span class="k${c(killer)}">${nm(killer)}</span><span class="x">✕</span><span class="v${c(victim)}">${nm(victim)}</span>` : `<span class="v${c(victim)}">${nm(victim)}</span><span class="x">${BEASTS && BEASTS.ate(victim) ? 'was eaten by ' + BEASTS.ate(victim) : 'blew themselves up'}</span>`, killer === me || victim === me);
+  feedLine(killer ? `<span class="k${c(killer)}">${nm(killer)}</span><span class="x">✕</span><span class="v${c(victim)}">${nm(victim)}</span>` : `<span class="v${c(victim)}">${nm(victim)}</span><span class="x">${BEASTS && BEASTS.ate(victim) ? (victim.name === 'You' ? 'were' : 'was') + ' eaten by ' + BEASTS.ate(victim) : 'blew themselves up'}</span>`, killer === me || victim === me);
 }
 function checkFeed() {
   for (const v of ents) {
@@ -2519,7 +2529,13 @@ if (CTF) CTF.init({
   outside: () => tpView() || !!(me && me.dead),   // the camera sees my own soldier
 });
 if (BEASTS) BEASTS.init({
-  R, world, camera, ents, SFX, now, supportY, inFoot, tallOf, puff, rayWorld, addCol, applyDamage, hitColor, get me() { return me; }, get match() { return match; }, freeAt: e => !blockedAt(e, e.pos.y), send: () => sendPresence(true),
+  R, world, camera, ents, SFX, now, supportY, inFoot, tallOf, puff, rayWorld, addCol, applyDamage, hitColor, get me() { return me; }, get match() { return match; }, freeAt: e => !blockedAt(e, e.pos.y), send: () => sendPresence(true), hitMarker,
+  sendHit: (id, d, by, head) => { if (by === me) Net.addHit(id, d, !!head); else if (by && by.kind === 'bot' && match.host) addBotHit(id, d, !!head, false, by.id); },
+  // somebody brought one of the toys down: a line in the kill list
+  beaten(e, what) {
+    const c = e && match.def.mode === 'team' ? ' ' + sideCls(e.team) : ''; feedLine(e ? `<span class="k${c}">${esc(e.name.replace(/ \(bot\)$/, ''))}</span><span class="x">beat</span><span class="v">${esc(what)}</span>` : `<span class="v">${esc(what)}</span><span class="x">is beaten</span>`, e === me);
+    if (e === me) SFX.play('kill', { v: 0.75, own: true });
+  },
 });
 setupMenu(); setupTouch(); setupKeyboard();
 if (window.VB_VOICE) VB_VOICE.init({
