@@ -289,7 +289,9 @@ canvas.addEventListener('webglcontextlost', () => {   // it comes back within a 
   let n = 0; const iv = setInterval(() => {
     if (!renderer.getContext().isContextLost()) { clearInterval(iv); return; }
     if (document.visibilityState !== 'visible') { n = 0; return; }
-    if (++n === 3) { toast('The graphics are coming back…'); toastT = 9; } if (n > 10) location.reload();
+    let again = false; try { again = Date.now() - sessionStorage.getItem('vb.fresh') < 60000; } catch (e) {}
+    if (++n === 3) { toast(again ? 'Please close the browser and open the game again' : 'The graphics are coming back…'); toastT = 9; }
+    if (n > 10 && !again) { try { sessionStorage.setItem('vb.fresh', Date.now()); } catch (e) {} location.reload(); }
   }, 1000);
 });
 canvas.addEventListener('webglcontextrestored', () => {
@@ -303,7 +305,7 @@ canvas.addEventListener('webglcontextrestored', () => {
 function buildMap(id) {
   if (world.group) {   // free the old map's shapes and pictures (those still needed go up again by themselves), or an evening of maps fills the phone's memory
     scene.remove(world.group);
-    world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(mm => { for (const k in mm) if (k !== 'envMap' && mm[k] && mm[k].isTexture) mm[k].dispose(); }); });
+    world.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && (MAPS[id] || C.maps[0]) !== world.map) [].concat(o.material).forEach(mm => { for (const k in mm) if (k !== 'envMap' && mm[k] && mm[k].isTexture) mm[k].dispose(); }); });
   }
   if (world.sun && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }   // free the old map's big pictures, or phones run out of memory
   if (world.skyDome && world.skyDome.material.map) world.skyDome.material.map.dispose();
@@ -739,6 +741,8 @@ const MUSIC = window.VB_MUSIC || { ready: Promise.resolve(), attach() {}, play()
 const iSound = navigator.audioSession || null;
 if (iSound) {
   document.addEventListener('visibilitychange', () => { if (AC && AC.state !== 'closed') (document.hidden ? AC.suspend() : AC.resume()).catch(() => {}); });
+  // a timer or an alarm cuts the sound without hiding the page
+  let cut = false; if (iSound.addEventListener) iSound.addEventListener('statechange', () => { if (iSound.state === 'interrupted') cut = true; else if (cut && iSound.state === 'active') { cut = false; if (AC && AC.state === 'running') { const a = AC; a.suspend().then(() => a.resume()).catch(() => {}); } } });
   let clock = -1, seen = 0;
   addEventListener('pointerup', () => {
     if (!AC || AC.state !== 'running') { clock = -1; return; }
@@ -1378,6 +1382,7 @@ function setupTouch() {
   };
   const rest = () => { place(home()); knob.style.transform = ''; stick.classList.remove('active'); };
   const releaseStick = () => { touchState.stick = null; inp.tmx = inp.tmz = 0; inp.tsprint = false; rest(); };
+  const down = new Set(), beside = new Set();   // fingers on the glass, and those that were not alone on it
   touchState.reset = () => {
     putBack();
     releaseStick(); touchState.look.clear();
@@ -1418,7 +1423,6 @@ function setupTouch() {
   });
   // an iPhone puts its magnifying glass over the game when a tap is followed by a held finger (that is how people fire); only this stops it
   for (const el of [layer, $('heliBar')]) el.addEventListener('touchstart', ev => { if (ev.cancelable) ev.preventDefault(); }, { passive: false });
-  const down = new Set(), beside = new Set();   // fingers on the glass, and those that were not alone on it
   let tapped = null, tappedT = -1e9;
   window.addEventListener('pointerdown', ev => {
     if (ev.pointerType === 'mouse') return;
@@ -1451,6 +1455,7 @@ function setupTouch() {
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   // when the phone takes a finger for itself it may never say that it came up, and the gun fired on. Touch events list every finger that is really there
   const recount = ev => {
+    if (!ev.touches.length) { down.clear(); beside.clear(); }
     const held = new Set([...touchState.btn.keys(), ...touchState.look.keys()]); if (touchState.stick) held.add(touchState.stick.id);
     if (held.size <= ev.touches.length) return;
     const real = new Set([...ev.touches].map(t => t.identifier));
