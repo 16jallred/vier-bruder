@@ -2,6 +2,7 @@ set -e
 mkdir -p out
 RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; r.sort(key=lambda x:[int(v) for v in x['version'].split('.')]); print(r[-1]['identifier'], r[-1]['version'])")
 ID=${RT% *}; export IOS=${RT#* }
+xcrun simctl list devices available | grep -qF "$WANT (" || xcrun simctl create "$WANT" "$WANT" "$ID"
 UD=$(xcrun simctl list devices available -j | python3 -c "
 import json,sys,os
 d=json.load(sys.stdin)['devices'].get('$ID',[])
