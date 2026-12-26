@@ -361,7 +361,7 @@ W.hooks.end.push((m, g) => {
 });
 /* called every frame by the game: where the soldiers stand (soft shadow and mirror image on the floor) */
 W.frame = (list, menu) => {
-  if (!active || !active.ready) return;
+  if (!active || !active.ready || !plastic) return;
   U.rHQ.value = VB_DEBUG.renderer.shadowMap.enabled ? 1 : 0;
   if (menu) list.forEach(q => {
     if (!q.root || q.base) return; if (!baseGeo) { baseGeo = new T.CylinderGeometry(0.5, 0.56, 0.05, 28); baseGeo.scale(1.05, 1, 0.8); baseMat = patch(std({ envMap: active.envTex }), 'dyn', { rough: 0.33 }); baseTan = std({ envMap: active.envTex }); baseTan.userData.tan = true; patch(baseTan, 'dyn', { rough: 0.33 }); }

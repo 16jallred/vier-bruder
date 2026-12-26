@@ -1560,7 +1560,7 @@ function mqttRoom() {
     const base = 'vierbruder/' + (window.VB_SQUAD || 'open') + '/';
     const urls = window.VB_BROKERS || ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
     let i = 0, tries = 0, miss = 0, timer = 0, drop = null, client = null, mine = Object.freeze({}), connected = false, settled = false;
-    let asked = 0, tick = Date.now(), alone = 0, wait = 20000, up = 0, back = 0;
+    let asked = 0, tick = Date.now(), alone = 0, wait = 20000, up = 0, look = 0;
     const peers = new Map(), cbs = [], ccbs = [];
     const snap = () => [{ peer: me, sameTab: true, isMe: true, kind: 'viewer', guest: false, by: null, presence: mine },
       ...[...peers].map(([k, v]) => ({ peer: k, sameTab: false, isMe: false, kind: 'viewer', guest: false, by: null, presence: v.p }))];
@@ -1590,8 +1590,8 @@ function mqttRoom() {
       function fail(e, home) {
         if (dead) return; dead = true; drop = null; setConn(false); try { c && c.end(true); } catch (e) {}
         tries++; if (up && Date.now() - up > 10000) miss = 0; up = 0;   // only a line that held counts: a sick relay lets everybody in and drops them again
-        if (home) { back = i; i = 0; miss = 3; }   // one try there, else back to where it was
-        else if (navigator.onLine !== false && ++miss > (settled ? 3 : 1)) { i = back || i + 1; back = miss = 0; }
+        if (home) { i = 0; miss = look = 3; }   // one try there, then one at each of the next until it finds somebody
+        else if (navigator.onLine !== false && ++miss > (settled ? 3 : 1)) { i++; miss = look; }
         if (!settled && tries >= urls.length * 2) { settled = true; res(null); return; }
         timer = setTimeout(connect, settled && !home ? 2500 : 300);
       }
@@ -1614,7 +1614,7 @@ function mqttRoom() {
       // the relay sends my own messages back too: if they stop coming, the line is dead even if the phone hasn't noticed
       if (t - tick > 4000) asked = 0; tick = t;   // the phone itself was asleep or busy
       if (connected && drop && asked && t - asked > 5000) drop();
-      if (peers.size) { wait = 20000; back = 0; }
+      if (peers.size) { wait = 20000; look = 0; }
       if (peers.size || !connected) alone = t;
       else if (drop && i % urls.length && t - alone > wait) { wait = Math.min(wait * 2, 160000); drop(null, true); }   // nobody here: are they on the first relay?
       for (const [k, v] of peers) if (t - v.t > 6000) { peers.delete(k); ch = true; } if (ch) fire(); }, 2000);
