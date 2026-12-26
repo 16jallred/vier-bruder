@@ -268,6 +268,7 @@ svg .slash{display:none}
 #bNade{width:54px;height:54px;right:calc(env(safe-area-inset-right) + 268px);bottom:calc(env(safe-area-inset-bottom) + 164px)}
 @media (max-width:740px){#bNade{right:calc(env(safe-area-inset-right) + 65px);bottom:calc(env(safe-area-inset-bottom) + 268px)}#feed{right:calc(env(safe-area-inset-right) + 128px)}#feed div:nth-child(n+3){display:none}}   /* a short phone: off the crosshair, above jump, and the kill list moves over for it */
 @media (max-width:740px) and (max-height:336px){#bNade{width:48px;height:48px;right:calc(env(safe-area-inset-right) + 66px);bottom:calc(100% - 58px)}#bFire2{width:56px;height:56px;left:calc(max(12px,env(safe-area-inset-left)) + 50px);top:86px}}   /* shorter still, with Safari's bar on top: not cut off, and the left fire button is clear of the stick */
+@media (max-height:373px){#feed{top:calc(env(safe-area-inset-top) + 41px);right:calc(env(safe-area-inset-right) + 158px)}#feed div:nth-child(n+3){display:none}}@media (max-height:334px){#feed div:nth-child(n+2){display:none}}   /* Safari's bar takes height away: the kill list goes above the ammunition panel, not behind it */
 @media (max-width:740px){#micBtn{right:auto;left:max(12px,env(safe-area-inset-left));top:calc(max(8px,env(safe-area-inset-top)) + 58px)}#talk,#heliHp{margin-left:54px}}   /* the grenade button has its corner there */
 #bNade svg{width:56%;height:56%}
 #bNade u{position:absolute;right:-4px;top:-5px;min-width:21px;height:21px;border-radius:11px;background:#1b1613;border:1.5px solid var(--fire2);font:400 13px/18px "Black Ops One",Impact,sans-serif;text-align:center;text-decoration:none}
@@ -323,6 +324,7 @@ svg .slash{display:none}
 .bhp i{display:block;height:100%;width:100%;border-radius:1px;background:linear-gradient(90deg,#e0641f,#ffb347);transition:width .15s}.bhp.low i{background:linear-gradient(90deg,#c8261c,#ff6a4a)}
 #hud.eaten #touch,#hud.eaten #ammo,#hud.eaten #xh{visibility:hidden}
 @media (max-width:740px){#beastMsg{left:42%;font-size:15px;padding:5px 11px}#flagMsg{left:43%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}   /* a short phone: beside the kill list, not over it */
+@media (min-width:741px) and (max-height:373px){#flagMsg{left:37%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}
 #feed .fl{display:inline-flex;align-items:center;gap:4px;color:#ffe2ae}#feed .fl svg{width:14px;height:14px;color:#ffc24a}
 .pill small{font-size:.76em;font-weight:500;color:var(--dim);margin-left:4px}.pill small:empty{display:none}
 
