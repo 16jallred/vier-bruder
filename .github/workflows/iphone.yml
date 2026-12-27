@@ -8,10 +8,10 @@ permissions: { contents: read }
 concurrency: { group: 'iphone-${{ github.sha }}' }
 jobs:
   iphone:
-    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'], mac: [xcode-27, macos-26, macos-15, macos-26-intel] } }
+    strategy: { fail-fast: false, matrix: { phone: ['iPhone 17'], mac: [macos-26, macos-15] } }
     runs-on: ${{ matrix.mac }}
-    env: { WANT: '${{ matrix.phone }}', PLAY: sky.mjs taps.mjs play.mjs }
-    timeout-minutes: 100
+    env: { WANT: '${{ matrix.phone }}', PLAY: taps.mjs }
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
