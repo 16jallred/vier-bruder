@@ -297,6 +297,7 @@ function makeEnv(r) {      // panorama (square-root coded, 0..16) to a filtered 
   const t = new T.DataTexture(d, w, h, T.RGBAFormat, T.FloatType); t.mapping = T.EquirectangularReflectionMapping; t.encoding = T.LinearEncoding; t.minFilter = t.magFilter = T.NearestFilter; t.needsUpdate = true;
   const pm = new T.PMREMGenerator(VB_DEBUG.renderer), rt = pm.fromEquirectangular(t); t.dispose(); pm.dispose(); return rt;
 }
+addEventListener('load', () => { const R = VB_DEBUG && VB_DEBUG.renderer; if (R) R.domElement.addEventListener('webglcontextrestored', () => { const r = Object.values(rooms).find(r => r.env); if (envRT && r) W.again(envRT, () => makeEnv(r)); }); });
 const std = o => new T.MeshStandardMaterial(Object.assign({ color: '#ffffff', roughness: 0.5, metalness: 0 }, o));
 function build(r, m, g, anim) {
   const X = r.tex, D = r.data, hq = VB_DEBUG.renderer.shadowMap.enabled;
@@ -355,12 +356,12 @@ W.hooks.end.push((m, g) => {
   while (bases.length) { const b = bases.pop(); if (b.parent) b.parent.remove(b); }
   vmGun = null; if (!m.room) { active = null; bar(null); setPlastic(false); return; }
   const r = active = load(m.room), anim = VB_DEBUG.world.anim; bar(r);
-  const go = () => { if (active !== r || VB_DEBUG.world.group !== g) return; build(r, m, g, anim); setPlastic(true, r.envTex); };
+  const go = () => { if (active !== r || VB_DEBUG.world.group !== g) return; if (VB_DEBUG.renderer.getContext().isContextLost()) { setTimeout(go, 300); return; } build(r, m, g, anim); setPlastic(true, r.envTex); };
   if (r.ready) go(); else r.wait.push(go);
 });
 /* called every frame by the game: where the soldiers stand (soft shadow and mirror image on the floor) */
 W.frame = (list, menu) => {
-  if (!active || !active.ready) return;
+  if (!active || !active.ready || !plastic) return;
   U.rHQ.value = VB_DEBUG.renderer.shadowMap.enabled ? 1 : 0;
   if (menu) list.forEach(q => {
     if (!q.root || q.base) return; if (!baseGeo) { baseGeo = new T.CylinderGeometry(0.5, 0.56, 0.05, 28); baseGeo.scale(1.05, 1, 0.8); baseMat = patch(std({ envMap: active.envTex }), 'dyn', { rough: 0.33 }); baseTan = std({ envMap: active.envTex }); baseTan.userData.tan = true; patch(baseTan, 'dyn', { rough: 0.33 }); }

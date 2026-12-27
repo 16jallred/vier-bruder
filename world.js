@@ -56,6 +56,9 @@ function tex(name, nrm, rep) {
   return (texCache[k] = t);
 }
 const envMats = [];
+// the phone took the graphics memory away and gave it back (Safari does that to a game left for another app): a reflection picture that was drawn, not
+// loaded, is drawn again and put in the old one's place, so every material that uses it keeps it
+W.again = (old, make) => { if (!old) return; try { const P = VB_DEBUG.renderer.properties, rt = make(); if (rt) { Object.assign(P.get(old.texture), P.get(rt.texture)); Object.assign(P.get(old), P.get(rt)); } } catch (e) { console.warn('env again', e); } };
 W.setEnv = t => { W.env = t; envMats.forEach(m => { m.envMap = t; m.needsUpdate = true; }); };
 const matCache = {};
 // UVs of every mesh made here are in metres, so a material only needs 1 / tile as its repeat

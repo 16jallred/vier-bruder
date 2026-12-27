@@ -84,6 +84,7 @@ function start(n, o) {
 function play(name, o = {}) {
   o.v = o.v == null ? 1 : o.v;
   if (!AC || o.v < 0.008 || volume <= 0 || AC.state === 'closed') return null;
+  if (AC.state !== 'running' && !o.wait) return null;   // during a phone call the clock stands still: these would all go off at once afterwards
   const n = pick(name); if (!n) return null;
   if (!buf.has(n)) { if (o.wait) waiting.push({ name: n, o, t: performance.now() }); return null; }
   return start(n, o);

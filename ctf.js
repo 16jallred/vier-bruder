@@ -127,7 +127,7 @@ function hud(dt) {
   if (msgT > 0 && (msgT -= dt) <= 0) $('flagMsg').className = '';
   if (!c || !me) { if (sign.on) { sign.on = false; TEAMS.forEach(t => sign[t].el.classList.add('hide')); bar.us.el.classList.add('hide'); bar.them.el.classList.add('hide'); $('flagMsg').className = ''; msgT = 0; bar.us.key = bar.them.key = sign.A.key = sign.B.key = ''; } return; }
   sign.on = true; first = null;
-  const W = innerWidth, H = innerHeight, cam = G.camera, k = 1 / Math.tan(cam.fov * Math.PI / 360), mineT = flagOf(me);
+  const W = G.view.w, H = G.view.h, cam = G.camera, k = 1 / Math.tan(cam.fov * Math.PI / 360), mineT = flagOf(me);
   for (const t of TEAMS) {
     const f = c.flags[t], own = t === me.team, s = sign[t], by = f.st === CARRIED ? find(f.id) : null, I = by === me;
     let label, cls = own ? 'us' : 'them', show = !G.match.over && Date.now() >= G.match.def.t;   // not over the countdown
@@ -157,7 +157,7 @@ function place(s, show, label, cls, color, W, H, k, cam, me, calm) {
     y = clamp(y, 112, H * 0.7);
     if (G.now() - ammoAt > 1) { ammoAt = G.now(); ammo = $('ammo').getBoundingClientRect(); }
     near = !!ammo && ammo.width > 0 && x > ammo.left - 28 && x < ammo.right + 28;
-    if (near && y > ammo.top - 4 && y - 58 < ammo.bottom) { y = ammo.top - 4; low = true; }   // never behind the ammunition panel: above it, without its label
+    if (near && y > ammo.top - 4 && y - 58 < ammo.bottom) { if (ammo.top < 100) { x = ammo.left - 32; near = false; } else { y = ammo.top - 4; low = true; } }   // never behind the ammunition panel: above it, without its label, or beside it on a low screen
   }
   if (me.seat && x < 270 && y < 160) y = 160;   // below the helicopter's health
   if (first && edge && first.edge === edge && Math.abs(first.y - y) < 46) x += edge === 'lt' ? 40 : -40;             // both flags to the same side: next to each other

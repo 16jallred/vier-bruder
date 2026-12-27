@@ -23,8 +23,10 @@
 @font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/barlow-700.woff2) format("woff2")}
 :root{color-scheme:dark;--fire:#ff7a1a;--fire2:#ffb347;--ink:#f1ece4;--dim:#b9b0a4;--panel:rgba(18,14,12,.78);--line:rgba(255,190,130,.22);--red:#ff4a3d;--blue:#4aa8ff}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:#120d0b;color:var(--ink);font:600 17px/1.35 "Barlow Condensed",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
-canvas#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+html,body{margin:0;height:100%;overflow:hidden;background:#120d0b;color:var(--ink);font:600 17px/1.35 "Barlow Condensed",system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* the picture and the crosshair hang in two boxes of exactly the same kind (#hud below): whatever Safari does with its bars, a turn or the notch, the middle of one is the middle of the other */
+#screen{position:fixed;inset:0}
+canvas#game{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 button{font:inherit;color:inherit;cursor:pointer}
 .hide{display:none!important}
 h1,h2,.stencil{font-family:"Black Ops One",Impact,sans-serif;font-weight:400;letter-spacing:.02em}
@@ -149,7 +151,7 @@ svg .slash{display:none}
 #top span{padding:0 12px;display:flex;align-items:center}
 #top .t{font-family:"Black Ops One";font-size:21px;min-width:70px;justify-content:center;border-left:1px solid var(--edge);border-right:1px solid var(--edge);color:#fff}
 #top .sA{color:#7cc0ff}#top .sB{color:#ff8478}
-#hp{position:absolute;left:max(12px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));width:min(31vw,236px);padding:5px 10px 7px}
+#hp{position:absolute;left:max(12px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));width:min(31vw,236px,calc(50% - 172px - env(safe-area-inset-left)));padding:5px 10px 7px}
 #hp .who{font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:#efe7dc;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hp .hpRow{display:flex;align-items:center;gap:8px;margin-top:3px}
 #hp .cross{width:13px;height:13px;flex:none;background:linear-gradient(#fff,#fff) center/13px 4px no-repeat,linear-gradient(#fff,#fff) center/4px 13px no-repeat;opacity:.9}
@@ -195,9 +197,10 @@ svg .slash{display:none}
 #hit.kill i{background:#ff4a3d}
 #dmg{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,0,0,.65));transition:opacity .4s}
 #lowhp{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 35%,rgba(120,0,0,.55))}
-#scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at center,transparent 0,transparent 32.6vmin,rgba(0,0,0,.6) 33vmin,#000 33.6vmin)}
-#scope::before{content:"";position:absolute;left:50%;top:calc(50% - 33vmin);height:66vmin;width:1px;background:linear-gradient(#000 0 44%,transparent 44% 56%,#000 56%)}
-#scope::after{content:"";position:absolute;top:50%;left:calc(50% - 33vmin);width:66vmin;height:1px;background:linear-gradient(90deg,#000 0 44%,transparent 44% 56%,#000 56%)}
+#scope{--s:1vmin;position:absolute;inset:0;display:none;background:radial-gradient(circle at center,transparent 0,transparent calc(var(--s)*32.6),rgba(0,0,0,.6) calc(var(--s)*33),#000 calc(var(--s)*33.6))}
+#scope::before{content:"";position:absolute;left:50%;top:calc(50% - var(--s)*33);height:calc(var(--s)*66);width:1px;background:linear-gradient(#000 0 44%,transparent 44% 56%,#000 56%)}
+#scope::after{content:"";position:absolute;top:50%;left:calc(50% - var(--s)*33);width:calc(var(--s)*66);height:1px;background:linear-gradient(90deg,#000 0 44%,transparent 44% 56%,#000 56%)}
+@supports (width:1dvmin){#scope{--s:1dvmin}}   /* as large as the picture, not as the screen behind Safari's bar */
 #center{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);text-align:center;text-shadow:0 2px 8px #000}
 #center h2{margin:0;font-size:clamp(28px,6vw,52px);letter-spacing:.04em}
 #center p{white-space:pre-line;margin:4px 0 0;font-size:19px;letter-spacing:.06em;text-transform:uppercase;color:#efe5d6}
@@ -264,6 +267,9 @@ svg .slash{display:none}
 #bSwap{width:52px;height:52px;right:calc(env(safe-area-inset-right) + 232px);bottom:calc(env(safe-area-inset-bottom) + 26px)}
 #bNade{width:54px;height:54px;right:calc(env(safe-area-inset-right) + 268px);bottom:calc(env(safe-area-inset-bottom) + 164px)}
 @media (max-width:740px){#bNade{right:calc(env(safe-area-inset-right) + 65px);bottom:calc(env(safe-area-inset-bottom) + 268px)}#feed{right:calc(env(safe-area-inset-right) + 128px)}#feed div:nth-child(n+3){display:none}}   /* a short phone: off the crosshair, above jump, and the kill list moves over for it */
+@media (max-width:740px) and (max-height:336px){#bNade{width:48px;height:48px;right:calc(env(safe-area-inset-right) + 66px);bottom:calc(100% - 58px)}#bFire2{width:56px;height:56px;left:calc(max(12px,env(safe-area-inset-left)) + 50px);top:86px}}   /* shorter still, with Safari's bar on top: not cut off, and the left fire button is clear of the stick */
+@media (max-height:390px){#feed{top:calc(env(safe-area-inset-top) + 41px);right:calc(env(safe-area-inset-right) + 158px)}#hud.thumbs #nades{display:none}}@media (max-height:356px){#feed div:nth-child(n+3){display:none}}@media (max-height:334px){#feed div:nth-child(n+2){display:none}}   /* Safari's bar takes height away: the kill list goes above the ammunition panel, not behind it (the grenade button shows how many are left) */
+@media (max-width:740px){#micBtn{right:auto;left:max(12px,env(safe-area-inset-left));top:calc(max(8px,env(safe-area-inset-top)) + 58px)}#talk,#heliHp{margin-left:54px}}   /* the grenade button has its corner there */
 #bNade svg{width:56%;height:56%}
 #bNade u{position:absolute;right:-4px;top:-5px;min-width:21px;height:21px;border-radius:11px;background:#1b1613;border:1.5px solid var(--fire2);font:400 13px/18px "Black Ops One",Impact,sans-serif;text-align:center;text-decoration:none}
 #bNade.none{opacity:.4}
@@ -318,11 +324,12 @@ svg .slash{display:none}
 .bhp i{display:block;height:100%;width:100%;border-radius:1px;background:linear-gradient(90deg,#e0641f,#ffb347);transition:width .15s}.bhp.low i{background:linear-gradient(90deg,#c8261c,#ff6a4a)}
 #hud.eaten #touch,#hud.eaten #ammo,#hud.eaten #xh{visibility:hidden}
 @media (max-width:740px){#beastMsg{left:42%;font-size:15px;padding:5px 11px}#flagMsg{left:43%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}   /* a short phone: beside the kill list, not over it */
+@media (min-width:741px) and (max-height:390px){#flagMsg{left:37%;font-size:13px;padding:4px 10px;white-space:normal;width:max-content;max-width:250px;text-align:center;line-height:1.25}}
 #feed .fl{display:inline-flex;align-items:center;gap:4px;color:#ffe2ae}#feed .fl svg{width:14px;height:14px;color:#ffc24a}
 .pill small{font-size:.76em;font-weight:500;color:var(--dim);margin-left:4px}.pill small:empty{display:none}
 
 /* ---------- overlays ---------- */
-.ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(8,5,4,.72);padding:16px;overflow:auto;touch-action:pan-y}
+.ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(8,5,4,.72);padding:16px max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left));overflow:auto;touch-action:pan-y}
 .box{background:linear-gradient(180deg,#221a16,#15100d);border:1px solid var(--line);border-top:3px solid var(--fire);border-radius:14px;padding:16px 20px 18px;width:min(560px,100%);box-shadow:0 20px 60px rgba(0,0,0,.55)}
 .box h2{margin:0 0 10px;font-size:32px}
 table{width:100%;border-collapse:collapse;font-size:18px}
@@ -335,6 +342,8 @@ tr.me td{color:var(--fire2)}
 .tmScores{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:4px 26px}
 .tmScores th b{font-size:20px}.tmScores th i{font-style:normal;font-family:"Black Ops One";font-weight:400;font-size:24px;margin-left:8px;color:#fff}
 @media (max-height:500px){.ov.team table{font-size:16px}.ov.team td,.ov.team th{padding:3px 6px}.ov.team .box{padding:10px 18px 12px}.ov.team .box h2{margin-bottom:4px;font-size:27px}.ov.team .go{margin-top:10px}}
+/* a phone held sideways with the browser's bar on top: scores and buttons fit without scrolling */
+@media (max-height:356px){.ov{padding-top:8px;padding-bottom:8px}.box{padding:10px 18px 12px}.box h2{font-size:25px;margin-bottom:2px}.ov table{font-size:16px}.ov td,.ov th{padding:3px 8px}.ov .go{margin-top:8px}.ov .go .btn{min-height:44px;padding-top:6px;padding-bottom:6px}.ov .row{margin-top:6px}}
 #rotate{z-index:40;text-align:center}
 #rotate h2{font-size:30px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -343,7 +352,7 @@ tr.me td{color:var(--fire2)}
 </head>
 <body>
 <div id="boot" role="button" aria-label="VIER BRÜDER. Press anywhere to start"><img id="bootArt" src="poster.jpg" alt="The four brothers of VIER BRÜDER"><div class="bootBar"><div id="bootProg"><i id="bootFill"></i></div><p id="bootMsg">Loading the 3D engine…</p><p id="bootGo" class="hide">Press anywhere to start</p></div></div>
-<canvas id="game"></canvas>
+<div id="screen"><canvas id="game"></canvas></div>
 
 <div id="menu">
   <button id="micTop" class="hide" data-s="off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.8" y="2.6" width="6.4" height="11.4" rx="3.2" fill="currentColor" stroke="none"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8"/><path class="slash" d="M4 3.6 20 20.4"/></svg><span id="micTopT">Mic off</span></button>
@@ -501,7 +510,7 @@ tr.me td{color:var(--fire2)}
   <div class="go"><button class="btn main" id="backBtn">Back to lobby</button></div>
 </div></div>
 
-<div id="rotate" class="ov hide"><div><h2 class="stencil">Turn your phone sideways</h2><p>VIER BRÜDER plays in landscape.</p></div></div>
+<div id="rotate" class="ov hide"><div><h2 class="stencil">Turn your phone sideways</h2><p>VIER BRÜDER plays in landscape.</p><p id="rotLock" class="hide">Picture doesn't turn? Open Control Center and switch off the rotation lock (the padlock with an arrow around it).</p></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
