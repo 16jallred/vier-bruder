@@ -277,8 +277,9 @@ function hasPicture(t) {
 function loadPhotoSky(m, sk) {
   const g = world.group, show = (t, n) => {
     if (world.map !== m || world.group !== g) { t.dispose(); return; }
+    if (renderer.getContext().isContextLost()) { setTimeout(show, 250, t, n); return; }   // nothing can be drawn now: wait
     if (n < 8 && !hasPicture(t)) { t.needsUpdate = true; setTimeout(show, 250, t, n + 1); return; }   // black: send it again
-    world.skyTries = n;
+    world.skyTries = n; world.photo = t;
     // the sky is a big inside-out sphere that follows the camera (drawn first, no depth): plain UV lookup, so there are
     // no cube-face seams (three's equirect background showed wedge-shaped seams at the cube corners on some GPUs)
     const dome = new THREE.Mesh(new THREE.SphereGeometry(450, 64, 32), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
@@ -304,8 +305,9 @@ canvas.addEventListener('webglcontextlost', () => {   // it comes back within a 
     if (n > 10 && !again) { try { sessionStorage.setItem('vb.fresh', Date.now()); } catch (e) {} location.reload(); }
   }, 1000);
 });
-canvas.addEventListener('webglcontextrestored', () => {
-  const pic = world.skyDome && world.skyDome.material.map; if (!world.map || !window.VB_WORLD) return;
+canvas.addEventListener('webglcontextrestored', function back(ev, n = 0) {
+  const pic = world.skyDome && world.skyDome.material.map, g = world.group; if (!world.map || !window.VB_WORLD) return;
+  if (pic && pic === world.photo && n < 8 && !hasPicture(pic)) { pic.needsUpdate = true; setTimeout(() => { if (world.group === g) back(null, n + 1); }, 250); return; }   // the sky photo came back black
   const make = () => {
     if (!pic || !pic.image) return makeEnv(world.map);
     const t = new THREE.Texture(pic.image); t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
@@ -323,7 +325,7 @@ function buildMap(id) {
   if (world.skyDome && world.skyDome.material.map) world.skyDome.material.map.dispose();
   if (world.envRT) { world.envRT.dispose(); world.envRT = null; }
   const m = MAPS[id] || C.maps[0];
-  world.map = m; SQN = m.squares || 40; world.boxes = []; world.anim = []; world.skyDome = null; world.terr = m.terrain ? m.terrain() : null;
+  world.map = m; SQN = m.squares || 40; world.boxes = []; world.anim = []; world.skyDome = world.photo = null; world.terr = m.terrain ? m.terrain() : null;
   // pools: oriented rectangles with a floor and a water surface (players can wade and swim in them)
   world.water = (m.water || []).map(w => { const a = (w.a || 0) * Math.PI / 180; return { x: w.x, z: w.z, c: Math.cos(a), s: Math.sin(a), hx: w.w / 2, hz: w.d / 2, floor: w.floor, surf: w.surf }; });
   const g = new THREE.Group(); world.group = g;
@@ -1117,8 +1119,8 @@ function fireWeapon(e, origin, dir, tMin = 0) {
   const w = e.wep, t = now();
   if (t < e.nextFire || t < e.reloadUntil) return false;
   if (e.ammo[e.w] <= 0) { startReload(e); return false; }
-  // a shot waits for the next picture; my own guns make up for that wait, so they fire equally fast at 30, 60 and 120 pictures a second
-  e.nextFire = (e === me && t - e.nextFire < 0.05 ? e.nextFire : t) + w.rate; e.ammo[e.w]--;
+  // a shot waits for the next picture; my own guns make up for that wait, so they fire equally fast at 30, 60 and 120 pictures a second: as fast as they always did at 60
+  e.nextFire = e === me ? (t - e.nextFire < 0.05 ? e.nextFire : t) + Math.ceil(w.rate * 60 - 0.05) / 60 : t + w.rate; e.ammo[e.w]--;
   const spread = spreadOf(e);
   e.bloom = Math.min((e.bloom || 0) + (w.bloom != null ? w.bloom : w.spread * 0.2) * (e.ads ? 0.45 : 1), w.spread * 0.8);
   const mz = muzzleWorld(e), o = [origin.x, origin.y, origin.z], pellets = w.pellets || 1, dmgTo = new Map();
@@ -1541,7 +1543,7 @@ function pollPad(dt) {
 const toggleMic = () => { if (window.VB_VOICE && Net.room && Net.room.voice) VB_VOICE.toggle(); };
 function showTouch() {
   const on = isTouch && !padActive && state === 'play';
-  $('touch').classList.toggle('on', on);
+  $('touch').classList.toggle('on', on); $('hud').classList.toggle('thumbs', on);
   $('touch').style.display = on ? '' : 'none';
   if (on && touchState.rest) touchState.rest();   // the stick can't find its place while it is hidden
 }
@@ -1993,13 +1995,15 @@ function startMatch(def, practice, first) {   // first: this phone started the m
   sendPresence(true);
 }
 // phones count only touches as use: with a controller, or waiting in the lobby, the screen went dark and the player dropped out
-let wake = null;
+let wake = null, awakeT = 0;
 function stayAwake() {
+  awakeT = Date.now();
   if (!navigator.wakeLock || document.hidden || (wake && !wake.released)) return;
   navigator.wakeLock.request('screen').then(l => { if (wake && !wake.released) l.release().catch(() => {}); else wake = l; }).catch(() => {});
 }
 document.addEventListener('visibilitychange', () => { if (AC) stayAwake(); });   // the phone takes it back whenever the game is left
 for (const k of ['touchend', 'click']) addEventListener(k, () => { if (AC) stayAwake(); }, true);   // Safari only gives it after a finger came up
+setInterval(() => { if (state === 'menu' && wake && !wake.released && Date.now() - awakeT > 600000) wake.release().catch(() => {}); }, 30000);   // put down in the lobby and forgotten: ten minutes, then it may go dark
 function newMatchDef(practice) {
   // more soldiers make more kills: teamKills is for 2 against 2 and grows with the match, in steps of 5 (4 against 4 = twice as many)
   const base = { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode === 'ffa' ? 'ffa' : 'team', t: Date.now() + 4000, dur: R.minutes * 60, vr: S.vr,
