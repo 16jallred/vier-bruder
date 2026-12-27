@@ -215,5 +215,24 @@ const bots = [
   { name: 'Dachs', ch: 'boom', cls: 'gunner' },
 ];
 
-window.VB_CONTENT = { characters, weapons, grenade, classes, bots, maps: [dust], rules };
+/* ---------- BOT DIFFICULTY ----------
+   1 to 5, picked in the main menu. It counts for every bot in the match, on both teams, and only changes how well they
+   play: health, weapons and damage are the same for everybody. Level 4 is how all bots played before there was a choice.
+   see = how far they notice someone (metres), wide = how wide they look (degrees, 360 = also behind them; anyone very close
+   or who just hit them is noticed anyway), react = seconds before they shoot at someone new [from, to],
+   turn = how fast they turn (radians a second), miss = how far they aim beside you (level 4 = 1),
+   lag = seconds their aim is behind when you run, burst / rest = seconds they keep firing and then pause [from, to] (none = no pauses),
+   head = share of shots aimed at the head, sights = from how many metres on they aim through the sights,
+   dodge = how much they sidestep while shooting, hunt = how often they walk to where an enemy is,
+   nades = how long they wait between grenades (level 4 = 1, 0 = they throw none), runs = share of grenades they run from,
+   flag = how much of the time an attacker goes for the flag in Capture The Flag */
+const botLevels = [
+  { name: 'Very easy', see: 32, wide: 130, react: [1, 1.8], turn: 2.4, miss: 2.8, lag: 0.32, burst: [0.4, 0.8], rest: [0.9, 1.6], dodge: 0.25, hunt: 0.45, nades: 0, runs: 0.35, flag: 0.2 },
+  { name: 'Easy', see: 45, wide: 180, react: [0.7, 1.3], turn: 3.2, miss: 1.9, lag: 0.18, burst: [0.6, 1.1], rest: [0.5, 1], dodge: 0.5, hunt: 0.6, nades: 2.5, runs: 0.5, flag: 0.4 },
+  { name: 'Medium', see: 58, wide: 240, react: [0.55, 1.1], turn: 4, miss: 1.45, lag: 0.12, burst: [0.8, 1.6], rest: [0.3, 0.7], dodge: 0.65, hunt: 0.7, nades: 1.5, runs: 0.6, flag: 0.7 },
+  { name: 'Hard', see: 70, wide: 360, react: [0.35, 0.8], turn: 5, miss: 1, dodge: 0.8, hunt: 0.8, nades: 1, runs: 0.7, flag: 1 },
+  { name: 'Very hard', see: 90, wide: 360, react: [0.12, 0.3], turn: 9, miss: 0.5, head: 0.3, sights: 12, dodge: 1, hunt: 0.95, nades: 0.6, runs: 0.95, flag: 1 },
+];
+
+window.VB_CONTENT = { characters, weapons, grenade, classes, bots, botLevels, maps: [dust], rules };
 })();
