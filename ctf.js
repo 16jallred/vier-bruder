@@ -384,12 +384,18 @@ function job(b) {
   if (own.st === CARRIED && (guard || near(own, theirs.st === CARRIED ? 9 : 2))) return { go: flagField(t), run: true, hunt: own.id };
   if (guard) return { stay: t, r: 11 };
   if (theirs.st === CARRIED) { const e = find(theirs.id); return e && e.pos.distanceTo(b.pos) < 7 ? { go: homeField(t), run: false } : { go: flagField(other(t)), run: true }; }
-  return { go: flagField(other(t)), run: true };
+  return keen(b) ? { go: flagField(other(t)), run: true } : null;
+}
+// on the lower levels not everybody goes for the flag all the time: some of them just look for a fight for a while
+function keen(b) {
+  const ai = b.ai, t = G.now(), k = G.skill(b).flag; if (k >= 1) return true;
+  if (!(ai.keenT > t)) { ai.keenT = t + rnd(9, 16); ai.keen = Math.random() < k; }
+  return ai.keen;
 }
 const _s = new V3(), spotV = t => { const s = spot(t); return _s.set(s.x, s.y || 0, s.z); };
 // a few times a second: choose the next place to walk to. false = no idea from here, wander as in other modes
 function plan(b) {
-  const ai = b.ai, n = grid(); let j = job(b); ai.run = false; ai.hunt = j.hunt || null; ai.idle = false;
+  const ai = b.ai, n = grid(); let j = job(b); ai.run = false; ai.hunt = j && j.hunt || null; ai.idle = false; if (!j) return false;
   if (ai.stuck > 1.4) { ai.stuck = 0; ai.dodge = G.now() + 0.7; }
   if (j.stay) {   // keep within reach of the flag: stroll from one spot to the next, look around, stroll on
     const F = homeField(j.stay), i = nearest(b.pos.x, b.pos.y, b.pos.z); if (i < 0 || !F) return false;

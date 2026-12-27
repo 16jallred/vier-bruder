@@ -115,6 +115,13 @@ claude-share{margin-left:auto}
 .step span{flex:1}.step b{min-width:22px;text-align:center;font-family:"Black Ops One";font-weight:400;font-size:20px}
 .step button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);font-size:24px;line-height:1;padding:0}
 .step button:disabled{opacity:.35}
+/* how good the bots are, 1 to 5 */
+#botLv{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#botLv button{display:grid;justify-items:center;align-content:center;gap:1px;min-height:52px;padding:4px 2px 5px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.6);transition:transform .12s}
+#botLv button:active{transform:scale(.97)}
+#botLv b{font-family:"Black Ops One";font-weight:400;font-size:20px;line-height:1.1}
+#botLv span{font-size:14px;line-height:1.15;white-space:nowrap}
+#botLv [aria-pressed=true]{border-color:var(--fire);background:rgba(255,122,26,.18);box-shadow:inset 0 0 0 1px var(--fire)}
 #teamNote{margin:6px 0 0;font-weight:500;font-size:14px;line-height:1.3;color:var(--dim)}#teamNote:empty{display:none}
 /* squad voice */
 #micTop{position:fixed;z-index:2;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 14px 6px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(12,8,6,.72)}
@@ -386,6 +393,8 @@ tr.me td{color:var(--fire2)}
       </div>
       <p id="teamNote"></p>
     </div>
+    <div class="sec">Bot difficulty <span id="blNote" class="blurb"></span></div>
+    <div id="botLv" role="group" aria-label="Bot difficulty"></div>
     <div class="row vrow">Voice in the match
       <button class="pill" id="vrNear" data-vr="near">Nearby players</button>
       <button class="pill" id="vrAll" data-vr="all">Everyone</button>
@@ -445,6 +454,7 @@ tr.me td{color:var(--fire2)}
         <li>Grenades: you get 2 for every life. They go off about 3 seconds after you throw. A red grenade sign round the crosshair means one is close: run away from it or get behind cover. Swapping your weapon while you hold one puts it back.</li>
         <li>Helicopters (Toy Room): a green one and a tan one, and anyone can take either. Stand next to one and tap Fly, or Ride in the back to shoot from it. The pilot's left thumb flies, swiping turns, and the two arrows go up and down. Controller: X to get in or out, D-pad up for the other seat, A or RT up, B or LT down. Computer: F to get in or out, E for the other seat, Space up, C down.</li>
         <li>Team Deathmatch: tap Team 1 or Team 2, and choose 0 to 3 friendly bots and 0 to 4 enemy bots. A team has four places and a match takes up to four real players. Teammates have blue names and can't hurt each other. Practice vs bots is just you; Start match also lets your squad join.</li>
+        <li>Bot difficulty: 1 is the easiest and 5 the hardest. It counts for every bot in the match, your teammates too. Online, the level of whoever presses Start counts.</li>
         <li>Capture The Flag (Toy Room only): run into the enemy flag to take it, then carry it to your own flag to score. Your flag has to be at home for that. If someone has it, stop them and touch it where it falls to send it back. The first team to 3 wins. You can shoot while you carry the flag, but you can't use the helicopter.</li>
         <li>When you are eliminated: pick any weapon class for your next life, then press Deploy (A on a controller, Space on a computer). You go back in on your own after a few seconds.</li>
       </ul>

@@ -23,6 +23,8 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('vb.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('vb.' + k, JSON.stringify(v)); } catch (e) {} },
 };
+// a bot level from the menu or from another phone (an older version of the game sends none: level 4)
+function botLevel(v) { return clamp(Math.round(+v), 1, C.botLevels.length) || 4; }
 const S = {
   name: store.get('name', ''), ch: CHAR[store.get('ch', '')] ? store.get('ch') : 'blitz', tm: store.get('tm', 'A') === 'B' ? 'B' : 'A',
   sens: store.get('sens', 1), padSens: store.get('padSens', 1), invert: store.get('invert', false),
@@ -30,6 +32,7 @@ const S = {
   cls: store.get('cls', {}) || {}, vr: store.get('vr', 'near') === 'all' ? 'all' : 'near',
   vol: clamp(+store.get('vol', 1), 0, 1.5) || 0, mus: clamp(+store.get('mus', 0.7), 0, 1) || 0,
   bf: clamp(Math.round(+store.get('bf', 3)), 0, 3) || 0, be: clamp(Math.round(+store.get('be', 4)), 0, 4) || 0,   // Team Deathmatch: friendly and enemy bots
+  bl: botLevel(store.get('bl', 4)),   // how good the bots are, 1 to 5
 };
 /* Capture The Flag (ctf.js) is team play with flags: match.def.mode is 'team' and match.def.ctf the captures needed to win.
    Only maps that say where the flags stand can be played that way */
@@ -1241,6 +1244,8 @@ function respawn(e, at) {
 }
 
 /* ---------------- bots ---------------- */
+// how good a bot is (content.js botLevels). ai.lv: a level of its own, for tests
+const skillOf = b => C.botLevels[(b.ai.lv || match.def.bl || 4) - 1];
 // bots don't step off cliffs or bridges
 function edgeAhead(b, wx, wz) {
   const L = Math.hypot(wx, wz); if (L < 0.05) return false;
@@ -1293,7 +1298,7 @@ function graphWaypoint(b) {
 // next place to walk to: on maps with a nav list, prefer a point the bot can reach in a straight line
 // Team Deathmatch: bots head for where an enemy is most of the time, so the two teams meet on big maps too
 function huntFor(b) {
-  if (match.def.mode !== 'team' || Math.random() > 0.8) return null;
+  if (match.def.mode !== 'team' || Math.random() > skillOf(b).hunt) return null;
   const foes = ents.filter(e => !e.dead && e.team !== b.team).map(e => ({ p: e.pos, d: e.pos.distanceTo(b.pos) * rnd(0.6, 1.4) })).sort((p, q) => p.d - q.d);
   return foes.length ? foes[0].p : null;
 }
@@ -1322,31 +1327,38 @@ function botWaypoint(b) {
   return near || best || pool[(Math.random() * pool.length) | 0];
 }
 function botThink(b, dt) {
-  const ai = b.ai, t = now();
+  const ai = b.ai, t = now(), L = skillOf(b);
+  if (ai.life !== b.spawnAt) { ai.life = b.spawnAt; if (L.burst) { ai.target = ai.at = ai.till = null; ai.rest = 0; } }   // back in the match: the lower levels have to spot everybody anew
   ai.t -= dt;
   if (ai.t <= 0) {
     ai.t = 0.25 + Math.random() * 0.2;
     let best = null, bd = 1e9;
-    for (const e of ents) if (e !== b && !e.dead && (match.def.mode !== 'team' || e.team !== b.team)) { const d = e.pos.distanceTo(b.pos); if (d < bd && d < 70 && los(b, e)) { bd = d; best = e; } }
-    if (best !== ai.target) { ai.target = best; ai.react = t + 0.35 + Math.random() * 0.45; }
+    const aware = L.wide >= 360 || t - b.lastHurt < 1.5, half = L.wide * Math.PI / 360;   // whoever was just hit looks all round
+    const notices = (e, d) => aware || e === ai.target || d < 6 || Math.abs(angDiff(b.yaw, Math.atan2(b.pos.x - e.pos.x, b.pos.z - e.pos.z))) < half;
+    for (const e of ents) if (e !== b && !e.dead && (match.def.mode !== 'team' || e.team !== b.team)) { const d = e.pos.distanceTo(b.pos); if (d < bd && d < L.see && notices(e, d) && los(b, e)) { bd = d; best = e; } }
+    if (best !== ai.target) { ai.target = best; ai.react = t + rnd(L.react[0], L.react[1]); ai.at = ai.till = null; ai.rest = 0; }
     if (match.ctf && CTF.plan(b)) ;   // Capture The Flag: where to go next (ctf.js)
     else if (!best && (!ai.wp || Math.hypot(ai.wp[0] - b.pos.x, ai.wp[1] - b.pos.z) < (world.map.graph ? 0.9 : 2) || ai.stuck > 1.2)) {
       ai.wp = botWaypoint(b); ai.stuck = 0;
     }
     if (Math.random() < 0.25) ai.strafe = -ai.strafe;
-    NADES.bot(b, best, t);
+    if (L.nades) NADES.bot(b, best, t, L.nades);
   }
   let fwd = 0, side = 0, dyaw = b.yaw, dp = 0;
   let tg = ai.target && !ai.target.dead ? ai.target : null;
   const run = match.ctf ? CTF.go(b, tg) : null; if (run && !run.look) tg = null;   // on the way with the flag or to it, shooting or not
   if (tg) {
-    const dx = tg.pos.x - b.pos.x, dz = tg.pos.z - b.pos.z, dist = Math.hypot(dx, dz);
-    dyaw = Math.atan2(-dx, -dz); dp = Math.atan2(tg.pos.y + tallOf(tg) * 0.72 - (b.pos.y + eyeOf(b)), dist);
-    fwd = dist > 16 ? 1 : dist < 6 ? -0.6 : 0.15; side = ai.strafe * 0.8;
-    b.ads = dist > 18 && b.wep.id === 'sniper';
-    if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && t > ai.react && !b.nd) {
+    // where it thinks you are: the lower levels are a moment behind when you run
+    if (!ai.at || !L.lag) ai.at = (ai.at || new V3()).copy(tg.pos); else ai.at.lerp(tg.pos, 1 - Math.exp(-dt / L.lag));
+    const at = ai.at, dx = at.x - b.pos.x, dz = at.z - b.pos.z, dist = Math.hypot(dx, dz);
+    dyaw = Math.atan2(-dx, -dz); dp = Math.atan2(at.y + tallOf(tg) * 0.72 - (b.pos.y + eyeOf(b)), dist);
+    fwd = dist > 16 ? 1 : dist < 6 ? -0.6 : 0.15; side = ai.strafe * L.dodge;
+    b.ads = dist > 18 && b.wep.id === 'sniper' || dist > (L.sights || 1e9);
+    if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && t > ai.react && !(ai.rest > t) && !b.nd) {
+      if (L.burst) { if (ai.till == null) ai.till = t + rnd(L.burst[0], L.burst[1]); else if (t > ai.till) { ai.till = null; ai.rest = t + rnd(L.rest[0], L.rest[1]); } }   // a few shots, then a pause
       const o = new V3(b.pos.x, b.pos.y + eyeOf(b), b.pos.z);
-      const aimPt = new V3(tg.pos.x + rnd(-0.6, 0.6) * (dist / 25), tg.pos.y + tallOf(tg) * 0.66 + rnd(-0.5, 0.5) * (dist / 25), tg.pos.z + rnd(-0.6, 0.6) * (dist / 25));
+      const q = L.miss * dist / 25, up = L.head && (tg.stF || 0) < 1.5 && Math.random() < L.head ? 0.92 : 0.66;   // nobody's head is up there when they lie down
+      const aimPt = new V3(at.x + rnd(-0.6, 0.6) * q, at.y + tallOf(tg) * up + rnd(-0.5, 0.5) * q, at.z + rnd(-0.6, 0.6) * q);
       const d = aimPt.sub(o).normalize(), hit = match.def.mode === 'team' && rayEnts([o.x, o.y, o.z], [d.x, d.y, d.z], dist, b);
       if (hit && hit.ent.team === b.team) side = ai.strafe * 0.8;   // a teammate is in the way: hold fire, step aside
       else fireWeapon(b, o, d);
@@ -1358,11 +1370,12 @@ function botThink(b, dt) {
     if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && toy.ready && !b.nd) { const o = new V3(b.pos.x, b.pos.y + eyeOf(b), b.pos.z), q = 0.7 * L / 25, d = new V3(dx + rnd(-q, q), dy + rnd(-q, q), dz + rnd(-q, q)).normalize(), h = match.def.mode === 'team' && rayEnts([o.x, o.y, o.z], [d.x, d.y, d.z], L, b); if (!(h && h.ent.team === b.team)) fireWeapon(b, o, d); }
   }
   if (b.nd && b.nd.p < 1 + NADES.LET) { dyaw = b.nd.yaw; dp = 0.15; }   // turned toward the throw
-  b.yaw += clamp(angDiff(b.yaw, dyaw), -5 * dt, 5 * dt); b.pitch = lerp(b.pitch, dp, 0.2);
+  const turn = (tg && !toy ? L.turn : Math.max(5, L.turn)) * dt;   // only slow in a fight: whoever walks has to make the corners
+  b.yaw += clamp(angDiff(b.yaw, dyaw), -turn, turn); b.pitch = lerp(b.pitch, dp, 0.2);
   const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw);
   let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side;
   if (run) { wx = run.x; wz = run.z; fwd = run.still ? 0 : 1; side = 0; }
-  const away = NADES.flee(b) || (BEASTS ? BEASTS.flee(b) : null); if (away) { wx = away[0]; wz = away[1]; fwd = 1; }   // a live grenade at their feet, or one of the toy animals after them
+  const away = NADES.flee(b, L.runs) || (BEASTS ? BEASTS.flee(b) : null); if (away) { wx = away[0]; wz = away[1]; fwd = 1; }   // a live grenade at their feet, or one of the toy animals after them
   const ox = b.pos.x, oz = b.pos.z;
   if ((world.terr || world.map.ledges) && b.onGround && edgeAhead(b, wx, wz)) { wx = wz = 0; ai.stuck += dt * 2; ai.strafe = -ai.strafe; ai.jump = false; }
   physics(b, wx, wz, 5.0, ai.jump, dt); ai.jump = false; fellOff(b); if (b.dead) return;
@@ -2006,7 +2019,7 @@ for (const k of ['touchend', 'click']) addEventListener(k, () => { if (AC) stayA
 setInterval(() => { if (state === 'menu' && wake && !wake.released && Date.now() - awakeT > 600000) wake.release().catch(() => {}); }, 30000);   // put down in the lobby and forgotten: ten minutes, then it may go dark
 function newMatchDef(practice) {
   // more soldiers make more kills: teamKills is for 2 against 2 and grows with the match, in steps of 5 (4 against 4 = twice as many)
-  const base = { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode === 'ffa' ? 'ffa' : 'team', t: Date.now() + 4000, dur: R.minutes * 60, vr: S.vr,
+  const base = { id: Math.random().toString(36).slice(2, 8), map: S.map, mode: S.mode === 'ffa' ? 'ffa' : 'team', t: Date.now() + 4000, dur: R.minutes * 60, vr: S.vr, bl: S.bl,
     ...(S.mode !== 'ffa' ? { nb: botCounts(), ht: S.tm, hc: S.ch } : null) };   // bots per team, and whose brothers the friendly ones are
   if (S.mode === 'ctf') return { ...base, dur: (R.flagMinutes || R.minutes) * 60, ctf: R.flagCaptures || 3, lim: 999 };   // lim: kills don't end it
   const nb = botCounts(), sides = [S.tm, ...(practice ? [] : otherPeers().filter(p => p.presence.st === 'lobby').slice(0, SQUAD - 1).map(p => p.presence.tm === 'B' ? 'B' : 'A'))];
@@ -2234,6 +2247,9 @@ function renderMenu() {
   ['mFfa', 'mTeam', 'mCtf'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.mode === S.mode));
   $('mCtf').classList.toggle('hide', !flagMaps.length); $('mCtfMap').textContent = flagMaps.map(m => m.name).join(', ') + ' only';
   renderTeams();
+  if (!$('botLv').firstChild) $('botLv').innerHTML = C.botLevels.map((l, i) => `<button data-bl="${i + 1}" aria-label="Bot difficulty ${i + 1}: ${esc(l.name)}"><b>${i + 1}</b><span>${esc(l.name)}</span></button>`).join('');
+  for (const b of $('botLv').children) b.setAttribute('aria-pressed', +b.dataset.bl === S.bl);
+  $('blNote').textContent = S.mode === 'ffa' ? 'For Practice vs bots' : 'For the bots on both teams';
   ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode !== 'ffa'); });
   $('vrTeam').classList.toggle('hide', S.mode === 'ffa');
   $('sfxVol').value = S.vol; if ($('musVol')) $('musVol').value = S.mus; $('sens').value = S.sens; $('padSens').value = S.padSens; $('invert').checked = S.invert; $('startTp').checked = S.tp; $('hq').checked = S.hq;
@@ -2257,7 +2273,7 @@ function renderTeams() {
   });
   [['bf', 3], ['be', TEAM_MAX]].forEach(([k, max]) => { $(k + 'N').textContent = S[k]; $(k + 'Less').disabled = S[k] <= 0; $(k + 'More').disabled = S[k] >= max; });
   const rule = 'Bring the enemy flag to your own to score. Your flag has to be at home, and the first team to ' + (R.flagCaptures || 3) + ' wins. ';
-  const t = mine ? (S.mode === 'ctf' ? rule : '') + (peers.length ? 'Real players come first: a bot steps out when its team already has four. Whoever presses Start sets the map and the bots.' : '') : String(lead.n || 'A squad mate').slice(0, 14) + (lead.lf ? ' has Capture The Flag picked. ' : ' has Team Deathmatch picked. ') + 'Choose your team.';
+  const t = mine ? (S.mode === 'ctf' ? rule : '') + (peers.length ? 'Real players come first: a bot steps out when its team already has four. Whoever presses Start sets the map, the bots and how good they are.' : '') : String(lead.n || 'A squad mate').slice(0, 14) + (lead.lf ? ' has Capture The Flag picked. ' : ' has Team Deathmatch picked. ') + 'Choose your team.';
   if ($('teamNote').textContent !== t) $('teamNote').textContent = t;
 }
 function renderLobby() {
@@ -2276,7 +2292,7 @@ function renderLobby() {
   const live = peers.map(p => p.presence).filter(pr => pr.m && pr.st === 'play' && MAPS[pr.m.map] && typeof pr.m.t === 'number' && pr.m.t + pr.m.dur * 1000 > Date.now());
   const jb = $('joinBar');
   if (live.length) {
-    const m = live[0].m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = isTeam && inIt.length >= SQUAD; jb.classList.remove('hide');
+    const m = (live.find(pr => pr.m.id === live[0].m.id && pr.m.bl) || live[0]).m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = isTeam && inIt.length >= SQUAD; jb.classList.remove('hide');
     const names = t => inIt.filter(pr => (pr.tm === 'B' ? 'B' : 'A') === t).map(pr => String(pr.n || 'Soldier').slice(0, 14)).join(', ');
     $('joinTxt').textContent = `${String(live[0].n || 'Someone').slice(0, 14)} is playing ${MAPS[m.map].name} (${modeName(m)}).`
       + (full ? ` The match is full: ${SQUAD} of ${SQUAD} players.` : isTeam ? ['A', 'B'].map(t => names(t) ? ` ${teamName(t)}: ${names(t)}.` : '').join('') : '');
@@ -2289,7 +2305,7 @@ function renderLobby() {
 }
 const joinedIds = new Set();
 function joinMatch(m) {
-  const def = { id: String(m.id).slice(0, 12), map: MAPS[m.map] ? m.map : C.maps[0].id, mode: m.mode === 'team' ? 'team' : 'ffa', t: +m.t, dur: clamp(+m.dur || 300, 30, 3600), lim: clamp(+m.lim || 15, 1, 999), vr: m.vr === 'all' ? 'all' : 'near' };
+  const def = { id: String(m.id).slice(0, 12), map: MAPS[m.map] ? m.map : C.maps[0].id, mode: m.mode === 'team' ? 'team' : 'ffa', t: +m.t, dur: clamp(+m.dur || 300, 30, 3600), lim: clamp(+m.lim || 15, 1, 999), vr: m.vr === 'all' ? 'all' : 'near', bl: botLevel(m.bl) };
   if (def.mode === 'team') Object.assign(def, { nb: [0, 1].map(i => clamp(+(m.nb || [])[i] || 0, 0, TEAM_MAX) | 0), ht: m.ht === 'B' ? 'B' : 'A', hc: CHAR[m.hc] ? m.hc : null });
   if (def.mode === 'team' && m.ctf && hasFlags(def.map)) def.ctf = clamp(m.ctf | 0, 1, 20);
   joinedIds.add(def.id);
@@ -2308,6 +2324,7 @@ function setupMenu() {
   $('maps').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (!b) return; if (S.mode === 'ctf' && !hasFlags(b.dataset.map)) { S.mode = 'team'; save('mode'); sendPresence(true); } pickMap(b.dataset.map); renderLobby(); });
   ['mFfa', 'mTeam', 'mCtf'].forEach(id => $(id).addEventListener('click', () => { S.mode = $(id).dataset.mode; save('mode'); if (S.mode === 'ctf' && !hasFlags(S.map)) pickMap(flagMaps[0].id); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); }));
   ['vrNear', 'vrAll'].forEach(id => $(id).addEventListener('click', () => { S.vr = $(id).dataset.vr; save('vr'); renderMenu(); }));
+  $('botLv').addEventListener('click', e => { const b = e.target.closest('[data-bl]'); if (!b) return; S.bl = botLevel(b.dataset.bl); save('bl'); renderMenu(); });
   ['tA', 'tB'].forEach(id => $(id).addEventListener('click', () => { S.tm = $(id).dataset.team; save('tm'); renderMenu(); highlightMenu(); sendPresence(true); renderLobby(); }));
   [['bf', 3], ['be', TEAM_MAX]].forEach(([k, max]) => [['Less', -1], ['More', 1]].forEach(([w, d]) => $(k + w).addEventListener('click', () => { S[k] = clamp(S[k] + d, 0, max); save(k); renderTeams(); sendPresence(true); })));
   ['A', 'B'].forEach(t => $('join' + t).addEventListener('click', () => { S.tm = t; save('tm'); try { joinMatch(JSON.parse($('joinBar').dataset.m)); } catch (e) {} }));
@@ -2650,7 +2667,7 @@ if (HELI) HELI.init({
   flyHint: () => padActive ? 'A or RT up, B or LT down, left stick flies, right stick turns' : isTouch ? 'Arrows: up and down. Left thumb flies, swipe to turn' : 'Space up, C down, WASD flies, mouse turns',
 });
 if (CTF) CTF.init({
-  R, scene, world, camera, ents, SFX, now, supportY, groundY, inFoot, tallOf, puff, feedLine, esc, whoIs, counts: sanitizeDby, get me() { return me; }, get match() { return match; },
+  R, scene, world, camera, ents, SFX, now, supportY, groundY, inFoot, tallOf, puff, feedLine, esc, whoIs, skill: skillOf, counts: sanitizeDby, get me() { return me; }, get match() { return match; },
   view, outside: () => tpView() || !!(me && me.dead),   // the camera sees my own soldier
 });
 if (BEASTS) BEASTS.init({

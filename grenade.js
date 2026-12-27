@@ -460,9 +460,9 @@ function threat(e, r) {
   }
   return best && { b: best, d: bd, left: CFG.fuse - best.t };
 }
-function flee(b) {
+function flee(b, runs = 0.7) {   // runs: share of the grenades a bot gets away from in time
   const w = threat(b, CFG.splash + 0.5); if (!w || w.b.land == null) return null;
-  if (b.ai.nadeId !== w.b.id) { b.ai.nadeId = w.b.id; b.ai.nadeSaw = w.b.land + (Math.random() < 0.3 ? 9 : rnd(0.35, 1)); }   // it takes them a moment, and now and then they miss it
+  if (b.ai.nadeId !== w.b.id) { b.ai.nadeId = w.b.id; b.ai.nadeSaw = w.b.land + (Math.random() > runs ? 9 : rnd(0.35, 1)); }   // it takes them a moment, and now and then they miss it
   if (w.b.t < b.ai.nadeSaw) return null;
   const dx = b.pos.x - w.b.p.x, dz = b.pos.z - w.b.p.z, L = Math.hypot(dx, dz) || 1; let bx = dx / L, bz = dz / L, bs = -1;
   // the way out with the most open ground, away from it
@@ -480,15 +480,15 @@ function speedFor(p, to) {   // low lobs first, then high ones over a wall; the 
   }
   return null;
 }
-function bot(b, target, t) {   // called a few times a second
-  const ai = b.ai; if (ai.nadeAt == null || ai.nadeLife !== b.spawnAt) { ai.nadeLife = b.spawnAt; ai.nadeAt = t + rnd(5, 16); }
+function bot(b, target, t, slow = 1) {   // called a few times a second; slow: times the wait between two throws
+  const ai = b.ai; if (ai.nadeAt == null || ai.nadeLife !== b.spawnAt) { ai.nadeLife = b.spawnAt; ai.nadeAt = t + rnd(5, 16) * slow; }
   if (target) ai.seen = { p: target.pos.clone(), t, e: target };
   if (b.nd || !(b.nades > 0) || t < ai.nadeAt || !b.onGround || b.stance) return;
   const s = ai.seen; if (!s || t - s.t > 4 || s.e.dead || (target ? Math.random() > 0.12 : Math.random() > 0.5)) return;
   const d = b.pos.distanceTo(s.p); if (d < CFG.splash + 2 || d > 30) return;
   const to = s.p.clone().add(new V3(rnd(-1.3, 1.3), 0.1, rnd(-1.3, 1.3))).addScaledVector(_p.set(s.e.vel.x, 0, s.e.vel.z), target ? 1.2 : 0.4), yaw = Math.atan2(-(to.x - b.pos.x), -(to.z - b.pos.z)), y0 = b.yaw; b.yaw = yaw;
   const p = hand(b, new V3(b.pos.x, b.pos.y + G.eyeOf(b), b.pos.z)); b.yaw = y0;
-  const w = speedFor(p, to); ai.nadeAt = t + rnd(w ? 9 : 1.5, w ? 22 : 4); if (!w || w.end.distanceTo(b.pos) < CFG.splash + 1) return;
+  const w = speedFor(p, to); ai.nadeAt = t + (w ? rnd(9, 22) * slow : rnd(1.5, 4)); if (!w || w.end.distanceTo(b.pos) < CFG.splash + 1) return;
   if (start(b)) { b.nd.v = w.v; b.nd.yaw = yaw; }
 }
 function botRelease(b) { const o = new V3(b.pos.x, b.pos.y + G.eyeOf(b), b.pos.z); return release(b, { p: hand(b, o), v: b.nd.v }); }
