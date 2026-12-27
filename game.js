@@ -1328,6 +1328,7 @@ function botWaypoint(b) {
 }
 function botThink(b, dt) {
   const ai = b.ai, t = now(), L = skillOf(b);
+  if (ai.life !== b.spawnAt) { ai.life = b.spawnAt; if (L.burst) { ai.target = ai.at = ai.till = null; ai.rest = 0; } }   // back in the match: the lower levels have to spot everybody anew
   ai.t -= dt;
   if (ai.t <= 0) {
     ai.t = 0.25 + Math.random() * 0.2;
@@ -1356,7 +1357,7 @@ function botThink(b, dt) {
     if (Math.abs(angDiff(b.yaw, dyaw)) < 0.15 && t > ai.react && !(ai.rest > t) && !b.nd) {
       if (L.burst) { if (ai.till == null) ai.till = t + rnd(L.burst[0], L.burst[1]); else if (t > ai.till) { ai.till = null; ai.rest = t + rnd(L.rest[0], L.rest[1]); } }   // a few shots, then a pause
       const o = new V3(b.pos.x, b.pos.y + eyeOf(b), b.pos.z);
-      const q = L.miss * dist / 25, up = L.head && Math.random() < L.head ? 0.92 : 0.66;
+      const q = L.miss * dist / 25, up = L.head && (tg.stF || 0) < 1.5 && Math.random() < L.head ? 0.92 : 0.66;   // nobody's head is up there when they lie down
       const aimPt = new V3(at.x + rnd(-0.6, 0.6) * q, at.y + tallOf(tg) * up + rnd(-0.5, 0.5) * q, at.z + rnd(-0.6, 0.6) * q);
       const d = aimPt.sub(o).normalize(), hit = match.def.mode === 'team' && rayEnts([o.x, o.y, o.z], [d.x, d.y, d.z], dist, b);
       if (hit && hit.ent.team === b.team) side = ai.strafe * 0.8;   // a teammate is in the way: hold fire, step aside
@@ -2246,7 +2247,8 @@ function renderMenu() {
   ['mFfa', 'mTeam', 'mCtf'].forEach(id => $(id).setAttribute('aria-pressed', $(id).dataset.mode === S.mode));
   $('mCtf').classList.toggle('hide', !flagMaps.length); $('mCtfMap').textContent = flagMaps.map(m => m.name).join(', ') + ' only';
   renderTeams();
-  $('botLv').innerHTML = C.botLevels.map((l, i) => `<button data-bl="${i + 1}" aria-pressed="${S.bl === i + 1}" aria-label="Bot difficulty ${i + 1}: ${esc(l.name)}"><b>${i + 1}</b><span>${esc(l.name)}</span></button>`).join('');
+  if (!$('botLv').firstChild) $('botLv').innerHTML = C.botLevels.map((l, i) => `<button data-bl="${i + 1}" aria-label="Bot difficulty ${i + 1}: ${esc(l.name)}"><b>${i + 1}</b><span>${esc(l.name)}</span></button>`).join('');
+  for (const b of $('botLv').children) b.setAttribute('aria-pressed', +b.dataset.bl === S.bl);
   $('blNote').textContent = S.mode === 'ffa' ? 'For Practice vs bots' : 'For the bots on both teams';
   ['vrNear', 'vrAll'].forEach(id => { $(id).setAttribute('aria-pressed', $(id).dataset.vr === S.vr); $(id).classList.toggle('hide', S.mode !== 'ffa'); });
   $('vrTeam').classList.toggle('hide', S.mode === 'ffa');
@@ -2290,7 +2292,7 @@ function renderLobby() {
   const live = peers.map(p => p.presence).filter(pr => pr.m && pr.st === 'play' && MAPS[pr.m.map] && typeof pr.m.t === 'number' && pr.m.t + pr.m.dur * 1000 > Date.now());
   const jb = $('joinBar');
   if (live.length) {
-    const m = live[0].m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = isTeam && inIt.length >= SQUAD; jb.classList.remove('hide');
+    const m = (live.find(pr => pr.m.id === live[0].m.id && pr.m.bl) || live[0]).m, isTeam = m.mode === 'team', inIt = live.filter(pr => pr.m.id === m.id), full = isTeam && inIt.length >= SQUAD; jb.classList.remove('hide');
     const names = t => inIt.filter(pr => (pr.tm === 'B' ? 'B' : 'A') === t).map(pr => String(pr.n || 'Soldier').slice(0, 14)).join(', ');
     $('joinTxt').textContent = `${String(live[0].n || 'Someone').slice(0, 14)} is playing ${MAPS[m.map].name} (${modeName(m)}).`
       + (full ? ` The match is full: ${SQUAD} of ${SQUAD} players.` : isTeam ? ['A', 'B'].map(t => names(t) ? ` ${teamName(t)}: ${names(t)}.` : '').join('') : '');
